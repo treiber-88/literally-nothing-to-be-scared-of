@@ -81,6 +81,7 @@ def wet(x, ir, mix, tail=None):
     tail = len(ir) if tail is None else int(tail * SR)
     dry = np.concatenate([x, np.zeros(tail)])
     w = fftconvolve(x, ir)[:len(dry)]
+    w = np.concatenate([w, np.zeros(len(dry) - len(w))])
     w = w / (np.abs(w).max() + 1e-9) * np.abs(x).max()
     out = dry * (1 - mix) + w * mix
     fade = int(0.05 * SR)
@@ -98,33 +99,64 @@ def modes(freqs, decays, amps, dur):
 
 # ---------------------------------------------------------------- doors
 def slam_dry(seed):
+    """A heavy steel door thrown into a steel frame set in concrete.
+
+    What makes it read as a door and not a drum or a gong: one very hard broadband bang, a dead
+    low thud from the wall, almost no sustained pitch, and the leaf bouncing against the stop a
+    couple of times in the first tenth of a second.
+    """
     r = np.random.default_rng(seed)
-    dur = 1.6
+    dur = 1.2
     n = int(dur * SR)
-    tt = t(dur)
-    f0 = r.uniform(48, 62)
-    thump = np.sin(2 * np.pi * (f0 + 40 * np.exp(-tt / 0.02)) * tt) * np.exp(-tt / 0.16)
-    impact = lp(r.standard_normal(n), 900) * env(n, 0.001, 0.045) * 2.5
-    crack = hp(r.standard_normal(n), 1800) * env(n, 0.0005, 0.012) * 0.7
-    base = r.uniform(95, 130)
-    ratios = np.array([1.0, 1.59, 2.14, 2.83, 3.71, 4.9, 6.3, 8.1, 11.2])
-    fr = base * ratios * r.uniform(0.97, 1.03, len(ratios))
-    ring = modes(fr, 0.55 / ratios ** 0.8, 1.0 / ratios ** 0.6, dur) * 0.55
-    # the latch and the frame rattling a few milliseconds later
-    rattle = np.zeros(n)
+    out = np.zeros(n)
+
+    def hit(strength, bright):
+        m = int(0.5 * SR)
+        tt = np.arange(m) / SR
+        noise = r.standard_normal(m)
+        bang = bp(noise, 90, 2600 * bright + 500) * env(m, 0.0004, 0.030)             # leaf meeting frame
+        snap = bp(noise, 2000, 6500) * env(m, 0.0002, 0.005) * 0.30 * bright                 # steel on steel
+        low = lp(r.standard_normal(m), 240) * env(m, 0.0015, 0.055) * 0.5              # the wall taking it
+        thud = np.zeros(m)
+        for f, d, a in ((r.uniform(58, 70), 0.085, 1.0), (r.uniform(96, 118), 0.060, 0.7), (r.uniform(150, 185), 0.040, 0.45)):
+            thud += a * np.sin(2 * np.pi * f * tt) * np.exp(-tt / d)
+        # the door skin: many inharmonic partials, each gone within a tenth of a second
+        panel = np.zeros(m)
+        for _ in range(14):
+            f = r.uniform(210, 1900)
+            panel += r.uniform(0.3, 1.0) / (f / 400) ** 0.7 * np.sin(2 * np.pi * f * tt + r.uniform(0, 6.28)) * np.exp(-tt / r.uniform(0.025, 0.085))
+        return strength * (bang * 2.4 + snap + low + thud * 0.22 + panel * 0.16 * bright)
+
+    # a breath of air pushed ahead of the leaf
+    m = int(0.16 * SR)
+    whoosh = lp(r.standard_normal(m), 700) * np.linspace(0, 1, m) ** 3 * 0.10
+    t0 = 0.16
+    place(out, whoosh, 0.0)
+    place(out, hit(1.0, 1.0), t0)
+    # latch bolt striking the keep, a hair before and after
+    for at, f, a in ((t0 - 0.004, 3100, 0.5), (t0 + 0.019, 2300, 0.35)):
+        c = bp(r.standard_normal(int(0.03 * SR)), f * 0.6, f * 1.9) * env(int(0.03 * SR), 0.0003, 0.004)
+        place(out, c * a, at)
+    # bounce against the stop
+    at, a = t0, 1.0
+    for k in range(int(r.integers(2, 4))):
+        at += r.uniform(0.038, 0.062) * (0.8 ** k)
+        a *= r.uniform(0.28, 0.42)
+        place(out, hit(a, 0.6), at)
+    # frame and hinge pins settling
     for k in range(int(r.integers(2, 5))):
-        at = 0.035 + k * r.uniform(0.03, 0.07)
-        c = bp(r.standard_normal(int(0.05 * SR)), 1200, 5200) * env(int(0.05 * SR), 0.0005, 0.008)
-        place(rattle, c * 0.5 / (k + 1), at)
-    return thump * 1.3 + impact + crack + ring + rattle
+        c = bp(r.standard_normal(int(0.04 * SR)), 900, 4200) * env(int(0.04 * SR), 0.0005, 0.006)
+        place(out, c * 0.12 / (k + 1), t0 + 0.11 + k * r.uniform(0.03, 0.06))
+    out = np.tanh(out / np.abs(out).max() * 1.5)    # the bang saturates, like anything that loud
+    return lp(out, 5500, 1)
 
 
 def make_doors():
     for i in range(3):
         dry = slam_dry(50 + i)
-        write(f"slam_near_{i + 1}", wet(dry, IR_HALL, 0.38, 3.0))
-        far = lp(dry, 520 - i * 60, 2)
-        write(f"slam_far_{i + 1}", wet(far, IR_FAR, 0.78, 4.5), 0.8)
+        write(f"slam_near_{i + 1}", wet(dry, IR_HALL, 0.24, 3.0))
+        far = lp(dry, 1100 - i * 120, 1)
+        write(f"slam_far_{i + 1}", wet(far, IR_FAR, 0.70, 4.5), 0.8)
 
     # creak: stick-slip squeal of dry hinges
     for i, (dur, lo, hi) in enumerate([(1.5, 240, 520), (1.1, 300, 700)]):
@@ -288,9 +320,185 @@ def make_small():
     write("rustle", x, 0.35)
 
 
+# ---------------------------------------------------------------- the pistol
+def make_gun():
+    r = np.random.default_rng(61)
+    for i in range(3):
+        n = int(0.9 * SR)
+        tt = np.arange(n) / SR
+        crack = r.standard_normal(n) * env(n, 0.0002, 0.012)
+        crack = bp(crack, 500, 6000) * 1.2 + bp(r.standard_normal(n), 180, 1400) * env(n, 0.0004, 0.045) * 2.2
+        boom = np.sin(2 * np.pi * (r.uniform(62, 74) + 70 * np.exp(-tt / 0.012)) * tt) * np.exp(-tt / 0.075) * 0.22
+        action = np.zeros(n)   # slide cycling
+        place(action, bp(r.standard_normal(1500), 1500, 6500) * env(1500, 0.0003, 0.006) * 0.25, 0.045)
+        place(action, bp(r.standard_normal(1500), 1100, 5000) * env(1500, 0.0003, 0.007) * 0.22, 0.085)
+        x = lp(np.tanh((crack + boom + action) * 2.0), 7000, 1)
+        write(f"shot_{i + 1}", wet(x, IR_HALL, 0.30, 3.4), 0.95)
+
+    # reload: magazine out, magazine in, slide racked
+    n = int(1.7 * SR)
+    x = np.zeros(n)
+
+    def clack(at, f, a, d=0.008, ring=None):
+        m = int(0.12 * SR)
+        c = bp(r.standard_normal(m), f * 0.5, f * 2.2) * env(m, 0.0004, d)
+        if ring:
+            c += modes(ring, [0.03] * len(ring), [0.5 / (k + 1) for k in range(len(ring))], 0.12)[:m] * 0.4
+        place(x, c * a, at)
+
+    clack(0.05, 1700, 0.5)
+    m = int(0.16 * SR)
+    place(x, bp(r.standard_normal(m), 700, 3000) * np.sin(np.pi * np.arange(m) / m) * 0.10, 0.08)    # magazine sliding out
+    place(x, bp(r.standard_normal(m), 800, 3500) * np.sin(np.pi * np.arange(m) / m) * 0.12, 0.66)    # and the fresh one in
+    clack(0.82, 1300, 0.9, 0.010, [640, 1510, 2890])
+    place(x, bp(r.standard_normal(m), 1200, 5000) * np.linspace(0.2, 1, m) * 0.16, 1.18)             # slide back
+    clack(1.34, 2100, 0.7, 0.006)
+    clack(1.43, 1500, 1.0, 0.010, [820, 1930, 3400])
+    write("reload", wet(x, IR_ROOM, 0.15, 0.6), 0.6)
+
+    # dry fire: hammer on an empty chamber
+    n = int(0.15 * SR)
+    x = np.zeros(n)
+    place(x, bp(r.standard_normal(900), 1400, 6000) * env(900, 0.0003, 0.004), 0.0)
+    place(x, modes([1900, 3300, 5200], [0.012, 0.01, 0.008], [1, 0.6, 0.4], 0.06) * 0.5, 0.001)
+    write("dryfire", x, 0.45)
+
+    # bullet into concrete: crack, then grit falling
+    for i in range(3):
+        n = int(0.7 * SR)
+        x = hp(r.standard_normal(n), 900) * env(n, 0.0003, 0.010) + bp(r.standard_normal(n), 250, 1800) * env(n, 0.0005, 0.03)
+        grit = np.zeros(n)
+        for _ in range(int(r.integers(9, 16))):
+            c = bp(r.standard_normal(500), 1800, 7000) * env(500, 0.0005, 0.004)
+            place(grit, c * r.uniform(0.03, 0.12), r.uniform(0.06, 0.5))
+        write(f"impact_{i + 1}", wet(x + grit, IR_ROOM, 0.25, 1.0), 0.7)
+
+    # a spent case on the floor: two or three bright bounces
+    for i in range(2):
+        n = int(0.9 * SR)
+        x = np.zeros(n)
+        at, a = 0.0, 1.0
+        base = r.uniform(3900, 4500)
+        for k in range(5):
+            c = modes([base, base * 1.48, base * 2.31, base * 2.9], [0.035, 0.03, 0.02, 0.012], [1, 0.7, 0.5, 0.3], 0.16)
+            place(x, c * a, at)
+            at += r.uniform(0.16, 0.24) * (0.62 ** k)
+            a *= 0.5
+        write(f"casing_{i + 1}", wet(x, IR_ROOM, 0.2, 0.6), 0.3)
+
+
+# ---------------------------------------------------------------- things that are alive, or nearly
+def make_creatures():
+    r = np.random.default_rng(71)
+    # spider: eight hard feet on concrete, very fast, in bursts
+    for i in range(2):
+        n = int(0.9 * SR)
+        x = np.zeros(n)
+        at = 0.0
+        while at < 0.8:
+            f = r.uniform(2600, 5200)
+            c = bp(r.standard_normal(260), f * 0.6, min(f * 1.9, 15000)) * env(260, 0.0003, 0.0022)
+            place(x, c * r.uniform(0.4, 1.0), at)
+            at += r.uniform(0.008, 0.02) if not (0.33 < at < 0.42) else 0.03
+        x *= np.interp(np.arange(n) / SR, [0, 0.05, 0.33, 0.37, 0.43, 0.8, 0.9], [0.4, 1, 0.9, 0.05, 1, 0.5, 0])
+        x += bp(r.standard_normal(n), 300, 900) * 0.02 * np.abs(x) / (np.abs(x).max() + 1e-9)
+        write(f"skitter_{i + 1}", wet(x, IR_ROOM, 0.12, 0.5), 0.5)
+
+    # what a spider that size sounds like when it is hit
+    n = int(0.5 * SR)
+    tt = np.arange(n) / SR
+    hiss = bp(r.standard_normal(n), 2500, 9000) * env(n, 0.01, 0.12) * (0.6 + 0.4 * np.sin(2 * np.pi * 47 * tt))
+    sq = np.sin(2 * np.pi * np.cumsum(2400 - 1500 * tt / 0.5 + 200 * np.sin(2 * np.pi * 31 * tt)) / SR) * env(n, 0.005, 0.07) * 0.3
+    write("spider_hit", wet(hiss + sq, IR_ROOM, 0.15, 0.5), 0.45)
+
+    # howl: one long rising note that holds, wavers, and falls. Not quite a wolf: a second voice
+    # joins a fifth above for the hold, and nothing with one throat does that.
+    for i, (f_lo, f_hi, dur) in enumerate(((240, 430, 4.6), (200, 372, 5.6))):
+        n = int(dur * SR)
+        tt = np.arange(n) / SR
+        u = tt / dur
+        f = np.interp(u, [0, 0.16, 0.26, 0.74, 0.90, 1.0], [f_lo, f_hi * 0.93, f_hi, f_hi * 0.985, f_hi * 0.80, f_lo * 0.9])
+        f = f * (1 + 0.010 * np.sin(2 * np.pi * 5.3 * tt) * np.clip((u - 0.3) * 3, 0, 1)) * (1 + 0.004 * lp(r.standard_normal(n), 6, 1) * 40)
+        ph = 2 * np.pi * np.cumsum(f) / SR
+        voice = sum(np.sin(ph * k + 0.3 * k) / k ** 1.5 for k in range(1, 12))
+        second = sum(np.sin(ph * 1.498 * k) / k ** 1.8 for k in range(1, 7)) * np.interp(u, [0, 0.34, 0.45, 0.78, 0.86, 1], [0, 0, 0.5, 0.5, 0, 0])
+        a = np.interp(u, [0, 0.07, 0.25, 0.75, 1.0], [0, 0.45, 1.0, 0.85, 0.0])
+        breath = bp(r.standard_normal(n), 500, 2600) * 0.05 * a
+        x = (voice + second) * a
+        x = bp(x, 260, 1500) * 1.0 + bp(x, 700, 1250) * 1.3 + breath     # an open throat
+        x = lp(x, 1600)
+        write(f"howl_{i + 1}", wet(x, IR_FAR, 0.72, 5.0), 0.8)
+
+
+def babble(seed, dur, f0, speed):
+    """One voice saying nothing in particular: a pitched buzz pushed through moving vowel formants."""
+    r = np.random.default_rng(seed)
+    n = int(dur * SR)
+    tt = np.arange(n) / SR
+    f = np.zeros(n)
+    amp = np.zeros(n)
+    vow = np.zeros((n, 2))
+    vowels = [(700, 1150), (420, 1900), (320, 870), (540, 1650), (300, 2100), (620, 1000)]
+    at = r.uniform(0.0, 0.3)
+    while at < dur - 0.4:
+        words = int(r.integers(3, 9))            # a phrase
+        pitch = f0 * r.uniform(0.92, 1.12)
+        for w in range(words):
+            syl = r.uniform(0.11, 0.24) / speed
+            i0, i1 = int(at * SR), min(n, int((at + syl) * SR))
+            if i1 <= i0:
+                break
+            k = np.linspace(0, 1, i1 - i0)
+            f[i0:i1] = pitch * (1 - 0.10 * w / words) * (1 + 0.05 * np.sin(np.pi * k) * r.uniform(-1, 1.5))
+            amp[i0:i1] = np.sin(np.pi * k) ** 0.6 * r.uniform(0.5, 1.0)
+            vow[i0:i1] = vowels[int(r.integers(len(vowels)))]
+            at += syl + r.uniform(0.0, 0.05)
+        at += r.uniform(0.35, 1.3)               # a pause; the other one answers
+    f = np.where(f > 0, f, f0)
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    buzz = sum(np.sin(ph * k) / k for k in range(1, 30))
+    amp = lp(amp, 30, 1)
+    vow = np.stack([lp(vow[:, 0], 14, 1), lp(vow[:, 1], 14, 1)], 1)
+    out = np.zeros(n)
+    # time-varying formants, done in short overlapping blocks
+    hop = 1024
+    win = np.hanning(hop * 2)
+    for s0 in range(0, n - hop * 2, hop):
+        seg = buzz[s0:s0 + hop * 2] * win
+        f1, f2 = vow[s0 + hop]
+        if f1 < 100:
+            continue
+        y = bp(seg, f1 * 0.8, f1 * 1.25) * 1.0 + bp(seg, f2 * 0.88, f2 * 1.14) * 0.5
+        out[s0:s0 + hop * 2] += y * win
+    return out * amp
+
+
+def make_voices():
+    # two or three people talking in the next room. Through concrete only the vowels and the
+    # rhythm survive: you can tell it is speech, and that it is about something, and nothing else.
+    specs = [
+        (81, 9.0, ((105, 1.0), (128, 1.1))),
+        (82, 11.0, ((96, 0.9), (150, 1.15), (118, 1.0))),
+        (83, 7.5, ((88, 0.85), (112, 1.0))),
+    ]
+    for i, (seed, dur, people) in enumerate(specs):
+        x = np.zeros(int(dur * SR))
+        for j, (f0, speed) in enumerate(people):
+            x += babble(seed * 10 + j, dur, f0, speed) * (1.0 - 0.15 * j)
+        x = lp(x, 520, 3) + lp(x, 1400, 1) * 0.12
+        fade = int(0.4 * SR)
+        x[:fade] *= np.linspace(0, 1, fade)
+        if i != 2:
+            x[-fade:] *= np.linspace(1, 0, fade)   # the third one stops dead, mid-word
+        write(f"voices_{i + 1}", wet(x, IR_ROOM, 0.45, 1.5), 0.7)
+
+
 if __name__ == "__main__":
     make_doors()
     make_steps()
     make_ambience()
     make_small()
+    make_gun()
+    make_creatures()
+    make_voices()
     print("done ->", os.path.abspath(OUT), len(os.listdir(OUT)), "files")

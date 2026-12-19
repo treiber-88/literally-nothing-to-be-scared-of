@@ -99,7 +99,7 @@ public static class Sfx
 
     public static string Pick(string prefix, int count) => $"{prefix}_{GD.RandRange(1, count)}";
 
-    public static void At(Vector3 pos, string name, float db = 0f, float pitch = 1f, float unit = 9f, float cutoff = 5000f)
+    public static AudioStreamPlayer3D At(Vector3 pos, string name, float db = 0f, float pitch = 1f, float unit = 9f, float cutoff = 5000f)
     {
         var p = new AudioStreamPlayer3D
         {
@@ -111,6 +111,7 @@ public static class Sfx
         p.GlobalPosition = pos;
         p.Finished += p.QueueFree;
         p.Play();
+        return p;
     }
 
     public static void Flat(string name, float db = 0f, float pitch = 1f, string bus = "Master")

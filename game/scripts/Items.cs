@@ -7,6 +7,8 @@ public class ItemDef
 {
     public string Id, Name, Description, Mesh, Book;
     public bool Metal;
+    /// <summary>Cartridges this adds to what the player is carrying.</summary>
+    public int Rounds;
     /// <summary>How it rests in the world: euler degrees and height above the surface.</summary>
     public Vector3 RestRot;
     public float RestLift;
@@ -43,20 +45,20 @@ public static class Items
         });
         Add(new ItemDef
         {
-            Id = "magazine", Name = "Pistol magazine", Mesh = "magazine", Metal = true,
+            Id = "magazine", Name = "Pistol magazine", Mesh = "magazine", Metal = true, Rounds = 7,
             Description = "Seven rounds. It feels heavier than seven.",
             RestRot = new Vector3(90, 0, 0), RestLift = 0.012f, HeldRot = new Vector3(0, 30, 0), HeldScale = 1.5f,
         });
         Add(new ItemDef
         {
-            Id = "rounds", Name = "Loose cartridges", Mesh = "rounds", Metal = true,
-            Description = "9 mm. Scattered as if dropped by someone leaving in a hurry. Or arriving.",
+            Id = "rounds", Name = "Loose cartridges", Mesh = "rounds", Metal = true, Rounds = 4,
+            Description = "9 mm. Scattered as if dropped by someone leaving in a hurry. Or arriving. Four of them are not corroded.",
             HeldRot = new Vector3(55, 0, 0), HeldScale = 1.6f,
         });
         Add(new ItemDef
         {
-            Id = "ammobox", Name = "Box of cartridges", Mesh = "ammobox",
-            Description = "Fifty rounds, according to the box. Issued to: no one. Return to: level -9.",
+            Id = "ammobox", Name = "Box of cartridges", Mesh = "ammobox", Rounds = 12,
+            Description = "Fifty rounds, according to the box. There are twelve. Issued to: no one. Return to: level -9.",
             HeldRot = new Vector3(70, 0, 0), HeldScale = 1.4f,
         });
         Add(new ItemDef
@@ -80,6 +82,102 @@ public static class Items
         BookItem("catalogue", "\u201cA Catalogue of All Catalogues\u201d", "From the records room. The last pages are warmer than the rest.");
         BookItem("zeno", "\u201cThe Hall of Zeno\u201d", "A surveyor's notebook. Chalk dust falls out when you tilt it.");
         BookItem("visitors", "\u201cField Notes: Do Not Count Them\u201d", "Black cover, no author. The handwriting gets smaller toward the end.");
+
+        BookItem("kennel", "\u201cKennel Register\u201d", "Feeding records from the level below. Something has chewed one corner, thoughtfully.");
+        BookItem("minutes", "\u201cMinutes of the Meeting Next Door\u201d", "Typed. The ink on the last page is still wet.");
+        BookItem("stairs", "\u201cThe Stair Between\u201d", "A surveyor's count of the steps. The same hand as the notebook about the hall, but shakier.");
+        BookItem("ship", "\u201cThe Warden's Ship\u201d", "Bound in the Warden's own colour. Every page has been replaced at least once.");
+        BookItem("round", "\u201cThe Last Round\u201d", "An armourer's notebook. It smells of oil and of something burnt.");
+
+        Books["kennel"] = new Book
+        {
+            Title = "Kennel Register",
+            Spreads = new[]
+            {
+                new BookSpread
+                {
+                    Left = "KENNEL REGISTER, LEVEL -10.\n\nKennels: 6. Animals on strength: 5.\n\nRULE. The handler feeds every animal that does not feed itself, and no other.\n\nKennel 4 is empty. It has always been empty. Its bowl is empty every morning and I fill it every night.\n\nA thing that is not there does not feed itself. So I must feed it. So it is fed, so it eats, so it feeds itself. So I must not.",
+                    Sketch = "kennel",
+                },
+                new BookSpread
+                {
+                    Left = "WEEK 3.\nStopped filling the bowl in kennel 4. That night the howling started. Not from kennel 4. From everywhere a kennel is not.\n\nWEEK 4.\nThe five dogs will not face the fourth kennel. They sleep in a row with their backs to it, largest first, the way they would behind something larger.\n\nWEEK 5.\nFour dogs.",
+                    Right = "WEEK 9.\nNo dogs. Six kennels, all opened from the inside. I am still required to enter a number, so:\n\nAnimals on strength: 1.\n\nIt answers the head-count from upstairs. Each time they count the prisoners on -9, it howls once for every one they miss.\n\nIt has never howled fewer than once.\n\n[i]If you can hear it, you were missed.[/i]",
+                },
+            },
+        };
+
+        Books["minutes"] = new Book
+        {
+            Title = "Minutes of the Meeting Next Door",
+            Spreads = new[]
+            {
+                new BookSpread
+                {
+                    Left = "MINUTES OF THE MEETING NEXT DOOR.\n\nPresent: all of us.\nApologies: none are owed.\n\nITEM 1. It was agreed that the meeting cannot be heard through the wall.\n\nITEM 2. It was noted that someone is listening through the wall.\n\nITEM 3. It was agreed to lower our voices until Item 1 is true again.",
+                    Sketch = "table",
+                },
+                new BookSpread
+                {
+                    Left = "ITEM 4. THE INSPECTION.\nThe listener is to be visited once before the lamps fail, on a night he does not expect.\n\nHe reasons: not the last night, for by then I would expect it. So not the night before, for the same reason. So not any night.\n\nIt was agreed his reasoning is sound.\n\nIt was agreed that he therefore expects no visit, and that any night will now do.",
+                    Right = "ITEM 5. The listener has found these minutes.\n\nITEM 6. The listener is reading Item 5.\n\nITEM 7. It was moved that we stop talking whenever he comes close, so that he will come closer.\n\nCarried.\n\nITEM 8. Date of next meeting: when he puts this down.\n\n\n[i]There is an empty chair. We have kept it warm.[/i]",
+                },
+            },
+        };
+
+        Books["stairs"] = new Book
+        {
+            Title = "The Stair Between",
+            Spreads = new[]
+            {
+                new BookSpread
+                {
+                    Left = "SURVEY OF THE STAIR, -9 TO -10.\n\nCounted going down: twenty steps.\nCounted coming up: nineteen.\n\nRepeated forty times. Always twenty down. Always nineteen up.\n\nA stair is the same stair in both directions. So each trip leaves one step behind, below. After forty trips there are forty steps down there that belong to no stair.",
+                    Sketch = "stairs",
+                },
+                new BookSpread
+                {
+                    Left = "QUESTION.\nTake one step away from a stair and it is still a stair. Take another: still a stair. No single step is the one that stops it being a stair.\n\nSo a stair with no steps is a stair.\n\nSo every floor is a stair, and you are always going down.\n\nI put a spirit level on the corridor floor on -9. It is not level.",
+                    Right = "NOTE ON -10.\nIt is older than -9, though it was dug later. The lamps were dead when they were fitted.\n\nThere is no stair down from -10. I looked.\n\nBut I have gone down one step more than I came up, forty times, and the building has to be putting them somewhere.\n\n[i]Do not count the steps. It tells them how many to keep.[/i]",
+                },
+            },
+        };
+
+        Books["ship"] = new Book
+        {
+            Title = "The Warden's Ship",
+            Spreads = new[]
+            {
+                new BookSpread
+                {
+                    Left = "Every year one cell is torn out and rebuilt. New bars, new bolts, new concrete. In forty years no original part of the prison will remain.\n\nThe Warden asks: is it then the same prison?\n\nThe old bars are not thrown away. They are carried down to -10 and set up again, in the same order, by someone.",
+                    Sketch = "parts",
+                },
+                new BookSpread
+                {
+                    Left = "So there are two prisons. One is new and has the name. One is made of every original part and has no name.\n\nThe sentence was passed on the men in the first prison.\n\nQUESTION FOR THE BOARD.\nWhich one are they serving it in?\n\nANSWER FROM THE BOARD.\nBoth. Concurrently.",
+                    Right = "The same is done with the staff. One part a year.\n\nI have had my hands replaced, and my name, and what I remember of the stairs. I am assured it is still me, because the work was gradual.\n\nThe parts they took are downstairs, in order, standing up.\n\nIt walks the same rounds I do. It is more original than I am.\n\n[i]When we meet, one of us is to hand over the keys. Neither of us has been told which.[/i]",
+                },
+            },
+        };
+
+        Books["round"] = new Book
+        {
+            Title = "The Last Round",
+            Spreads = new[]
+            {
+                new BookSpread
+                {
+                    Left = "ARMOURY NOTE.\n\nIssued: one pistol, seven rounds.\nReturned: one pistol, seven rounds, and a report that all seven were fired.\n\nThe report is true. I counted the holes.\n\nThe magazine is also true. I counted the rounds.\n\nBoth were counted by me, so one of me is lying.",
+                    Sketch = "round",
+                },
+                new BookSpread
+                {
+                    Left = "THE ARGUMENT.\nA man is told: you will need your last round, and you will not know it is the last until it is gone.\n\nHe reasons: then I will always keep one back. But a round kept back for ever is never fired, so the one before it was the last, and I knew it.\n\nSo he may fire that one too.\n\nBy this argument he may fire them all.",
+                    Right = "WHAT I FOUND.\nBullets do go into the walls here. The walls keep them. That much is ordinary.\n\nWhat I shot at was not there when I fired. It was standing there again afterwards, with the holes already in it. Old ones, healed round the edges.\n\nIt had turned so they would line up.\n\n[i]Count what you load. Count what you fire. When the numbers differ, stop. Do not look behind you to see who made up the difference.[/i]",
+                },
+            },
+        };
 
         Books["liar"] = new Book
         {

@@ -15,6 +15,11 @@ public partial class Player : CharacterBody3D
     public Camera3D Cam;
     public IInteractable Target;
     public bool TorchOn;
+    public Gun Gun;
+    public float Pitch => _pitch;
+    public Vector2 TorchLag => _torchLag;
+    /// <summary>How far the head is off its rest position this frame, for things carried in the hand.</summary>
+    public Vector3 Bob { get; private set; }
 
     SpotLight3D _torch;
     Node3D _torchRig;
@@ -25,12 +30,15 @@ public partial class Player : CharacterBody3D
     float _stride;
     float _shake;
     float _bobAmount;
+    float _kick;
 
     public override void _Ready()
     {
         I = this;
         CollisionLayer = 4;
         CollisionMask = 1;
+        FloorSnapLength = 0.4f;
+        FloorConstantSpeed = true;
         AddChild(new CollisionShape3D { Shape = new CapsuleShape3D { Radius = 0.32f, Height = 1.75f }, Position = new Vector3(0, 0.875f, 0) });
 
         _attr = new CameraAttributesPractical { DofBlurFarDistance = 0.7f, DofBlurFarTransition = 0.6f, DofBlurAmount = 0.11f };
@@ -51,11 +59,14 @@ public partial class Player : CharacterBody3D
             ShadowEnabled = true,
             ShadowBias = 0.05f,
             LightVolumetricFogEnergy = 0.55f,
-            LightCullMask = 1,
+            LightCullMask = World.BothLayers,
             LightProjector = TorchCookie(),
             Visible = false,
         };
         _torchRig.AddChild(_torch);
+
+        Gun = new Gun(this);
+        Cam.AddChild(Gun);
     }
 
     /// <summary>The uneven beam of a cheap torch: hot centre, dark ring, soft spill (painted by art/make_textures.py).</summary>
@@ -78,6 +89,9 @@ public partial class Player : CharacterBody3D
     }
 
     public void Shake(float amount) => _shake = Mathf.Max(_shake, amount);
+
+    /// <summary>Recoil: the view jumps up and settles back.</summary>
+    public void Kick(float radians) => _kick += radians;
 
     // ------------------------------------------------------------------ examining things
     public void ShowHeld(ItemDef def)
@@ -154,6 +168,8 @@ public partial class Player : CharacterBody3D
                 Sfx.Flat(Sfx.Pick("step", 6), running ? -9f : -14f, (float)GD.RandRange(0.92, 1.08), "World");
             }
         }
+        if (GlobalPosition.Y < Map.FloorY(Map.LevelCount - 1) - 6f)   // should never happen; do not let it be fatal
+            Teleport(Map.Center(Map.StartCell.X, Map.StartCell.Y, Map.StartCell.Z) + new Vector3(-0.2f, 0.1f, 0.5f), 180);
         World.I?.UpdateAround(GlobalPosition);
     }
 
@@ -171,8 +187,10 @@ public partial class Player : CharacterBody3D
             roll += (GD.Randf() - 0.5f) * _shake * 0.03f;
             _shake = Mathf.MoveToward(_shake, 0, dt * 1.8f);
         }
+        _kick = Mathf.Lerp(_kick, 0, 1 - Mathf.Exp(-dt * 9f));
         Cam.Position = new Vector3(0, EyeHeight, 0) + offset;
-        Cam.Rotation = new Vector3(_pitch, 0, roll);
+        Cam.Rotation = new Vector3(_pitch + _kick, 0, roll);
+        Bob = new Vector3(Mathf.Sin(_stride * Mathf.Pi * 2) * 0.004f, bob * 0.006f, 0) * _bobAmount;
 
         // the torch beam trails a little behind the eyes, and the bulb is not well
         _torchLag = _torchLag.Lerp(Vector2.Zero, 1 - Mathf.Exp(-dt * 7f));

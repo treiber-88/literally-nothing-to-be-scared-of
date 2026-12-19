@@ -1,6 +1,6 @@
 # literally-nothing-to-be-scared-of
 
-First-person game set in an endless underground building. Godot 4.8 (.NET) with C#.
+First-person game set in an underground prison that only feels endless: two levels, -9 and -10, joined by two staircases. Godot 4.8 (.NET) with C#.
 
 ## Running it (Windows 10/11, 64-bit)
 
@@ -19,6 +19,14 @@ Needs a graphics card with Vulkan support. Built and tested on a GTX 1650.
 - `tools/` holds the Godot download and is not committed.
 
 Controls: WASD move, Shift run, mouse look, F torch, E use, Tab inventory, R read (when holding a book), Esc pause, F11 fullscreen.
+Saving: F5 saves to the current slot; the pause screen (Esc) saves to slot 1, 2 or 3. Load from the main menu.
+Once you have found a pistol: Q (or 1) draw or holster, left mouse fire, R reload. Ammunition is only what you pick up.
+
+## Two players
+
+One player chooses "Host a two-player game" (new, or from one of their saves); the other chooses "Join a two-player game" and types the host's address, which the host's menu and pause screen show. It uses UDP port 24565. On the same network that is all; over the internet the host has to forward that port on their router and give out their public address. Both players need the same version of the game. Only the host can save.
+
+Each player sees the other, their torch, their pistol, and what they do to doors and pickups. Inventories are separate. The spider, the running figure and the ambient sounds are not shared: each player gets their own.
 
 ## Third-party material
 

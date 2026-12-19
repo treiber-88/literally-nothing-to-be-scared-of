@@ -6,13 +6,13 @@ namespace Nothing;
 /// <summary>All 2D overlay: crosshair, prompts, the examine captions, inventory, and the book reader.</summary>
 public partial class Hud : CanvasLayer
 {
-    Label _prompt, _flash, _hint, _title, _itemName, _itemDesc, _itemKeys, _pageNum, _paused;
+    Label _prompt, _flash, _hint, _title, _itemName, _itemDesc, _itemKeys, _pageNum, _paused, _ammo, _carried;
     ColorRect _fade, _dot;
     Control _inventory, _book;
     ItemList _list;
     RichTextLabel _left, _right;
     TextureRect _sketch;
-    float _flashTime, _age;
+    float _flashTime, _age, _titleAge;
     readonly Dictionary<string, Texture2D> _sketches = new();
 
     static Font Serif => new SystemFont { FontNames = new[] { "Georgia", "Times New Roman", "Liberation Serif", "serif" } };
@@ -71,8 +71,10 @@ void fragment() {
 
         _prompt = Text(0.2f, 0.56f, 0.8f, 0.62f, 20, pale);
         _flash = Text(0.2f, 0.66f, 0.8f, 0.72f, 20, pale, Serif);
-        _hint = Text(0.1f, 0.90f, 0.9f, 0.97f, 16, dim);
-        _hint.Text = "WASD move  \u00b7  Shift run  \u00b7  Mouse look  \u00b7  F torch  \u00b7  E use  \u00b7  Tab inventory  \u00b7  Esc pause";
+        _hint = Text(0.1f, 0.88f, 0.9f, 0.97f, 16, dim);
+        _ammo = Text(0.80f, 0.90f, 0.97f, 0.96f, 24, pale, Serif);
+        _ammo.HorizontalAlignment = HorizontalAlignment.Right;
+        _hint.Text = "WASD move  \u00b7  Shift run  \u00b7  Mouse look  \u00b7  F torch  \u00b7  E use  \u00b7  Tab inventory  \u00b7  Esc pause  \u00b7  F5 save\nQ draw pistol  \u00b7  Left mouse fire  \u00b7  R reload";
 
         _itemName = Text(0.15f, 0.72f, 0.85f, 0.79f, 30, new Color(0.88f, 0.86f, 0.78f), Serif);
         _itemDesc = Text(0.22f, 0.79f, 0.78f, 0.90f, 19, pale, Serif);
@@ -81,14 +83,14 @@ void fragment() {
         BuildInventory(pale, dim);
         BuildBook();
 
-        _paused = Text(0, 0.4f, 1, 0.6f, 26, pale, Serif);
-        _paused.Text = "Paused\n\nEsc  resume          Q  quit";
+        _paused = Text(0, 0.25f, 1, 0.75f, 24, pale, Serif);
+        _paused.Text = "Paused";
         _paused.Visible = false;
 
         _fade = Anchored(new ColorRect { Color = Colors.Black }, 0, 0, 1, 1);
         AddChild(_fade);
         _title = Text(0, 0.42f, 1, 0.58f, 34, new Color(0.7f, 0.72f, 0.66f), Serif);
-        _title.Text = "LEVEL  \u22129";
+        _title.Text = Map.Names[Map.StartCell.Z];
 
         HideInspect();
     }
@@ -104,7 +106,7 @@ void fragment() {
         head.AddThemeFontSizeOverride("font_size", 18);
         head.AddThemeColorOverride("font_color", dim);
         _inventory.AddChild(head);
-        _list = Anchored(new ItemList { AllowSearch = false }, 0.34f, 0.24f, 0.66f, 0.76f);
+        _list = Anchored(new ItemList { AllowSearch = false }, 0.34f, 0.24f, 0.66f, 0.71f);
         _list.MouseFilter = Control.MouseFilterEnum.Stop;
         _list.AddThemeFontSizeOverride("font_size", 22);
         _list.AddThemeFontOverride("font", Serif);
@@ -113,6 +115,10 @@ void fragment() {
         _list.AddThemeStyleboxOverride("focus", new StyleBoxEmpty());
         _list.ItemActivated += _ => Game.Main.InspectSelected();
         _inventory.AddChild(_list);
+        _carried = Anchored(new Label { HorizontalAlignment = HorizontalAlignment.Center }, 0.32f, 0.72f, 0.68f, 0.77f);
+        _carried.AddThemeFontSizeOverride("font_size", 17);
+        _carried.AddThemeColorOverride("font_color", pale);
+        _inventory.AddChild(_carried);
         var foot = Anchored(new Label { Text = "\u2191\u2193 choose   \u00b7   E examine   \u00b7   Tab close", HorizontalAlignment = HorizontalAlignment.Center }, 0.32f, 0.77f, 0.68f, 0.83f);
         foot.AddThemeFontSizeOverride("font_size", 16);
         foot.AddThemeColorOverride("font_color", dim);
@@ -165,9 +171,10 @@ void fragment() {
     {
         float dt = (float)delta;
         _age += dt;
+        _titleAge += dt;
         _fade.Color = new Color(0, 0, 0, Mathf.Clamp(1.6f - _age * 0.45f, 0, 1));
         _fade.Visible = _fade.Color.A > 0.001f;
-        _title.Modulate = new Color(1, 1, 1, Mathf.Clamp(Mathf.Min(_age * 0.8f, 4.2f - _age), 0, 1));
+        _title.Modulate = new Color(1, 1, 1, Mathf.Clamp(Mathf.Min(_titleAge * 0.8f, 4.2f - _titleAge), 0, 1));
         _hint.Modulate = new Color(1, 1, 1, Mathf.Clamp(Mathf.Min((_age - 4f) * 0.5f, 22f - _age), 0, 1));
         if (_flashTime > 0)
         {
@@ -178,9 +185,21 @@ void fragment() {
         _dot.Visible = playing;
         _prompt.Visible = playing;
         _paused.Visible = Game.State == GameState.Paused;
+        var gun = Player.I?.Gun;
+        _ammo.Visible = playing && gun != null && gun.Drawn;
+        if (_ammo.Visible) _ammo.Text = gun.Reloading ? $"\u2013  \u00b7  {Game.Reserve}" : $"{Game.Loaded}  \u00b7  {Game.Reserve}";
     }
 
-    public void SkipIntro() => _age = 100;
+    public void SetPauseText(string text) => _paused.Text = text;
+
+    public void SkipIntro() => _age = _titleAge = 100;
+
+    /// <summary>Fades a line of text in and out in the middle of the screen (arriving on a level).</summary>
+    public void ShowTitle(string text)
+    {
+        _title.Text = text;
+        _titleAge = 0;
+    }
 
     public void SetPrompt(string text) => _prompt.Text = string.IsNullOrEmpty(text) ? "" : $"[E]  {text}";
 
@@ -214,6 +233,7 @@ void fragment() {
             _list.SetItemDisabled(0, true);
         }
         else _list.Select(0);
+        _carried.Text = Game.HasPistol ? $"Rounds:  {Game.Loaded} in the pistol,  {Game.Reserve} spare" : Game.Reserve > 0 ? $"Rounds:  {Game.Reserve}, and nothing to fire them from" : "";
         _inventory.Visible = true;
         _list.GrabFocus();
     }

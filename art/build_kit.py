@@ -67,16 +67,20 @@ def flat_mat(name, color, metallic=0.0, rough=0.5, emission=None):
     MATS[name] = m
 
 
-for v in "abcd":
+for v in "abcde":
     tex_mat(f"wall_{v}", f"wall_{v}_col.jpg", f"wall_{v}_nrm.jpg", f"wall_{v}_orm.jpg")
 for n in ("floor", "ceiling", "door", "bars", "steel", "locker", "plate", "mattress", "grip", "can"):
     tex_mat(n, f"{n}_col.jpg", f"{n}_nrm.jpg", f"{n}_orm.jpg")
-BOOK_TAGS = ["liar", "door", "catalogue", "zeno", "visitors"]
+BOOK_TAGS = ["liar", "door", "catalogue", "zeno", "visitors", "kennel", "minutes", "stairs", "ship", "round"]
 for b in BOOK_TAGS:
     tex_mat(f"cover_{b}", f"book_{b}_col.jpg", "book_nrm.jpg", "book_orm.jpg")
 tex_mat("pages", "pages_col.jpg")
 tex_mat("ammobox", "ammobox_col.jpg")
 tex_mat("paper", "paper_col.jpg")
+tex_mat("spider", "spider_col.jpg", "spider_nrm.jpg", "spider_orm.jpg")
+flat_mat("sleeve", (0.018, 0.020, 0.018), 0.0, 0.95)
+tex_mat("glove", "glove_col.jpg", "glove_nrm.jpg", "glove_orm.jpg")
+flat_mat("eye", (0.002, 0.002, 0.002), 0.0, 0.08)
 flat_mat("gunmetal", (0.035, 0.035, 0.04), 1.0, 0.36)
 flat_mat("brass", (0.70, 0.50, 0.18), 1.0, 0.32)
 flat_mat("copper", (0.62, 0.30, 0.16), 1.0, 0.36)
@@ -133,6 +137,56 @@ class MB:
             self.f.append([b + n + i for i in range(n)])
             self.m.append(k)
 
+    def seg(self, p0, p1, r0, r1, mat, n=8):
+        """Tapered limb from p0 to p1 (both in the XZ plane or anywhere)."""
+        p0, p1 = Vector(p0), Vector(p1)
+        d = p1 - p0
+        rot = Vector((0, 0, 1)).rotation_difference(d.normalized()).to_matrix()
+        self.cyl(r0, d.length, (p0 + p1) / 2, mat, axis="z", n=n, r2=r1, rot=rot)
+
+    def ball(self, radii, loc, mat, n=14, rings=9):
+        """Ellipsoid."""
+        rx, ry, rz = radii
+        loc = Vector(loc)
+        b = len(self.v)
+        k = self.mi(mat)
+        for j in range(1, rings):
+            ph = math.pi * j / rings
+            for i in range(n):
+                a = 2 * math.pi * i / n
+                self.v.append(loc + Vector((rx * math.cos(ph), ry * math.sin(ph) * math.cos(a), rz * math.sin(ph) * math.sin(a))))
+        top = len(self.v)
+        self.v.append(loc + Vector((rx, 0, 0)))
+        self.v.append(loc + Vector((-rx, 0, 0)))
+        for j in range(rings - 2):
+            for i in range(n):
+                i2 = (i + 1) % n
+                self.f.append([b + j * n + i, b + j * n + i2, b + (j + 1) * n + i2, b + (j + 1) * n + i])
+                self.m.append(k)
+        for i in range(n):
+            i2 = (i + 1) % n
+            self.f.append([top, b + i2, b + i])
+            self.m.append(k)
+            self.f.append([top + 1, b + (rings - 2) * n + i, b + (rings - 2) * n + i2])
+            self.m.append(k)
+
+    def loft(self, rings, mat):
+        """Skin a row of closed rings (equal vertex counts) and cap both ends."""
+        k = self.mi(mat)
+        n = len(rings[0])
+        b = len(self.v)
+        for ring in rings:
+            self.v.extend(Vector(p) for p in ring)
+        for j in range(len(rings) - 1):
+            for i in range(n):
+                i2 = (i + 1) % n
+                self.f.append([b + j * n + i, b + j * n + i2, b + (j + 1) * n + i2, b + (j + 1) * n + i])
+                self.m.append(k)
+        self.f.append([b + i for i in reversed(range(n))])
+        self.m.append(k)
+        self.f.append([b + (len(rings) - 1) * n + i for i in range(n)])
+        self.m.append(k)
+
     def quad(self, pts, mat):
         b = len(self.v)
         self.v.extend(Vector(p) for p in pts)
@@ -168,7 +222,7 @@ def uv_cyl(height, z0=0.0):
     return f
 
 
-def finish(name, mb, uv=None, bevel=0.0, smooth=35.0, default_scale=1.0):
+def finish(name, mb, uv=None, bevel=0.0, smooth=35.0, default_scale=1.0, fix_normals=False):
     """Turn a builder into a real object: bevel, shade, UV-map, assign materials."""
     mesh = bpy.data.meshes.new(name)
     mesh.from_pydata([tuple(v) for v in mb.v], [], mb.f)
@@ -176,6 +230,13 @@ def finish(name, mb, uv=None, bevel=0.0, smooth=35.0, default_scale=1.0):
         mesh.materials.append(MATS[mname])
     mesh.polygons.foreach_set("material_index", mb.m)
     mesh.update()
+    if fix_normals:
+        import bmesh
+        bm = bmesh.new()
+        bm.from_mesh(mesh)
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        bm.to_mesh(mesh)
+        bm.free()
     obj = bpy.data.objects.new(name, mesh)
     bpy.context.scene.collection.objects.link(obj)
     if bevel > 0:
@@ -224,10 +285,30 @@ def arch():
         mb.box((0.20, 2.6, 0.28), (s * 1.40, 0, 2.86), "ceiling")
     finish("ceiling", mb, default_scale=1 / 2.0, bevel=0.012)
 
-    for v in "abcd":
+    for v in "abcde":
         mb = MB()
         mb.box((3.0, 0.24, 3.0), (0, 0, 1.5), f"wall_{v}")
         finish(f"wall_{v}", mb, uv={f"wall_{v}": uv_wall()})
+
+    # the metre of slab between two levels, where a stairwell cuts through it
+    mb = MB()
+    mb.box((3.0, 0.24, 1.0), (0, 0, 0.5), "ceiling")
+    finish("wall_low", mb, default_scale=1 / 2.0)
+
+    # one straight flight, 4 m down over 6 m, descending toward +X. Origin: centre of the first
+    # of its two cells, at the upper floor.
+    mb = MB()
+    for i in range(19):
+        top = -0.2 * (i + 1)
+        mb.box((0.30, 2.76, 4.0 + top), (-1.5 + 0.3 * i + 0.15, 0, (top - 4.0) / 2), "floor")
+    slope = math.degrees(math.atan2(4.0, 6.0))
+    for s in (-1, 1):
+        mb.cyl(0.022, 7.0, (1.5, s * 1.30, -2.0 + 0.92), "steel", axis="x", n=10, rot=R(0, slope, 0))
+        for k in range(5):
+            x = -1.2 + k * 1.35
+            z = -(x + 1.5) * 4.0 / 6.0 + 0.92
+            mb.box((0.03, 0.09, 0.03), (x, s * 1.345, z), "bars")
+    finish("stairs", mb, bevel=0.012, smooth=50, default_scale=1 / 1.5)
 
     mb = MB()
     mb.box((0.38, 0.38, 3.0), (0, 0, 1.5), "wall_a")
@@ -417,6 +498,97 @@ def props():
     shelf("shelf", False)
     shelf("bookshelf", True)
 
+
+    mb = MB()   # steel table
+    mb.box((1.30, 0.75, 0.03), (0, 0, 0.745), "steel")
+    mb.box((1.22, 0.67, 0.06), (0, 0, 0.70), "locker")
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            mb.box((0.045, 0.045, 0.70), (sx * 0.58, sy * 0.31, 0.35), "locker")
+        mb.box((0.03, 0.60, 0.03), (sx * 0.58, 0, 0.16), "locker")
+    finish("table", mb, bevel=0.005, default_scale=1.0)
+
+    mb = MB()   # steel chair, pushed back a little crooked
+    mb.box((0.40, 0.40, 0.025), (0, 0, 0.45), "locker")
+    mb.box((0.40, 0.025, 0.34), (0, 0.19, 0.78), "locker", rot=R(-6, 0, 0))
+    for sx in (-1, 1):
+        mb.cyl(0.013, 0.45, (sx * 0.18, -0.18, 0.225), "steel", n=8)
+        mb.cyl(0.013, 0.98, (sx * 0.18, 0.19, 0.49), "steel", n=8, rot=R(-4, 0, 0))
+        mb.cyl(0.010, 0.36, (sx * 0.18, 0, 0.14), "steel", axis="y", n=8)
+    finish("chair", mb, bevel=0.004, smooth=50, default_scale=1.5)
+
+    mb = MB()   # gurney
+    mb.box((1.90, 0.62, 0.03), (0, 0, 0.80), "steel")
+    mb.box((1.80, 0.56, 0.06), (0, 0, 0.845), "mattress", rot=R(0, 0.4, 0))
+    for sx in (-1, 1):
+        mb.cyl(0.014, 0.62, (sx * 0.95, 0, 0.90), "steel", axis="y", n=8)
+        for sy in (-1, 1):
+            mb.cyl(0.016, 0.72, (sx * 0.80, sy * 0.27, 0.44), "steel", n=8)
+            mb.cyl(0.014, 0.12, (sx * 0.95, sy * 0.30, 0.85), "steel", n=8)
+            mb.cyl(0.05, 0.03, (sx * 0.80, sy * 0.27, 0.05), "black", axis="y", n=12)
+        mb.cyl(0.012, 0.54, (sx * 0.80, 0, 0.25), "steel", axis="y", n=8)
+    for sy in (-1, 1):
+        mb.cyl(0.012, 1.60, (0, sy * 0.27, 0.25), "steel", axis="x", n=8)
+    mb.box((0.50, 0.03, 0.10), (0.2, 0.0, 0.89), "grip")     # a restraint strap, buckled over nothing
+    mb.box((0.03, 0.64, 0.012), (0.2, 0.0, 0.885), "grip")
+    finish("gurney", mb, bevel=0.004, smooth=50, default_scale=1.2)
+
+    mb = MB()   # kennel cage, door hanging open
+    w, d, h = 1.10, 0.75, 0.85
+    for z in (0.02, h):
+        for sy in (-1, 1):
+            mb.box((w, 0.03, 0.03), (0, sy * d / 2, z), "bars")
+        for sx in (-1, 1):
+            mb.box((0.03, d, 0.03), (sx * w / 2, 0, z), "bars")
+    mb.box((w, d, 0.012), (0, 0, 0.012), "plate")
+    n = 11
+    for i in range(n + 1):
+        x = -w / 2 + i * w / n
+        mb.cyl(0.007, h, (x, d / 2, h / 2), "bars", n=6)
+        mb.cyl(0.007, d, (x, 0, h), "bars", axis="y", n=6)
+    for i in range(8):
+        y = -d / 2 + i * d / 7
+        for sx in (-1, 1):
+            mb.cyl(0.007, h, (sx * w / 2, y, h / 2), "bars", n=6)
+    hinge = Vector((-w / 2, -d / 2, 0))
+    rot = R(0, 0, -105)
+    for i in range(n + 1):
+        if 3 <= i <= 6:
+            mb.cyl(0.007, h, hinge + rot @ Vector((i * w / n, 0, h / 2)), "bars", n=6)   # the door, bent open
+        else:
+            mb.cyl(0.007, h, (-w / 2 + i * w / n, -d / 2, h / 2), "bars", n=6)
+    mb.box((0.34, 0.24, 0.05), (0.25, 0.1, 0.045), "steel")     # bowl
+    mb.box((0.28, 0.18, 0.012), (0.25, 0.1, 0.071), "black")
+    finish("cage", mb, smooth=70, default_scale=2.0)
+
+    mb = MB()   # boiler: a riveted tank on two saddles
+    mb.cyl(0.55, 1.90, (0, 0, 0.80), "bars", axis="x", n=24)
+    for x in (-0.94, -0.32, 0.32, 0.94):
+        mb.cyl(0.565, 0.05, (x, 0, 0.80), "bars", axis="x", n=24)
+    for x in (-0.6, 0.6):
+        mb.box((0.16, 0.90, 0.36), (x, 0, 0.18), "ceiling")
+    mb.cyl(0.19, 0.03, (0.965, 0, 0.72), "door", axis="x", n=16)      # fire door
+    mb.box((0.02, 0.05, 0.16), (0.985, 0.14, 0.72), "steel")
+    mb.cyl(0.07, 1.75, (-0.45, 0.1, 2.12), "steel", n=12)             # flue
+    mb.cyl(0.035, 1.2, (0.35, -0.1, 1.9), "steel", n=10)
+    mb.cyl(0.035, 0.9, (0.35, 0.33, 2.5), "steel", axis="y", n=10)
+    mb.cyl(0.06, 0.03, (0.35, -0.1, 1.38), "plate", n=12)
+    mb.cyl(0.065, 0.025, (0.0, -0.56, 1.0), "plate", axis="y", n=14)  # pressure gauge
+    mb.cyl(0.055, 0.03, (0.0, -0.565, 1.0), "paper", axis="y", n=14)
+    finish("boiler", mb, bevel=0.004, smooth=50, default_scale=1.0)
+
+    mb = MB()   # pipe run with a valve, standing against a wall (wall on +Y)
+    for i, (x, r) in enumerate(((-0.42, 0.05), (-0.22, 0.035), (0.05, 0.065), (0.34, 0.04))):
+        mb.cyl(r, 3.0, (x, 0.08, 1.5), "steel" if i % 2 else "bars", n=12, caps=False)
+        for z in (0.5, 1.7, 2.6):
+            mb.box((r * 2 + 0.05, 0.14, 0.035), (x, 0.11, z + i * 0.07), "bars")
+    mb.cyl(0.04, 0.20, (0.05, -0.06, 1.15), "steel", axis="y", n=10)
+    mb.cyl(0.13, 0.022, (0.05, -0.17, 1.15), "door", axis="y", n=16)   # valve wheel
+    mb.cyl(0.085, 0.03, (0.05, -0.17, 1.15), "black", axis="y", n=16)
+    for a in (0, 60, 120):
+        mb.box((0.25, 0.02, 0.022), (0.05, -0.172, 1.15), "door", rot=R(0, a, 0))
+    finish("pipes", mb, smooth=60, default_scale=1.0)
+
     mb = MB()   # broken concrete
     r = random.Random(5)
     for i in range(11):
@@ -536,9 +708,110 @@ def pickups():
         finish(f"book_{b}", mb, uv={cm: cover_uv}, bevel=0.0012, smooth=50, default_scale=6.0)
 
 
+# ------------------------------------------------------------------ the spider, and the hand that holds the pistol
+def creatures():
+    # body: head toward +X, origin on the floor under the middle
+    mb = MB()
+    mb.ball((0.105, 0.078, 0.070), (-0.105, 0, 0.088), "spider", n=16, rings=10)     # abdomen
+    mb.ball((0.070, 0.058, 0.040), (0.040, 0, 0.066), "spider", n=14, rings=8)       # cephalothorax
+    mb.ball((0.020, 0.022, 0.018), (-0.012, 0, 0.070), "spider", n=8, rings=5)       # waist
+    for s in (-1, 1):
+        mb.ball((0.026, 0.014, 0.020), (0.102, s * 0.018, 0.050), "spider", n=8, rings=5)   # chelicerae
+        mb.seg((0.118, s * 0.018, 0.045), (0.128, s * 0.010, 0.016), 0.006, 0.001, "eye", n=6)   # fangs
+        mb.seg((0.085, s * 0.040, 0.060), (0.150, s * 0.050, 0.040), 0.009, 0.006, "spider", n=6)   # palps
+        mb.seg((0.150, s * 0.050, 0.040), (0.170, s * 0.036, 0.012), 0.006, 0.003, "spider", n=6)
+        mb.ball((0.007, 0.007, 0.007), (0.092, s * 0.016, 0.088), "eye", n=8, rings=5)
+        mb.ball((0.005, 0.005, 0.005), (0.084, s * 0.032, 0.084), "eye", n=6, rings=4)
+        mb.ball((0.004, 0.004, 0.004), (0.098, s * 0.030, 0.078), "eye", n=6, rings=4)
+        mb.ball((0.004, 0.004, 0.004), (0.103, s * 0.011, 0.079), "eye", n=6, rings=4)
+    mb.seg((-0.205, 0, 0.080), (-0.232, 0, 0.066), 0.010, 0.003, "spider", n=6)      # spinnerets
+    finish("spider_body", mb, smooth=80, default_scale=14.0)
+
+    # one leg, hip at the origin, reaching out along +X; the foot is 0.066 below the hip
+    mb = MB()
+    pts = [(0, 0, 0), (0.035, 0, 0.012), (0.150, 0, 0.105), (0.185, 0, 0.100), (0.295, 0, -0.012), (0.345, 0, -0.066)]
+    rad = [0.013, 0.012, 0.010, 0.008, 0.006, 0.0025]
+    for i in range(5):
+        mb.seg(pts[i], pts[i + 1], rad[i], rad[i + 1], "spider", n=7)
+        if 0 < i:
+            mb.ball((rad[i] * 1.25,) * 3, pts[i], "spider", n=7, rings=5)
+    finish("spider_leg", mb, smooth=80, default_scale=14.0)
+
+    # gloved right hand and sleeve, in the pistol's own coordinates so the two line up.
+    # X = toward the muzzle, Y = the shooter's left, Z = up.
+    mb = MB()
+    G = "glove"
+
+    def rake(z):
+        """The grip leans back toward its foot; everything wrapped round it leans with it."""
+        return (z + 0.040) * 0.25
+
+    def chain(pts, radii, n=10):
+        for i in range(len(pts) - 1):
+            mb.seg(pts[i], pts[i + 1], radii[i], radii[i + 1], G, n=n)
+            mb.ball((radii[i] * 1.04,) * 3, pts[i], G, n=n, rings=6)
+        mb.ball((radii[-1] * 1.02,) * 3, pts[-1], G, n=n, rings=6)
+
+    # three fingers round the front strap: knuckle on the right, across the front, tip coming back on the left
+    for i, (z, k) in enumerate(((-0.027, 1.0), (-0.047, 0.97), (-0.066, 0.86))):
+        x = rake(z)
+        chain([(-0.060 + x, -0.0275, z + 0.003), (-0.034 + x, -0.0240, z), (-0.0245 + x, -0.004, z - 0.002),
+               (-0.030 + x, 0.0190, z - 0.003), (-0.047 + x, 0.0235, z - 0.003)],
+              [0.0105 * k, 0.0096 * k, 0.0090 * k, 0.0084 * k, 0.0072 * k])
+        mb.ball((0.0115 * k, 0.0070 * k, 0.0105 * k), (-0.062 + x, -0.0285, z + 0.004), G, n=10, rings=6)   # knuckle
+    # index finger laid along the frame, its tip just inside the guard
+    chain([(-0.052, -0.0275, -0.006), (-0.026, -0.0225, -0.003), (-0.004, -0.0185, -0.006), (0.006, -0.0095, -0.011)],
+          [0.0102, 0.0092, 0.0082, 0.0070])
+    mb.ball((0.0115, 0.0070, 0.0105), (-0.056, -0.0285, -0.005), G, n=10, rings=6)
+    # thumb: up the left side and forward under the slide
+    chain([(-0.098, -0.0080, -0.030), (-0.088, 0.0070, -0.012), (-0.070, 0.0190, -0.003), (-0.048, 0.0235, 0.002), (-0.028, 0.0225, 0.003)],
+          [0.0150, 0.0132, 0.0112, 0.0098, 0.0080])
+    # the hand itself, skinned from wrist to knuckles as one surface: round at the wrist, broad and
+    # flat across the back, curling from behind the backstrap round to the right side of the grip
+    up = Vector((0.243, 0, 0.970))     # along the grip, pinky side to thumb side
+    spine = [  # x, y of the centre line seen from above; height of the middle; half width; half thickness
+        (-0.126, -0.0090, -0.090, 0.0250, 0.0235),
+        (-0.114, -0.0070, -0.074, 0.0315, 0.0240),
+        (-0.103, -0.0050, -0.058, 0.0400, 0.0245),
+        (-0.093, -0.0060, -0.047, 0.0465, 0.0240),   # the heel and web, closed over the backstrap
+        (-0.083, -0.0130, -0.042, 0.0480, 0.0200),
+        (-0.072, -0.0225, -0.039, 0.0455, 0.0150),
+        (-0.062, -0.0285, -0.037, 0.0420, 0.0115),
+        (-0.055, -0.0295, -0.037, 0.0370, 0.0080),
+        (-0.050, -0.0270, -0.037, 0.0280, 0.0040),
+    ]
+    centres = [Vector((x + rake(z), y, z)) for x, y, z, _, _ in spine]
+    rings = []
+    for i, (_, _, _, hw, ht) in enumerate(spine):
+        t = centres[min(i + 1, len(spine) - 1)] - centres[max(i - 1, 0)]
+        out = Vector((t.y, -t.x, 0)).normalized()      # square to the centre line, pointing away from the pistol
+        ring = []
+        for j in range(16):
+            a = 2 * math.pi * j / 16
+            # a little squarer than an ellipse, so the back of the hand is a plane and not a tube
+            ca, sa = math.cos(a), math.sin(a)
+            ca = math.copysign(abs(ca) ** 0.8, ca)
+            sa = math.copysign(abs(sa) ** 0.8, sa)
+            ring.append(centres[i] + up * hw * ca + out * ht * sa)
+        rings.append(ring)
+    mb.loft(rings, G)
+    # wrist, cuff with a strap, and the sleeve running back out of sight
+    wrist = centres[0]
+    elbow = Vector((-0.370, -0.0450, -0.300))
+    u = (elbow - wrist).normalized()
+    mb.seg(wrist - u * 0.016, wrist + u * 0.050, 0.0240, 0.0265, G, n=14)
+    mb.seg(wrist + u * 0.046, wrist + u * 0.082, 0.0300, 0.0335, G, n=14)       # flared cuff
+    mb.seg(wrist + u * 0.020, wrist + u * 0.033, 0.0285, 0.0290, "grip", n=14)  # strap
+    mb.box((0.012, 0.010, 0.014), wrist + u * 0.0265 + Vector((0.004, -0.028, 0.006)), "steel")   # buckle
+    mb.seg(wrist + u * 0.070, elbow, 0.0370, 0.0480, "sleeve", n=14)
+    mb.seg(wrist + u * 0.066, wrist + u * 0.078, 0.0390, 0.0385, "sleeve", n=14)                  # sleeve hem
+    finish("gunhand", mb, smooth=85, default_scale=9.0, fix_normals=True)
+
+
 arch()
 props()
 pickups()
+creatures()
 
 names = sorted(o.name for o in bpy.context.scene.objects)
 tris = sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in bpy.context.scene.objects)

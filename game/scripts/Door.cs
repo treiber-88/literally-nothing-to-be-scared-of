@@ -12,7 +12,8 @@ public partial class Door : Node3D, IInteractable
     public const float SlamChance = 0.40f;
     const float OpenAngle = 1.78f;   // radians, a little past square
 
-    public Vector2I Key;
+    public Vector3I Key;
+    public uint Layer = 1;
 
     enum Motion { None, Opening, Closing, Slamming }
 
@@ -32,18 +33,45 @@ public partial class Door : Node3D, IInteractable
     public override void _Ready()
     {
         if (!World.I.DoorStates.TryGetValue(Key, out var st))
-            st = (Map.Rand(Key.X, Key.Y, 21) < 0.74f, Map.Rand(Key.X, Key.Y, 22) < 0.5f ? 1 : -1);
+            st = (Map.Rand(Key.X, Key.Y, Key.Z, 21) < 0.74f, Map.Rand(Key.X, Key.Y, Key.Z, 22) < 0.5f ? 1 : -1);
         _open = st.open;
         _sign = st.sign;
         _angle = _open ? _sign * OpenAngle : 0;
 
         _pivot = new Node3D { Position = new Vector3(-0.5f, 0, 0) };
         AddChild(_pivot);
-        _pivot.AddChild(Kit.Make("door"));
+        var leaf = Kit.Make("door");
+        leaf.Layers = Layer;
+        _pivot.AddChild(leaf);
         var body = new InteractBody { Target = this, CollisionLayer = 3 };
         body.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(1.0f, 2.1f, 0.07f) }, Position = new Vector3(0.5f, 1.05f, 0) });
         _pivot.AddChild(body);
         Apply();
+        World.I.Doors[Key] = this;
+    }
+
+    public override void _ExitTree()
+    {
+        if (World.I != null && World.I.Doors.TryGetValue(Key, out var d) && d == this) World.I.Doors.Remove(Key);
+    }
+
+    /// <summary>The other player did this to the door: 0 closed it, 1 opened it, 2 had it slam behind them.</summary>
+    public void Remote(int action, int sign)
+    {
+        _armed = false;
+        if (action == 1)
+        {
+            _sign = sign;
+            Start(Motion.Opening, _sign * OpenAngle, 1.5f);
+            Sfx.At(SoundPos, "latch", -6f);
+            Sfx.At(SoundPos, "creak_1", -7f, (float)GD.RandRange(0.9, 1.1));
+        }
+        else if (action == 0)
+        {
+            Start(Motion.Closing, 0, 1.15f);
+            Sfx.At(SoundPos, "creak_2", -8f, (float)GD.RandRange(0.9, 1.1));
+        }
+        else Start(Motion.Slamming, 0, 0.42f);
     }
 
     void Apply() => _pivot.Rotation = new Vector3(0, _angle, 0);
@@ -76,6 +104,7 @@ public partial class Door : Node3D, IInteractable
             Sfx.At(SoundPos, "creak_1", -7f, (float)GD.RandRange(0.9, 1.1));
         }
         _armed = false;
+        Game.Main.Net.SendDoor(Key, _motion == Motion.Opening ? 1 : 0, _sign);
     }
 
     void Start(Motion m, float to, float duration)
@@ -116,6 +145,7 @@ public partial class Door : Node3D, IInteractable
             {
                 _armed = false;
                 Start(Motion.Slamming, 0, 0.42f);
+                Game.Main.Net.SendDoor(Key, 2, _sign);
             }
         }
 
@@ -149,6 +179,7 @@ public partial class Door : Node3D, IInteractable
 public partial class Pickup : StaticBody3D, IInteractable
 {
     public Spawn Spawn;
+    public uint Layer = 1;
     ItemDef _def;
 
     public string Prompt => $"Pick up {_def.Name}";
@@ -161,15 +192,23 @@ public partial class Pickup : StaticBody3D, IInteractable
         Position = Spawn.Pos;
         Rotation = new Vector3(0, Spawn.Yaw, 0);
         var mesh = Kit.Make(_def.Mesh);
+        mesh.Layers = Layer;
         mesh.RotationDegrees = _def.RestRot;
         mesh.Position = new Vector3(0, _def.RestLift, 0);
         AddChild(mesh);
         AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(0.26f, 0.16f, 0.26f) }, Position = new Vector3(0, 0.07f, 0) });
+        World.I.Pickups[Spawn.Id] = this;
+    }
+
+    public override void _ExitTree()
+    {
+        if (World.I != null && World.I.Pickups.TryGetValue(Spawn.Id, out var p) && p == this) World.I.Pickups.Remove(Spawn.Id);
     }
 
     public void Interact(Player player)
     {
         World.I.Taken.Add(Spawn.Id);
+        Game.Main.Net.SendTook(Spawn.Id);
         Sfx.Flat(_def.Metal ? "pickup_metal" : "pickup", -8f, (float)GD.RandRange(0.95, 1.05), "World");
         Game.Take(_def);
         QueueFree();

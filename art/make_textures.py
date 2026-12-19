@@ -287,6 +287,7 @@ def make_metals():
     variant("metal_plate", "plate", (0.75, 0.75, 0.75), metal=0.4)
     variant("decrepit_wallpaper", "mattress", (0.72, 0.66, 0.52), metal=0.0, rough_add=0.2)
     variant("brown_leather", "grip", (0.38, 0.30, 0.26), metal=0.0)
+    variant("brown_leather", "glove", (0.085, 0.075, 0.07), metal=0.0, rough_add=-0.12)
 
 
 # ---------------------------------------------------------------- hand-drawn sketches
@@ -460,12 +461,142 @@ def sketch_hand():
     return k.mask()
 
 
+def sketch_kennel():
+    k = Sketch(seed=6)
+    # long low body, too many legs, joints the wrong way
+    k.curve(lambda t: (300 + 190 * math.cos(t), 300 + 62 * math.sin(t) + 14 * math.sin(3 * t)), 0, 6.4, n=80, w=2.6)
+    for i in range(9):
+        x = 135 + i * 41
+        knee = (x + (18 if i % 2 else -18), 420 - (i % 3) * 14)
+        k.line([(x, 352), knee, (x + (-10 if i % 2 else 12), 505)], w=2.2)
+        k.ellipse(x + (-10 if i % 2 else 12), 510, 9, 4, w=1.6)
+    # neck and the head that is mostly throat
+    k.line([(470, 270), (520, 190), (505, 120)], w=2.4)
+    k.line([(486, 300), (548, 200), (540, 118)], w=2.4)
+    k.curve(lambda t: (522 + 44 * math.cos(t), 92 + 34 * math.sin(t)), 0.9, 5.6, n=40, w=2.4)
+    k.hatch_ellipse(540, 98, 22, 15, 0.3, n=10)
+    for i in range(5):
+        k.ellipse(470 + i * 9, 62 + (i % 2) * 8, 3, 3, w=1.8)
+    k.line([(112, 300), (60, 262), (38, 300), (58, 250)], w=1.8)
+    k.text((36, 34), "kennel 4. fed twice daily.", 24)
+    k.text((36, 64), "it has never been in kennel 4.", 20)
+    k.text((300, 548), "howls at the count,", 22)
+    k.text((300, 574), "not at the moon. no moon here.", 20)
+    return k.mask()
+
+
+def sketch_table():
+    k = Sketch(seed=7)
+    k.ellipse(300, 330, 170, 78, w=2.6)
+    k.ellipse(300, 338, 170, 78, w=1.4)
+    seats = [(-1.25, 0), (-0.72, 0), (-0.2, 0), (0.35, 0), (0.9, 0), (1.4, 0)]
+    for i in range(7):
+        a = math.pi + 0.35 + i * (math.pi - 0.7) / 6
+        hx, hy = 300 + 215 * math.cos(a), 300 + 150 * math.sin(a)
+        if i == 3:
+            k.line([(hx - 22, hy + 60), (hx - 22, hy + 6), (hx + 22, hy + 6), (hx + 22, hy + 60)], w=2.0)   # the empty chair
+            k.text((hx - 30, hy - 34), "yours", 22)
+            continue
+        k.ellipse(hx, hy - 34, 15, 26, w=2.2)
+        k.line([(hx - 30, hy + 60), (hx - 14, hy), (hx + 14, hy), (hx + 30, hy + 60)], w=2.2)
+        k.hatch_ellipse(hx, hy - 38, 9, 5, 0, n=6)
+    for i in range(5):
+        a = 0.45 + i * (math.pi - 0.9) / 4
+        hx, hy = 300 + 205 * math.cos(a), 345 + 105 * math.sin(a)
+        k.line([(hx - 28, hy + 52), (hx - 16, hy - 8), (hx + 16, hy - 8), (hx + 28, hy + 52)], w=2.2)
+        k.ellipse(hx, hy - 36, 15, 24, w=2.2)
+    k.hatch_ellipse(300, 330, 34, 14, 0.0, n=12)
+    k.text((36, 30), "they stop when you listen.", 24)
+    k.text((36, 60), "eleven voices. one mouth, on the table.", 20)
+    return k.mask()
+
+
+def sketch_stairs():
+    k = Sketch(seed=8)
+    x, y = 70, 110
+    pts = [(x, y)]
+    for i in range(11):
+        x += 34
+        pts.append((x, y))
+        y += 30
+        pts.append((x, y))
+    k.line(pts, w=2.4)
+    k.line([(70, 110), (70, 60)], w=2.0)
+    k.line([(pts[-1][0], pts[-1][1]), (pts[-1][0] + 90, pts[-1][1])], w=2.4)
+    # the flight comes back round to its own top
+    k.curve(lambda t: (300 + 250 * math.cos(t), 300 + 255 * math.sin(t)), 0.75, 4.0, n=70, w=1.4, passes=1)
+    k.arrow((118, 122), (78, 96))
+    # the one waiting at the bottom, looking up
+    bx, by = 500, 440
+    k.ellipse(bx, by - 150, 12, 19, w=2.2)
+    k.line([(bx, by - 131), (bx - 3, by - 40)], w=2.6)
+    k.line([(bx, by - 120), (bx - 26, by - 30), (bx - 22, by + 18)], w=1.8)
+    k.line([(bx, by - 120), (bx + 24, by - 34), (bx + 28, by + 22)], w=1.8)
+    k.line([(bx - 3, by - 40), (bx - 12, by)], w=2.0)
+    k.line([(bx - 3, by - 40), (bx + 8, by)], w=2.0)
+    k.hatch_ellipse(bx, by - 152, 7, 4, 0, n=5)
+    k.text((36, 20), "-9", 30)
+    k.text((440, 470), "-10", 30)
+    k.text((36, 520), "20 steps down. 19 up.", 24)
+    k.text((36, 552), "who keeps the other one ?", 22)
+    return k.mask()
+
+
+def sketch_parts():
+    k = Sketch(seed=9)
+    # a tall thing drawn as an exploded diagram: every part has been replaced
+    k.ellipse(300, 96, 46, 58, w=2.4)
+    k.hatch_ellipse(280, 92, 15, 8, 0.4, n=8)
+    k.hatch_ellipse(322, 92, 15, 8, -0.4, n=8)
+    k.line([(288, 168), (284, 208), (316, 208), (312, 168)], w=2.0)
+    k.line([(240, 228), (360, 228), (346, 372), (254, 372), (240, 228)], w=2.4)
+    for i in range(5):
+        k.line([(252, 250 + i * 26), (348, 250 + i * 26)], w=1.2, passes=1)
+    for s in (-1, 1):
+        k.line([(300 + s * 84, 232), (300 + s * 122, 320)], w=2.2)
+        k.line([(300 + s * 130, 340), (300 + s * 118, 450)], w=2.2)
+        for f in range(4):
+            k.line([(300 + s * 118, 462), (300 + s * (100 + f * 13), 520)], w=1.5, passes=1)
+        k.line([(300 + s * 30, 392), (300 + s * 38, 480)], w=2.2)
+        k.line([(300 + s * 40, 498), (300 + s * 34, 580)], w=2.2)
+    for a, b, n in (((392, 70), (350, 88), "1"), ((416, 250), (364, 262), "2"), ((466, 300), (428, 300), "3"), ((180, 440), (190, 400), "4")):
+        k.arrow(a, b)
+        k.text((a[0] + 4, a[1] - 16), n, 22)
+    k.text((36, 24), "no original part", 24)
+    k.text((36, 54), "remains.", 24)
+    k.text((36, 540), "it remembers being", 20)
+    k.text((36, 564), "all of them.", 20)
+    return k.mask()
+
+
+def sketch_round():
+    k = Sketch(seed=10)
+    # a broad shape with holes straight through it; the holes are older than the shots
+    k.curve(lambda t: (300 + (150 + 22 * math.sin(5 * t)) * math.cos(t), 300 + (215 + 14 * math.cos(3 * t)) * math.sin(t)), 0, 6.4, n=100, w=2.6)
+    for cx, cy, r in ((250, 200, 20), (345, 240, 16), (290, 330, 24), (360, 400, 15), (235, 420, 18), (305, 130, 12), (300, 470, 13)):
+        k.hatch_ellipse(cx, cy, r, r * 0.85, 0.3, n=8)
+    k.ellipse(268, 96, 6, 6, w=2.0)
+    k.ellipse(332, 96, 6, 6, w=2.0)
+    k.arrow((60, 330), (255, 330))
+    k.arrow((325, 330), (545, 330))
+    k.text((40, 290), "in", 22)
+    k.text((500, 290), "out", 22)
+    k.text((36, 24), "seven holes. i had fired none.", 22)
+    k.text((36, 548), "it stood so they would line up.", 20)
+    return k.mask()
+
+
 SKETCHES = {
     "grey": sketch_grey,
     "doorway": sketch_doorway,
     "radial": sketch_radial,
     "penrose": sketch_penrose,
     "hand": sketch_hand,
+    "kennel": sketch_kennel,
+    "table": sketch_table,
+    "stairs": sketch_stairs,
+    "parts": sketch_parts,
+    "round": sketch_round,
 }
 
 BOOKS = [
@@ -475,6 +606,11 @@ BOOKS = [
     ("catalogue", ["A CATALOGUE", "OF ALL", "CATALOGUES"], (0.50, 0.40, 0.18), "radial"),
     ("zeno", ["THE HALL", "OF ZENO"], (0.14, 0.17, 0.30), "penrose"),
     ("visitors", ["FIELD NOTES", "", "DO NOT", "COUNT THEM"], (0.13, 0.12, 0.12), "hand"),
+    ("kennel", ["KENNEL", "REGISTER"], (0.36, 0.24, 0.12), "kennel"),
+    ("minutes", ["MINUTES", "OF THE MEETING", "NEXT DOOR"], (0.22, 0.22, 0.25), "table"),
+    ("stairs", ["THE STAIR", "BETWEEN"], (0.10, 0.22, 0.26), "stairs"),
+    ("ship", ["THE WARDEN'S", "SHIP"], (0.34, 0.10, 0.20), "parts"),
+    ("round", ["THE LAST", "ROUND"], (0.20, 0.20, 0.10), "round"),
 ]
 
 
@@ -675,17 +811,101 @@ def make_torch_cookie():
     Image.fromarray(im).save(os.path.join(UI, "torch_cookie.png"))
 
 
+# ---------------------------------------------------------------- spider hide, and effects for the pistol
+def make_spider():
+    rng = np.random.default_rng(31)
+    S = 512
+    bristle = noise((S, S), (1.0, 9.0), rng)
+    fine = noise((S, S), 0.8, rng)
+    blot = np.clip((fbm((S, S), rng, 40, 3) - 0.5) * 5, 0, 1)
+    base = np.array([0.050, 0.036, 0.028], np.float32) * (0.5 + 1.0 * bristle[..., None])
+    tan = np.array([0.20, 0.13, 0.07], np.float32)
+    col = base * (1 - 0.5 * blot[..., None]) + tan * blot[..., None] * 0.5 * (0.5 + fine[..., None])
+    save(col, "spider_col.jpg")
+    ax, ay = height_to_normal_xy(bristle * 3 + fine, 2.2)
+    flat = np.zeros((S, S, 3), np.float32) + np.array([0.5, 0.5, 1.0], np.float32)
+    save(combine_normal(flat, ax, ay), "spider_nrm.jpg", 92)
+    rough = 0.42 + 0.3 * fine
+    save(np.stack([np.ones_like(rough), rough, np.zeros_like(rough)], -1), "spider_orm.jpg")
+
+
+def make_fx():
+    rng = np.random.default_rng(41)
+    # bullet strike decal: black hole, pale chipped crater, soot (RGBA)
+    S = 128
+    yy, xx = np.mgrid[0:S, 0:S].astype(np.float32)
+    dx, dy = xx - S / 2, yy - S / 2
+    dist = np.sqrt(dx * dx + dy * dy)
+    ang = np.arctan2(dy, dx)
+    lobes = np.ones_like(dist)
+    for h in (2, 3, 5, 7, 11):
+        lobes += rng.uniform(0.03, 0.12) * np.sin(h * ang + rng.uniform(0, 6.28))
+    pix = noise((S, S), 1.2, rng)
+    crater = np.clip((19 * lobes - dist + (pix - 0.5) * 10) / 3.0, 0, 1)
+    hole = np.clip((9 * (0.8 + 0.2 * lobes) - dist) / 1.6, 0, 1)
+    soot = np.clip(1 - dist / 58, 0, 1) ** 2 * 0.5
+    depth = np.clip(1 - dist / (19 * lobes + 1e-3), 0, 1)
+    rgb = np.array([0.40, 0.38, 0.35], np.float32) * (0.55 + 0.6 * pix[..., None]) * (1 - 0.5 * depth[..., None])
+    rgb = rgb * crater[..., None] * (1 - hole[..., None] * 0.97)
+    a = np.clip(np.maximum(crater, soot), 0, 1)
+    img = np.concatenate([rgb, a[..., None]], -1)
+    Image.fromarray((np.clip(img, 0, 1) * 255).astype(np.uint8), "RGBA").save(os.path.join(UI, "bullet_hole.png"))
+
+    # dust puff sprite
+    S = 64
+    yy, xx = np.mgrid[0:S, 0:S].astype(np.float32)
+    r = np.sqrt((xx - S / 2) ** 2 + (yy - S / 2) ** 2) / (S / 2)
+    a = np.clip(1 - r, 0, 1) ** 1.5 * (0.6 + 0.4 * noise((S, S), 3, rng))
+    img = np.concatenate([np.ones((S, S, 3), np.float32) * 0.6, a[..., None]], -1)
+    Image.fromarray((np.clip(img, 0, 1) * 255).astype(np.uint8), "RGBA").save(os.path.join(UI, "puff.png"))
+
+    # muzzle flash: a hot core with a few uneven tongues (additive, so black = nothing)
+    S = 256
+    yy, xx = np.mgrid[0:S, 0:S].astype(np.float32)
+    dx, dy = xx - S / 2, yy - S / 2
+    dist = np.sqrt(dx * dx + dy * dy) / (S / 2)
+    ang = np.arctan2(dy, dx)
+    star = np.zeros_like(dist)
+    for _ in range(7):
+        a0 = rng.uniform(0, 6.28)
+        w = rng.uniform(0.10, 0.28)
+        ln = rng.uniform(0.45, 0.95)
+        d = np.abs(np.angle(np.exp(1j * (ang - a0))))
+        star = np.maximum(star, np.clip(1 - d / w, 0, 1) * np.clip(1 - dist / ln, 0, 1))
+    core = np.clip(1 - dist / 0.33, 0, 1) ** 1.4
+    v = np.clip(star * 0.8 + core * 1.3, 0, 1) * (0.8 + 0.3 * noise((S, S), 2, rng))
+    v = gaussian_filter(v, 1.2)
+    rgb = np.stack([v, v ** 1.25 * 0.86, v ** 2.2 * 0.55], -1)
+    Image.fromarray((np.clip(rgb, 0, 1) * 255).astype(np.uint8)).save(os.path.join(UI, "muzzle.png"))
+
+
 if __name__ == "__main__":
-    make_torch_cookie()
-    make_wall("a", 101)
-    make_wall("b", 102, heavy_stain=True, singles=2)
-    make_wall("c", 103, bursts=1, singles=5)
-    make_wall("d", 104, bursts=3, singles=9, heavy_stain=True, stencil=("LEVEL -9", 0.5, 2.05))
-    make_floor()
-    make_ceiling()
-    make_metals()
-    make_books()
-    make_can()
-    make_ammo_box()
-    make_paper_litter()
+    import sys
+    only = set(sys.argv[1:])
+
+    def want(name):
+        return not only or name in only
+
+    if want("cookie"):
+        make_torch_cookie()
+    if want("walls"):
+        make_wall("a", 101)
+        make_wall("b", 102, heavy_stain=True, singles=2)
+        make_wall("c", 103, bursts=1, singles=5)
+        make_wall("d", 104, bursts=3, singles=9, heavy_stain=True, stencil=("LEVEL -9", 0.5, 2.05))
+    if want("walls") or want("wall_e"):
+        make_wall("e", 105, bursts=2, singles=6, heavy_stain=True, stencil=("LEVEL -10", 0.5, 2.05))
+    if want("surfaces"):
+        make_floor()
+        make_ceiling()
+        make_metals()
+    if want("books"):
+        make_books()
+    if want("small"):
+        make_can()
+        make_ammo_box()
+        make_paper_litter()
+    if want("fx"):
+        make_spider()
+        make_fx()
     print("done ->", OUT)
