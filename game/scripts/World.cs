@@ -555,7 +555,12 @@ public partial class World : Node3D
         for (int i = 0; i < 2; i++) Put("can", s => Up(s) && HallS(s));
         for (int i = 0; i < 3; i++) Put("can", s => Down(s) && In(s, "KGB"));
         for (int i = 0; i < 4; i++) Put("can", Down);
-        GD.Print($"World: {id} things to find");
+        // Added last, so the numbers of everything above (which saved games remember) stay as they were.
+        Put("pistol", s => Down(s) && Jail(s) && s.Kind == "bunk");
+        const int MinPistols = 4;
+        int Pistols() => _spawns.Values.Sum(list => list.Count(sp => sp.Item == "pistol"));
+        while (Pistols() < MinPistols) Put("pistol", s => Map.Room(s.Zone));
+        GD.Print($"World: {id} things to find, {Pistols()} of them pistols");
     }
 }
 

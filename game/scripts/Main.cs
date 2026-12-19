@@ -505,6 +505,13 @@ public partial class Main : Node3D
         for (int i = 0; i < n; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
     }
 
+    /// <summary>Wait until something is true, or give up after that many seconds of real time.</summary>
+    async Task Until(System.Func<bool> done, double seconds)
+    {
+        ulong end = Time.GetTicksMsec() + (ulong)(seconds * 1000);
+        while (!done() && Time.GetTicksMsec() < end) await Frames(1);
+    }
+
     async Task Shot(string dir, string name)
     {
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
@@ -845,7 +852,8 @@ public partial class Main : Node3D
             Input.ActionRelease("forward");
             _player.Teleport(new Vector3(18.4f, 0, 21), 90, 0);
             GD.Print($"NET TEST HOST: acted (took item {id}), guest poses received={Net.PosesReceived} mate={(Net.Mate != null)}");
-            await Frames(420);
+            // wait for the guest's pickup itself, not for a number of frames: the two instances run at different rates
+            await Until(() => Net.TakesReceived >= 1, 90);
             GD.Print($"NET TEST HOST: {(Net.PosesReceived > 20 && Net.TakesReceived == 1 ? "saw the guest move and take something" : "FAILED to see the guest")}  takes from guest={Net.TakesReceived}");
         }
         else
@@ -859,6 +867,7 @@ public partial class Main : Node3D
                 await Frames(55);
                 await Shot(dir, $"guest_{i}");
             }
+            await Until(() => Net.TakesReceived >= 1 && Net.DoorEvents >= 1 && Net.ShotsHeard >= 1 && Net.PosesReceived > 20, 60);
             bool sawBook = !_world.Pickups.Values.Any(p => p.Spawn.Cell == Map.StartCell) && Net.TakesReceived == 1;
             bool ok = Net.PosesReceived > 20 && Net.Mate != null && sawBook && Net.DoorEvents >= 1 && Net.ShotsHeard == 1;
             GD.Print($"NET TEST GUEST: {(ok ? "saw the host move, take the book, work a door and fire" : "FAILED")}  poses={Net.PosesReceived} takes={Net.TakesReceived} doors={Net.DoorEvents} shots={Net.ShotsHeard} mate={(Net.Mate != null)}");
