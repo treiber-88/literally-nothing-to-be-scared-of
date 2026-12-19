@@ -1,0 +1,691 @@
+"""Builds the game's custom textures from the CC0 source scans plus procedural painting.
+
+Run with system Python (needs numpy, scipy, Pillow):
+    python art/make_textures.py
+Outputs: art/generated/*.jpg|png (used by the Blender kit) and game/assets/ui/*.png (book pages).
+"""
+import math
+import os
+import random
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from scipy.ndimage import gaussian_filter
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SRC = os.path.join(HERE, "textures_cc0")
+OUT = os.path.join(HERE, "generated")
+UI = os.path.join(HERE, "..", "game", "assets", "ui")
+os.makedirs(OUT, exist_ok=True)
+os.makedirs(UI, exist_ok=True)
+
+
+# ---------------------------------------------------------------- helpers
+def load(name, kind, size=1024):
+    im = Image.open(os.path.join(SRC, f"{name}_{kind}.jpg")).convert("RGB")
+    if im.size != (size, size):
+        im = im.resize((size, size), Image.LANCZOS)
+    return np.asarray(im).astype(np.float32) / 255.0
+
+
+def save(arr, name, quality=90):
+    arr = np.clip(arr, 0, 1)
+    im = Image.fromarray((arr * 255 + 0.5).astype(np.uint8))
+    path = os.path.join(OUT, name)
+    if name.endswith(".jpg"):
+        im.save(path, quality=quality)
+    else:
+        im.save(path)
+    return path
+
+
+def tile(a, n):
+    return np.tile(a, (n, n, 1))
+
+
+def noise(shape, sigma, rng, wrap=True):
+    n = rng.standard_normal(shape).astype(np.float32)
+    n = gaussian_filter(n, sigma, mode="wrap" if wrap else "reflect")
+    n -= n.min()
+    n /= max(n.max(), 1e-6)
+    return n
+
+
+def fbm(shape, rng, base=96, octaves=4):
+    out = np.zeros(shape, np.float32)
+    amp, tot = 1.0, 0.0
+    s = base
+    for _ in range(octaves):
+        out += amp * noise(shape, s, rng)
+        tot += amp
+        amp *= 0.5
+        s = max(1.0, s / 2)
+    return out / tot
+
+
+def height_to_normal_xy(h, strength):
+    dx = (np.roll(h, -1, 1) - np.roll(h, 1, 1)) * 0.5
+    dy = (np.roll(h, -1, 0) - np.roll(h, 1, 0)) * 0.5
+    return -dx * strength, dy * strength  # GL convention, image y is down
+
+
+def combine_normal(base_rgb, add_x, add_y):
+    n = base_rgb * 2 - 1
+    x = n[..., 0] + add_x
+    y = n[..., 1] + add_y
+    z = np.maximum(n[..., 2], 0.05)
+    l = np.sqrt(x * x + y * y + z * z)
+    return np.stack([x / l, y / l, z / l], -1) * 0.5 + 0.5
+
+
+def font(names, size):
+    for n in names:
+        p = os.path.join("C:\\Windows\\Fonts", n)
+        if os.path.exists(p):
+            return ImageFont.truetype(p, size)
+    return ImageFont.load_default()
+
+
+SERIF = ["georgiab.ttf", "georgia.ttf", "timesbd.ttf", "times.ttf"]
+HAND = ["Inkfree.ttf", "segoesc.ttf", "comic.ttf"]
+STENCIL = ["STENCIL.TTF", "impact.ttf", "arialbd.ttf"]
+
+
+# ---------------------------------------------------------------- walls
+def make_wall(tag, seed, bursts=0, singles=0, heavy_stain=False, stencil=None):
+    rng = np.random.default_rng(seed)
+    S = 2048
+    ppm = S / 3.0  # pixels per metre, wall is 3 m x 3 m
+    conc = tile(load("concrete_wall_008", "Diffuse"), 2) * 0.78
+    conc_n = tile(load("concrete_wall_008", "nor_gl"), 2)
+    conc_arm = tile(load("concrete_wall_008", "arm"), 2)
+    paint = tile(load("painted_concrete", "Diffuse"), 2)
+    paint_n = tile(load("painted_concrete", "nor_gl"), 2)
+
+    yy, xx = np.mgrid[0:S, 0:S].astype(np.float32)
+    height_m = (S - yy) / ppm  # metres above the floor
+
+    # --- institutional green dado up to 1.35 m, chipped where the source scan is chipped
+    sat = paint.max(-1) - paint.min(-1)
+    lum = paint.mean(-1)
+    chip = np.clip((lum - 0.42) * 4.0, 0, 1) * np.clip(1.2 - sat * 4, 0, 1)
+    wear = fbm((S, S), rng, 120, 4)
+    chip = np.clip(chip + np.clip((wear - 0.62) * 6, 0, 1), 0, 1)
+    chip = gaussian_filter(chip, 0.8)
+    edge_wobble = (noise((1, S), 40, rng)[0] - 0.5) * 0.012
+    dado = 1.35 + edge_wobble[None, :]
+    in_paint = np.clip((dado - height_m) * ppm / 1.5, 0, 1)
+    paint_col = paint * np.array([0.42, 0.50, 0.40], np.float32)
+    paint_col = paint_col * (0.75 + 0.5 * wear[..., None])
+    pm = (in_paint * (1 - chip))[..., None]
+    col = conc * (1 - pm) + paint_col * pm
+    # dark trim line on top of the dado
+    stripe = np.clip(1 - np.abs(height_m - (dado + 0.02)) * ppm / 9.0, 0, 1) * (1 - chip * 0.7)
+    col = col * (1 - 0.55 * stripe[..., None])
+
+    rough = conc_arm[..., 1] * (1 - pm[..., 0]) + 0.52 * pm[..., 0]
+    nrm = conc_n * (1 - pm) + paint_n * pm
+    hmap = np.zeros((S, S), np.float32)
+    hmap += pm[..., 0] * 0.6  # paint film has thickness
+
+    # --- grime: floor splash-back, ceiling soot, blotches
+    grime = fbm((S, S), rng, 160, 5)
+    low = np.clip(1 - height_m / 0.55, 0, 1) ** 1.6
+    high = np.clip((height_m - 2.55) / 0.45, 0, 1) ** 1.5
+    g = low * (0.55 + 0.45 * grime) * 0.75 + high * 0.45
+    blot = np.clip((grime - (0.50 if heavy_stain else 0.60)) * 3.5, 0, 1) * (0.55 if heavy_stain else 0.32)
+    g = np.clip(g + blot, 0, 0.92)
+    col = col * (1 - g[..., None]) + np.array([0.035, 0.03, 0.022], np.float32) * g[..., None] * 0.6
+    rough = np.clip(rough + g * 0.25, 0, 1)
+
+    # --- water / rust streaks running down from the top
+    n_streak = 14 if heavy_stain else 7
+    streak = np.zeros((S, S), np.float32)
+    for _ in range(n_streak):
+        x0 = rng.uniform(0, S)
+        w = rng.uniform(6, 30)
+        length = rng.uniform(0.5, 2.6) * ppm
+        top = rng.uniform(0, 0.25) * ppm
+        d = np.minimum(np.abs(xx - x0), S - np.abs(xx - x0))
+        prof = np.exp(-(d / w) ** 2)
+        fall = np.clip((yy - top) / 40, 0, 1) * np.clip(1 - (yy - top) / length, 0, 1) ** 0.8
+        streak = np.maximum(streak, prof * fall * rng.uniform(0.35, 0.9))
+    streak *= 0.55 + 0.45 * noise((S, S), 3, rng)
+    rusty = np.array([0.20, 0.11, 0.05], np.float32)
+    col = col * (1 - streak[..., None] * 0.78) + rusty * streak[..., None] * 0.30
+    rough = np.clip(rough - streak * 0.28, 0.12, 1)
+
+    # --- stencilled signage
+    if stencil:
+        im = Image.new("L", (S, S), 0)
+        d = ImageDraw.Draw(im)
+        f = font(STENCIL, 150)
+        text, cx, cy_m = stencil
+        box = d.textbbox((0, 0), text, font=f)
+        d.text((cx * S - (box[2] - box[0]) / 2, S - cy_m * ppm - (box[3] - box[1]) / 2), text, fill=255, font=f)
+        m = np.asarray(im).astype(np.float32) / 255.0
+        m = gaussian_filter(m, 1.0) * np.clip(0.25 + 1.1 * fbm((S, S), rng, 30, 3), 0, 1) * (1 - chip * 0.8)
+        col = col * (1 - m[..., None] * 0.82) + np.array([0.02, 0.02, 0.02], np.float32) * m[..., None]
+
+    # --- bullet holes
+    holes = []
+    for _ in range(bursts):
+        n = int(rng.integers(4, 9))
+        x = rng.uniform(0.2, 2.8)
+        y = rng.uniform(1.0, 1.9)
+        ang = rng.uniform(-0.25, 0.25)
+        step = rng.uniform(0.13, 0.26)
+        for i in range(n):
+            holes.append((x + i * step * math.cos(ang) + rng.normal(0, 0.03),
+                          y + i * step * math.sin(ang) + rng.normal(0, 0.05)))
+    for _ in range(singles):
+        holes.append((rng.uniform(0, 3), rng.uniform(0.3, 2.5)))
+    pale = conc * 1.10 + 0.03
+    pix = noise((S, S), 1.2, rng)
+    for hx, hy in holes:
+        cx = (hx % 3.0) * ppm
+        cy = S - hy * ppm
+        r_c = rng.uniform(11, 25)
+        r_h = rng.uniform(4.5, 8.5)
+        R = int(r_c * 2.4)
+        ys = np.arange(int(cy) - R, int(cy) + R)
+        xs = np.arange(int(cx) - R, int(cx) + R)
+        ys = ys[(ys >= 0) & (ys < S)]
+        gy, gx = np.meshgrid(ys, xs % S, indexing="ij")
+        dxp = (np.meshgrid(ys, xs, indexing="ij")[1] - cx)
+        dyp = gy - cy
+        dist = np.sqrt(dxp ** 2 + dyp ** 2)
+        angp = np.arctan2(dyp, dxp)
+        lobes = np.ones_like(dist)
+        for hmn in (2, 3, 4, 5, 7, 9, 12):
+            lobes += rng.uniform(0.04, 0.42 / hmn ** 0.5) * np.sin(hmn * angp + rng.uniform(0, 6.28))
+        rough_edge = (pix[gy, gx] - 0.5) * 7.0
+        crater = np.clip((r_c * lobes - dist + rough_edge) / 2.5, 0, 1)
+        hole = np.clip((r_h * (0.85 + 0.3 * lobes) * 0.87 - dist) / 1.8, 0, 1)
+        depth = np.clip(1 - dist / (r_c * lobes + 1e-3), 0, 1)
+        c = col[gy, gx]
+        chipped = pale[gy, gx] * (1.0 - 0.55 * depth[..., None]) * (0.8 + 0.4 * pix[gy, gx][..., None])
+        c = c * (1 - crater[..., None]) + chipped * crater[..., None]
+        c = c * (1 - hole[..., None] * 0.97)
+        soot = np.clip(1 - dist / (r_c * 2.2), 0, 1) ** 2 * 0.22
+        c = c * (1 - soot[..., None])
+        col[gy, gx] = c
+        hmap[gy, gx] += -crater * (1.5 + 4.0 * depth) - hole * 9.0
+        rough[gy, gx] = np.clip(rough[gy, gx] + crater * 0.2, 0, 1)
+        # hairline cracks radiating out
+        for _k in range(int(rng.integers(2, 5))):
+            a = rng.uniform(0, 6.28)
+            ln = rng.uniform(1.3, 2.6) * r_c
+            px, py = cx + math.cos(a) * r_c * 0.7, cy + math.sin(a) * r_c * 0.7
+            for t in range(int(ln)):
+                a += rng.normal(0, 0.09)
+                px += math.cos(a)
+                py += math.sin(a)
+                ix, iy = int(px) % S, int(py)
+                if 0 <= iy < S:
+                    col[iy, ix] *= 0.45
+                    hmap[iy, ix] -= 1.5
+
+    hmap = gaussian_filter(hmap, 0.7, mode="wrap")
+    ax, ay = height_to_normal_xy(hmap, 0.9)
+    nrm = combine_normal(nrm, ax, ay)
+    orm = np.stack([conc_arm[..., 0], rough, np.zeros_like(rough)], -1)
+    save(col, f"wall_{tag}_col.jpg")
+    save(nrm, f"wall_{tag}_nrm.jpg", 92)
+    save(orm, f"wall_{tag}_orm.jpg")
+    print("wall", tag, "holes", len(holes))
+
+
+# ---------------------------------------------------------------- floor / ceiling / metals
+def make_floor():
+    rng = np.random.default_rng(11)
+    S = 1024
+    col = load("damaged_concrete_floor", "Diffuse") * 0.85
+    arm = load("damaged_concrete_floor", "arm")
+    nrm = load("damaged_concrete_floor", "nor_gl")
+    damp = np.clip((fbm((S, S), rng, 110, 4) - 0.56) * 7, 0, 1)
+    damp = gaussian_filter(damp, 9, mode="wrap")
+    col = col * (1 - 0.22 * damp[..., None])
+    rough = arm[..., 1] * (1 - damp) + 0.24 * damp
+    n = nrm * 2 - 1
+    n[..., 0] *= (1 - 0.6 * damp)
+    n[..., 1] *= (1 - 0.6 * damp)
+    n /= np.linalg.norm(n, axis=-1, keepdims=True)
+    save(col, "floor_col.jpg")
+    save(n * 0.5 + 0.5, "floor_nrm.jpg", 92)
+    save(np.stack([arm[..., 0], rough, np.zeros_like(rough)], -1), "floor_orm.jpg")
+
+
+def make_ceiling():
+    rng = np.random.default_rng(12)
+    S = 1024
+    col = load("dirty_concrete", "Diffuse")
+    stain = fbm((S, S), rng, 90, 4)
+    col = col * 0.50 * (0.6 + 0.6 * stain[..., None]) * np.array([1.0, 0.97, 0.90], np.float32)
+    save(col, "ceiling_col.jpg")
+    save(load("dirty_concrete", "nor_gl"), "ceiling_nrm.jpg", 92)
+    arm = load("dirty_concrete", "arm")
+    arm[..., 2] = 0
+    save(arm, "ceiling_orm.jpg")
+
+
+def make_metals():
+    def variant(src, tag, mul, metal=None, rough_add=0.0):
+        col = load(src, "Diffuse") * np.array(mul, np.float32)
+        arm = load(src, "arm").copy()
+        if metal is not None:
+            arm[..., 2] = metal
+        arm[..., 1] = np.clip(arm[..., 1] + rough_add, 0, 1)
+        save(col, f"{tag}_col.jpg")
+        save(load(src, "nor_gl"), f"{tag}_nrm.jpg", 92)
+        save(arm, f"{tag}_orm.jpg")
+
+    variant("green_metal_rust", "door", (0.62, 0.66, 0.60), metal=0.0)
+    variant("rust_coarse_01", "bars", (0.42, 0.36, 0.32), metal=0.35)
+    variant("rusty_metal_02", "steel", (0.55, 0.52, 0.48), metal=0.5)
+    variant("rusty_painted_metal", "locker", (0.36, 0.40, 0.42), metal=0.0)
+    variant("metal_plate", "plate", (0.75, 0.75, 0.75), metal=0.4)
+    variant("decrepit_wallpaper", "mattress", (0.72, 0.66, 0.52), metal=0.0, rough_add=0.2)
+    variant("brown_leather", "grip", (0.38, 0.30, 0.26), metal=0.0)
+
+
+# ---------------------------------------------------------------- hand-drawn sketches
+class Sketch:
+    """Jittery ink drawing, rendered at 2x and downsampled."""
+
+    def __init__(self, size=600, seed=0):
+        self.s = size
+        self.k = 2
+        self.im = Image.new("L", (size * 2, size * 2), 0)
+        self.d = ImageDraw.Draw(self.im)
+        self.r = random.Random(seed)
+
+    def line(self, pts, w=2.0, passes=2, jit=1.6):
+        for _ in range(passes):
+            q = [((x + self.r.gauss(0, jit)) * self.k, (y + self.r.gauss(0, jit)) * self.k) for x, y in pts]
+            self.d.line(q, fill=255, width=max(1, int(w * self.k)), joint="curve")
+
+    def curve(self, fn, t0, t1, n=60, **kw):
+        self.line([fn(t0 + (t1 - t0) * i / n) for i in range(n + 1)], **kw)
+
+    def ellipse(self, cx, cy, rx, ry, rot=0.0, **kw):
+        c, s = math.cos(rot), math.sin(rot)
+        self.curve(lambda t: (cx + rx * math.cos(t) * c - ry * math.sin(t) * s,
+                              cy + rx * math.cos(t) * s + ry * math.sin(t) * c), 0, 6.5, **kw)
+
+    def hatch_ellipse(self, cx, cy, rx, ry, rot=0.0, n=26):
+        c, s = math.cos(rot), math.sin(rot)
+        for i in range(n):
+            u = -1 + 2 * (i + 0.5) / n
+            h = math.sqrt(max(0, 1 - u * u))
+            a = (u * rx, -h * ry)
+            b = (u * rx, h * ry)
+            self.line([(cx + a[0] * c - a[1] * s, cy + a[0] * s + a[1] * c),
+                       (cx + b[0] * c - b[1] * s, cy + b[0] * s + b[1] * c)], w=1.6, passes=2, jit=1.0)
+        self.ellipse(cx, cy, rx, ry, rot, w=2.2)
+
+    def text(self, xy, s, size=22):
+        self.d.text((xy[0] * self.k, xy[1] * self.k), s, fill=235, font=font(HAND, size * self.k))
+
+    def arrow(self, a, b):
+        self.line([a, b], w=1.4, passes=1)
+        ang = math.atan2(b[1] - a[1], b[0] - a[0])
+        for da in (2.6, -2.6):
+            self.line([b, (b[0] + 12 * math.cos(ang + da), b[1] + 12 * math.sin(ang + da))], w=1.4, passes=1)
+
+    def mask(self):
+        im = self.im.resize((self.s, self.s), Image.LANCZOS)
+        return np.asarray(im).astype(np.float32) / 255.0
+
+
+def sketch_grey():
+    k = Sketch(seed=1)
+    k.curve(lambda t: (300 + (175 - 85 * max(0.0, math.sin(t))) * math.cos(t), 250 + 205 * math.sin(t)), 0, 6.4, n=90, w=2.6)
+    k.hatch_ellipse(225, 265, 62, 30, 0.45)
+    k.hatch_ellipse(375, 265, 62, 30, -0.45)
+    k.hatch_ellipse(300, 150, 34, 17, 0.0, n=16)   # the third one
+    k.line([(292, 345), (296, 356)], w=1.5)
+    k.line([(308, 345), (304, 356)], w=1.5)
+    k.line([(265, 448), (250, 560)], w=2.2)
+    k.line([(335, 448), (350, 560)], w=2.2)
+    k.line([(250, 560), (120, 598)], w=2.2)
+    k.line([(350, 560), (480, 598)], w=2.2)
+    k.text((408, 110), "third one opens", 20)
+    k.text((408, 134), "when you sleep", 20)
+    k.arrow((404, 128), (340, 150))
+    k.text((40, 400), "no mouth.", 22)
+    k.text((40, 426), "it still asked.", 22)
+    return k.mask()
+
+
+def sketch_doorway():
+    k = Sketch(seed=2)
+    k.line([(60, 40), (540, 40), (540, 580), (60, 580), (60, 40)], w=2.4)
+    k.line([(220, 170), (380, 170), (380, 450), (220, 450), (220, 170)], w=2.2)
+    for a, b in (((60, 40), (220, 170)), ((540, 40), (380, 170)), ((60, 580), (220, 450)), ((540, 580), (380, 450))):
+        k.line([a, b], w=1.8)
+    k.line([(262, 220), (338, 220), (338, 450)], w=2.0)   # the door frame
+    k.line([(262, 220), (262, 450)], w=2.0)
+    k.line([(262, 220), (300, 240), (300, 462), (262, 450)], w=2.0)   # door, half shut
+    # the tall one
+    k.ellipse(322, 252, 7, 11, w=2.0)
+    k.line([(322, 263), (321, 360)], w=2.4)
+    k.line([(321, 275), (310, 350), (313, 420)], w=1.8)
+    k.line([(322, 275), (334, 352), (331, 424)], w=1.8)
+    k.line([(321, 360), (316, 448)], w=2.0)
+    k.line([(321, 360), (327, 448)], w=2.0)
+    for i in range(14):
+        y = 60 + i * 9
+        k.line([(80 + i * 2, y), (120 + i * 3, y + 30)], w=1.0, passes=1)
+    k.text((392, 300), "only moves", 20)
+    k.text((392, 324), "when the", 20)
+    k.text((392, 348), "door moves", 20)
+    k.text((80, 520), "who shut it ?", 24)
+    return k.mask()
+
+
+def sketch_radial():
+    k = Sketch(seed=3)
+    k.ellipse(300, 300, 58, 54, w=2.6)
+    k.hatch_ellipse(300, 300, 26, 14, 0.2, n=12)
+    n = 9
+    for i in range(n):
+        a = i * 2 * math.pi / n + 0.2
+        ph = k.r.uniform(0, 6)
+        L = k.r.uniform(150, 215)
+
+        def f(t, a=a, ph=ph, L=L):
+            r = 58 + t * L
+            aa = a + 0.28 * math.sin(t * 5 + ph) * t
+            return (300 + r * math.cos(aa), 300 + r * math.sin(aa))
+
+        k.curve(f, 0, 1, n=40, w=2.2)
+        ex, ey = f(1.0)
+        k.ellipse(ex, ey, 13, 8, a, w=1.8)
+        k.ellipse(ex, ey, 3, 3, w=2.0)
+    k.text((30, 30), "specimen 9 of 8", 26)
+    k.text((350, 548), "counted twice.", 22)
+    k.text((350, 572), "one more each time.", 22)
+    return k.mask()
+
+
+def sketch_penrose():
+    k = Sketch(seed=4)
+    cx, cy, R, w = 300, 330, 235, 46
+
+    def rot(p, a):
+        c, s = math.cos(a), math.sin(a)
+        return (cx + p[0] * c - p[1] * s, cy + p[0] * s + p[1] * c)
+
+    for i in range(3):
+        a = i * 2 * math.pi / 3
+        outer_a = (-R * 0.866, R * 0.5)
+        outer_b = (R * 0.866, R * 0.5)
+        k.line([rot((outer_a[0] + w * 0.6, outer_a[1]), a), rot((outer_b[0] + w * 1.15, outer_b[1]), a)], w=2.4)
+        k.line([rot((outer_a[0] + w * 1.7, outer_a[1] - w), a), rot((outer_b[0] - w * 0.6, outer_b[1] - w), a)], w=2.4)
+        k.line([rot((outer_a[0] + w * 2.9, outer_a[1] - 2 * w), a), rot((outer_b[0] - w * 1.75, outer_b[1] - 2 * w), a)], w=2.4)
+        k.line([rot((outer_b[0] + w * 1.15, outer_b[1]), a), rot((outer_b[0] + w * 0.55, outer_b[1] - w * 1.05), a)], w=2.4)
+    k.hatch_ellipse(300, 318, 40, 20, 0.0, n=16)
+    k.ellipse(300, 318, 58, 30, w=1.6)
+    k.text((40, 20), "floor plan, level -9", 26)
+    k.text((40, 52), "three right angles. every stair goes down.", 20)
+    k.text((330, 560), "i walked it. it closes.", 22)
+    return k.mask()
+
+
+def sketch_hand():
+    k = Sketch(seed=5)
+    k.curve(lambda t: (300 + 105 * math.cos(t), 420 + 95 * math.sin(t)), 0.25, 2.9, n=40, w=2.6)
+    n = 7
+    for i in range(n):
+        a = -math.pi + 0.28 + i * (math.pi - 0.56) / (n - 1)
+        bx, by = 300 + 105 * math.cos(a), 420 + 95 * math.sin(a) * 0.55 - 20
+        L = 150 + 60 * math.sin(i * math.pi / (n - 1)) + (40 if i == 3 else 0)
+        dx, dy = math.cos(a) * 0.55, -1.0
+        l = math.hypot(dx, dy)
+        dx, dy = dx / l, dy / l
+        nx, ny = -dy, dx
+        wdt = 15
+        tip = (bx + dx * L, by + dy * L)
+        k.line([(bx - nx * wdt, by - ny * wdt), (tip[0] - nx * wdt * 0.7, tip[1] - ny * wdt * 0.7)], w=2.2)
+        k.line([(bx + nx * wdt, by + ny * wdt), (tip[0] + nx * wdt * 0.7, tip[1] + ny * wdt * 0.7)], w=2.2)
+        k.ellipse(tip[0], tip[1], wdt * 0.75, wdt * 0.75, w=2.0)
+        for j in (0.38, 0.68):
+            m = (bx + dx * L * j, by + dy * L * j)
+            k.line([(m[0] - nx * wdt * 0.8, m[1] - ny * wdt * 0.8), (m[0] + nx * wdt * 0.8, m[1] + ny * wdt * 0.8)], w=1.4, passes=1)
+    k.hatch_ellipse(300, 430, 30, 15, 0.0, n=12)
+    k.text((36, 24), "print left on cell door 14", 24)
+    k.text((36, 54), "from the inside. cell was empty.", 20)
+    k.text((400, 560), "7 (seven)", 24)
+    return k.mask()
+
+
+SKETCHES = {
+    "grey": sketch_grey,
+    "doorway": sketch_doorway,
+    "radial": sketch_radial,
+    "penrose": sketch_penrose,
+    "hand": sketch_hand,
+}
+
+BOOKS = [
+    # tag, title lines, leather tint, sketch
+    ("liar", ["THE LIAR'S", "LEDGER"], (0.55, 0.16, 0.12), "grey"),
+    ("door", ["ON DOORS", "THAT CLOSE", "THEMSELVES"], (0.16, 0.26, 0.20), "doorway"),
+    ("catalogue", ["A CATALOGUE", "OF ALL", "CATALOGUES"], (0.50, 0.40, 0.18), "radial"),
+    ("zeno", ["THE HALL", "OF ZENO"], (0.14, 0.17, 0.30), "penrose"),
+    ("visitors", ["FIELD NOTES", "", "DO NOT", "COUNT THEM"], (0.13, 0.12, 0.12), "hand"),
+]
+
+
+def make_books():
+    leather = load("brown_leather", "Diffuse")
+    leather_n = load("brown_leather", "nor_gl")
+    lum = leather.mean(-1, keepdims=True) / leather.mean()
+    save(leather_n, "book_nrm.jpg", 92)
+    arm = load("brown_leather", "arm")
+    arm[..., 2] = 0
+    save(arm, "book_orm.jpg")
+    rng = np.random.default_rng(5)
+    for tag, title, tint, sk in BOOKS:
+        mask = SKETCHES[sk]()
+        # UI sketch: dark ink with alpha
+        ink = np.zeros((600, 600, 4), np.float32)
+        ink[..., :3] = np.array([0.10, 0.07, 0.06])
+        ink[..., 3] = np.clip(mask * 1.15, 0, 1)
+        Image.fromarray((ink * 255).astype(np.uint8), "RGBA").save(os.path.join(UI, f"sketch_{sk}.png"))
+
+        # cover atlas 1024x1024: left half = front (512 wide), right half = back; spine uses back
+        S = 1024
+        base = np.clip(lum * np.array(tint, np.float32) * 0.62, 0, 1)
+        scuff = fbm((S, S), rng, 60, 4)
+        base = base * (0.65 + 0.6 * scuff[..., None])
+        edge = np.ones((S, S), np.float32)
+        xs = np.arange(S, dtype=np.float32)
+        fx = np.minimum(xs % 512, 511 - xs % 512) / 26.0
+        fy = np.minimum(xs, S - 1 - xs) / 26.0
+        edge = np.clip(np.minimum(fx[None, :], fy[:, None]), 0, 1)
+        base = base * (0.45 + 0.55 * edge[..., None]) + (1 - edge[..., None]) * 0.05
+        im = Image.new("L", (S, S), 0)
+        d = ImageDraw.Draw(im)
+        d.rectangle((34, 34, 478, 990), outline=200, width=4)
+        d.rectangle((48, 48, 464, 976), outline=150, width=2)
+        f = font(SERIF, 50)
+        y = 96
+        for ln in title:
+            box = d.textbbox((0, 0), ln, font=f)
+            d.text((256 - (box[2] - box[0]) / 2, y), ln, fill=235, font=f)
+            y += 62
+        sk_im = Image.fromarray((mask * 255).astype(np.uint8)).resize((400, 400), Image.LANCZOS)
+        im.paste(sk_im, (56, max(y + 30, 500)))
+        gold = np.asarray(im.filter(ImageFilter.GaussianBlur(0.6))).astype(np.float32) / 255.0
+        gold *= np.clip(0.2 + 1.3 * fbm((S, S), rng, 24, 3), 0, 1)   # worn foil
+        col = base * (1 - gold[..., None]) + np.array([0.62, 0.50, 0.26], np.float32) * gold[..., None]
+        save(col, f"book_{tag}_col.jpg")
+    # page-edge texture and the reading-view paper
+    S = 256
+    lines = 0.80 + 0.2 * noise((S, S), (0.6, 30), np.random.default_rng(9), wrap=False)
+    pg = np.stack([lines * 0.78, lines * 0.70, lines * 0.52], -1)
+    save(pg, "pages_col.jpg")
+
+    W, H = 1100, 760
+    r2 = np.random.default_rng(10)
+    p = 0.80 + 0.20 * fbm((H, W), r2, 80, 5)
+    stain = np.clip((fbm((H, W), r2, 60, 3) - 0.62) * 5, 0, 1)
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    vig = np.clip(np.minimum(np.minimum(xx, W - xx), np.minimum(yy, H - yy)) / 120.0, 0, 1) ** 0.6
+    gutter = 1 - 0.45 * np.exp(-((xx - W / 2) / 26.0) ** 2)
+    paper = np.stack([p * 0.80, p * 0.72, p * 0.55], -1) * (0.55 + 0.45 * vig[..., None]) * gutter[..., None]
+    paper = paper * (1 - 0.5 * stain[..., None]) + np.array([0.30, 0.20, 0.08], np.float32) * stain[..., None] * 0.5
+    Image.fromarray((np.clip(paper, 0, 1) * 255).astype(np.uint8)).save(os.path.join(UI, "paper.png"))
+
+
+# ---------------------------------------------------------------- poison can label, ammo box
+def skull_mask(size):
+    k = 4
+    S = size * k
+    im = Image.new("L", (S, S), 0)
+    d = ImageDraw.Draw(im)
+    c = S / 2
+
+    def bone(a):
+        dx, dy = math.cos(a), math.sin(a)
+        L = S * 0.44
+        d.line([(c - dx * L, c * 1.08 - dy * L), (c + dx * L, c * 1.08 + dy * L)], fill=255, width=int(S * 0.075))
+        for sgn in (-1, 1):
+            ex, ey = c + sgn * dx * L, c * 1.08 + sgn * dy * L
+            for o in (-1, 1):
+                px, py = ex - o * dy * S * 0.045, ey + o * dx * S * 0.045
+                r = S * 0.058
+                d.ellipse((px - r, py - r, px + r, py + r), fill=255)
+
+    bone(math.radians(32))
+    bone(math.radians(148))
+    # gap around the skull so it reads over the bones
+    d.ellipse((c - S * 0.30, c - S * 0.44, c + S * 0.30, c + S * 0.14), fill=0)
+    d.rounded_rectangle((c - S * 0.175, c - S * 0.02, c + S * 0.175, c + S * 0.30), radius=S * 0.05, fill=0)
+    d.ellipse((c - S * 0.27, c - S * 0.41, c + S * 0.27, c + S * 0.11), fill=255)
+    d.rounded_rectangle((c - S * 0.145, c + S * 0.0, c + S * 0.145, c + S * 0.27), radius=S * 0.04, fill=255)
+    for sgn in (-1, 1):
+        ex = c + sgn * S * 0.115
+        d.ellipse((ex - S * 0.082, c - S * 0.17, ex + S * 0.082, c + S * 0.01), fill=0)
+    d.polygon([(c, c + S * 0.02), (c - S * 0.04, c + S * 0.11), (c + S * 0.04, c + S * 0.11)], fill=0)
+    for i in range(-2, 3):
+        x = c + i * S * 0.052
+        d.line([(x, c + S * 0.17), (x, c + S * 0.27)], fill=0, width=int(S * 0.012))
+    d.line([(c - S * 0.13, c + S * 0.17), (c + S * 0.13, c + S * 0.17)], fill=0, width=int(S * 0.012))
+    return np.asarray(im.resize((size, size), Image.LANCZOS)).astype(np.float32) / 255.0
+
+
+def make_can():
+    rng = np.random.default_rng(21)
+    W, H = 1024, 512
+    rust = np.tile(load("rust_coarse_01", "Diffuse", 512), (1, 2, 1)) * 0.8
+    rust_n = np.tile(load("rust_coarse_01", "nor_gl", 512), (1, 2, 1))
+    arm = np.tile(load("rust_coarse_01", "arm", 512), (1, 2, 1))
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    n1 = fbm((H, W), rng, 40, 4)
+    n2 = fbm((H, W), rng, 12, 3)
+    # paper label band, torn and eaten by rust
+    band = np.clip((yy - 70) / 3, 0, 1) * np.clip((H - 70 - yy) / 3, 0, 1)
+    label = band * np.clip((n1 - 0.36) * 7, 0, 1) * np.clip((n2 - 0.22) * 9, 0, 1)
+    paper = np.stack([0.66 + 0 * n1, 0.56 + 0 * n1, 0.30 + 0 * n1], -1) * (0.55 + 0.6 * n1[..., None])
+    sk = skull_mask(300)
+    ink = np.zeros((H, W), np.float32)
+    for x0 in (106, 618):   # printed twice around the can
+        ink[106:406, x0:x0 + 300] = sk
+    im = Image.new("L", (W, H), 0)
+    d = ImageDraw.Draw(im)
+    f = font(STENCIL, 40)
+    for x0 in (430, 942):
+        d.text((x0 % W - 8, 150), "N°", fill=255, font=f)
+        d.text((x0 % W - 8, 300), "9", fill=255, font=font(STENCIL, 90))
+    ink = np.maximum(ink, np.asarray(im).astype(np.float32) / 255.0 * 0.9)
+    ink *= np.clip(0.35 + n2 * 1.1, 0, 1)
+    paper = paper * (1 - ink[..., None] * 0.93)
+    col = rust * (1 - label[..., None]) + paper * label[..., None]
+    drip = np.clip((noise((H, W), (60, 5), rng) - 0.55) * 4, 0, 1)
+    col = col * (1 - 0.5 * drip[..., None]) + np.array([0.25, 0.12, 0.04], np.float32) * drip[..., None] * 0.3
+    arm[..., 1] = np.clip(arm[..., 1] * (1 - label) + 0.85 * label, 0, 1)
+    arm[..., 2] = 0.55 * (1 - label)
+    save(col, "can_col.jpg")
+    save(rust_n, "can_nrm.jpg", 92)
+    save(arm, "can_orm.jpg")
+
+
+def make_ammo_box():
+    rng = np.random.default_rng(31)
+    S = 512
+    n = fbm((S, S), rng, 50, 5)
+    fib = noise((S, S), (0.7, 14), rng)
+    card = np.stack([0.44 + 0 * n, 0.33 + 0 * n, 0.20 + 0 * n], -1) * (0.6 + 0.5 * n[..., None]) * (0.85 + 0.3 * fib[..., None])
+    im = Image.new("L", (S, S), 0)
+    d = ImageDraw.Draw(im)
+    d.rectangle((24, 24, S - 24, S - 24), outline=255, width=6)
+    d.text((48, 48), "50", fill=255, font=font(STENCIL, 120))
+    d.text((230, 70), "CARTRIDGES", fill=255, font=font(SERIF, 34))
+    d.text((230, 112), "9 mm  BALL", fill=255, font=font(SERIF, 34))
+    d.line((48, 200, S - 48, 200), fill=255, width=4)
+    d.text((48, 222), "LOT 0-0-0-0", fill=255, font=font(STENCIL, 54))
+    d.text((48, 300), "ISSUED TO: NO ONE", fill=255, font=font(SERIF, 34))
+    d.text((48, 350), "RETURN TO: LEVEL -9", fill=255, font=font(SERIF, 34))
+    d.text((48, 420), "DO NOT FIRE AT THE DOORS", fill=255, font=font(SERIF, 26))
+    ink = np.asarray(im.filter(ImageFilter.GaussianBlur(0.7))).astype(np.float32) / 255.0
+    ink *= np.clip(0.3 + 1.2 * fbm((S, S), rng, 18, 3), 0, 1)
+    col = card * (1 - 0.88 * ink[..., None])
+    stain = np.clip((n - 0.6) * 5, 0, 1)
+    col *= (1 - 0.5 * stain[..., None])
+    save(col, "ammobox_col.jpg")
+
+
+def make_paper_litter():
+    rng = np.random.default_rng(41)
+    S = 512
+    n = fbm((S, S), rng, 60, 4)
+    p = np.stack([0.62 + 0 * n, 0.57 + 0 * n, 0.44 + 0 * n], -1) * (0.55 + 0.6 * n[..., None])
+    im = Image.new("L", (S, S), 0)
+    d = ImageDraw.Draw(im)
+    r = random.Random(3)
+    y = 50
+    while y < S - 50:
+        x = 44
+        while x < S - 60:
+            w = r.randint(14, 70)
+            if r.random() < 0.12:
+                d.rectangle((x, y - 2, x + w, y + 10), fill=255)   # redaction
+            else:
+                d.line((x, y + 4, x + w, y + 4), fill=150, width=3)
+            x += w + 10
+        y += 22
+    ink = np.asarray(im).astype(np.float32) / 255.0
+    p = p * (1 - 0.85 * ink[..., None])
+    save(p, "paper_col.jpg")
+
+
+def make_torch_cookie():
+    S = 256
+    yy, xx = np.mgrid[0:S, 0:S].astype(np.float32)
+    r = np.sqrt((xx - S / 2 + 0.5) ** 2 + (yy - S / 2 + 0.5) ** 2) / (S / 2)
+    ang = np.arctan2(yy - S / 2, xx - S / 2)
+    beam = np.interp(r, [0, 0.20, 0.29, 0.38, 0.75, 0.97, 1.0], [1.0, 0.90, 0.62, 0.76, 0.40, 0.0, 0.0])
+    beam *= 1 + 0.06 * np.sin(ang * 3 + 1.0) * (r > 0.3)       # a slightly lopsided reflector
+    beam *= 0.93 + 0.14 * noise((S, S), 6, np.random.default_rng(77))
+    beam = np.clip(beam, 0, 1) * (r < 0.985)
+    im = (np.stack([beam] * 3, -1) * 255).astype(np.uint8)
+    Image.fromarray(im).save(os.path.join(UI, "torch_cookie.png"))
+
+
+if __name__ == "__main__":
+    make_torch_cookie()
+    make_wall("a", 101)
+    make_wall("b", 102, heavy_stain=True, singles=2)
+    make_wall("c", 103, bursts=1, singles=5)
+    make_wall("d", 104, bursts=3, singles=9, heavy_stain=True, stencil=("LEVEL -9", 0.5, 2.05))
+    make_floor()
+    make_ceiling()
+    make_metals()
+    make_books()
+    make_can()
+    make_ammo_box()
+    make_paper_litter()
+    print("done ->", OUT)

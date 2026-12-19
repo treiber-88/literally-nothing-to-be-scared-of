@@ -1,0 +1,8 @@
+# local engine download
+tools/
+# Godot / .NET build output
+game/.godot/
+game/bin/
+game/obj/
+*.user
+__pycache__/

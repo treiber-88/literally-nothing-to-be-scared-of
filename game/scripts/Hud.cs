@@ -1,0 +1,249 @@
+using System.Collections.Generic;
+using Godot;
+
+namespace Nothing;
+
+/// <summary>All 2D overlay: crosshair, prompts, the examine captions, inventory, and the book reader.</summary>
+public partial class Hud : CanvasLayer
+{
+    Label _prompt, _flash, _hint, _title, _itemName, _itemDesc, _itemKeys, _pageNum, _paused;
+    ColorRect _fade, _dot;
+    Control _inventory, _book;
+    ItemList _list;
+    RichTextLabel _left, _right;
+    TextureRect _sketch;
+    float _flashTime, _age;
+    readonly Dictionary<string, Texture2D> _sketches = new();
+
+    static Font Serif => new SystemFont { FontNames = new[] { "Georgia", "Times New Roman", "Liberation Serif", "serif" } };
+
+    static T Anchored<T>(T c, float l, float t, float r, float b) where T : Control
+    {
+        c.AnchorLeft = l; c.AnchorTop = t; c.AnchorRight = r; c.AnchorBottom = b;
+        c.OffsetLeft = c.OffsetTop = c.OffsetRight = c.OffsetBottom = 0;
+        c.MouseFilter = Control.MouseFilterEnum.Ignore;
+        return c;
+    }
+
+    Label Text(float l, float t, float r, float b, int size, Color color, Font font = null)
+    {
+        var lab = Anchored(new Label(), l, t, r, b);
+        lab.HorizontalAlignment = HorizontalAlignment.Center;
+        lab.VerticalAlignment = VerticalAlignment.Center;
+        lab.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        lab.AddThemeFontSizeOverride("font_size", size);
+        lab.AddThemeColorOverride("font_color", color);
+        lab.AddThemeColorOverride("font_shadow_color", new Color(0, 0, 0, 0.8f));
+        lab.AddThemeConstantOverride("shadow_offset_x", 1);
+        lab.AddThemeConstantOverride("shadow_offset_y", 1);
+        if (font != null) lab.AddThemeFontOverride("font", font);
+        AddChild(lab);
+        return lab;
+    }
+
+    public override void _Ready()
+    {
+        Game.Hud = this;
+        var pale = new Color(0.78f, 0.80f, 0.74f);
+        var dim = new Color(0.55f, 0.57f, 0.52f);
+
+        // vignette and film grain over the 3D view
+        var grain = Anchored(new ColorRect(), 0, 0, 1, 1);
+        grain.Material = new ShaderMaterial
+        {
+            Shader = new Shader
+            {
+                Code = @"shader_type canvas_item;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+void fragment() {
+    vec2 uv = UV - 0.5;
+    float v = smoothstep(0.42, 0.95, length(uv * vec2(1.0, 0.82)));
+    float g = hash(floor(FRAGCOORD.xy) + fract(TIME) * 61.0);
+    COLOR = vec4(vec3(g * 0.5), v * 0.45 + 0.012 + (g - 0.5) * 0.014);
+}",
+            },
+        };
+        AddChild(grain);
+
+        _dot = Anchored(new ColorRect { Color = new Color(0.8f, 0.8f, 0.75f, 0.45f) }, 0.5f, 0.5f, 0.5f, 0.5f);
+        _dot.OffsetLeft = -1.5f; _dot.OffsetTop = -1.5f; _dot.OffsetRight = 1.5f; _dot.OffsetBottom = 1.5f;
+        AddChild(_dot);
+
+        _prompt = Text(0.2f, 0.56f, 0.8f, 0.62f, 20, pale);
+        _flash = Text(0.2f, 0.66f, 0.8f, 0.72f, 20, pale, Serif);
+        _hint = Text(0.1f, 0.90f, 0.9f, 0.97f, 16, dim);
+        _hint.Text = "WASD move  \u00b7  Shift run  \u00b7  Mouse look  \u00b7  F torch  \u00b7  E use  \u00b7  Tab inventory  \u00b7  Esc pause";
+
+        _itemName = Text(0.15f, 0.72f, 0.85f, 0.79f, 30, new Color(0.88f, 0.86f, 0.78f), Serif);
+        _itemDesc = Text(0.22f, 0.79f, 0.78f, 0.90f, 19, pale, Serif);
+        _itemKeys = Text(0.15f, 0.91f, 0.85f, 0.96f, 16, dim);
+
+        BuildInventory(pale, dim);
+        BuildBook();
+
+        _paused = Text(0, 0.4f, 1, 0.6f, 26, pale, Serif);
+        _paused.Text = "Paused\n\nEsc  resume          Q  quit";
+        _paused.Visible = false;
+
+        _fade = Anchored(new ColorRect { Color = Colors.Black }, 0, 0, 1, 1);
+        AddChild(_fade);
+        _title = Text(0, 0.42f, 1, 0.58f, 34, new Color(0.7f, 0.72f, 0.66f), Serif);
+        _title.Text = "LEVEL  \u22129";
+
+        HideInspect();
+    }
+
+    void BuildInventory(Color pale, Color dim)
+    {
+        _inventory = Anchored(new Control(), 0, 0, 1, 1);
+        AddChild(_inventory);
+        _inventory.AddChild(Anchored(new ColorRect { Color = new Color(0, 0, 0, 0.72f) }, 0, 0, 1, 1));
+        var panel = Anchored(new ColorRect { Color = new Color(0.045f, 0.05f, 0.045f, 0.94f) }, 0.32f, 0.16f, 0.68f, 0.84f);
+        _inventory.AddChild(panel);
+        var head = Anchored(new Label { Text = "WHAT YOU ARE CARRYING", HorizontalAlignment = HorizontalAlignment.Center }, 0.32f, 0.17f, 0.68f, 0.23f);
+        head.AddThemeFontSizeOverride("font_size", 18);
+        head.AddThemeColorOverride("font_color", dim);
+        _inventory.AddChild(head);
+        _list = Anchored(new ItemList { AllowSearch = false }, 0.34f, 0.24f, 0.66f, 0.76f);
+        _list.MouseFilter = Control.MouseFilterEnum.Stop;
+        _list.AddThemeFontSizeOverride("font_size", 22);
+        _list.AddThemeFontOverride("font", Serif);
+        _list.AddThemeColorOverride("font_color", pale);
+        _list.AddThemeStyleboxOverride("panel", new StyleBoxEmpty());
+        _list.AddThemeStyleboxOverride("focus", new StyleBoxEmpty());
+        _list.ItemActivated += _ => Game.Main.InspectSelected();
+        _inventory.AddChild(_list);
+        var foot = Anchored(new Label { Text = "\u2191\u2193 choose   \u00b7   E examine   \u00b7   Tab close", HorizontalAlignment = HorizontalAlignment.Center }, 0.32f, 0.77f, 0.68f, 0.83f);
+        foot.AddThemeFontSizeOverride("font_size", 16);
+        foot.AddThemeColorOverride("font_color", dim);
+        _inventory.AddChild(foot);
+        _inventory.Visible = false;
+    }
+
+    void BuildBook()
+    {
+        _book = Anchored(new Control(), 0, 0, 1, 1);
+        AddChild(_book);
+        _book.AddChild(Anchored(new ColorRect { Color = new Color(0, 0, 0, 0.80f) }, 0, 0, 1, 1));
+        var paper = Anchored(new TextureRect
+        {
+            Texture = GD.Load<Texture2D>("res://assets/ui/paper.png"),
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.Scale,
+        }, 0.16f, 0.08f, 0.84f, 0.90f);
+        _book.AddChild(paper);
+
+        RichTextLabel Page(float l, float r)
+        {
+            var p = Anchored(new RichTextLabel { BbcodeEnabled = true, ScrollActive = false }, l, 0.15f, r, 0.84f);
+            p.AddThemeFontOverride("normal_font", Serif);
+            p.AddThemeFontOverride("italics_font", new SystemFont { FontNames = new[] { "Georgia", "Times New Roman", "serif" }, FontItalic = true });
+            p.AddThemeFontSizeOverride("normal_font_size", 21);
+            p.AddThemeFontSizeOverride("italics_font_size", 21);
+            p.AddThemeColorOverride("default_color", new Color(0.10f, 0.07f, 0.05f));
+            p.AddThemeConstantOverride("line_separation", 5);
+            _book.AddChild(p);
+            return p;
+        }
+
+        _left = Page(0.205f, 0.475f);
+        _right = Page(0.525f, 0.795f);
+        _sketch = Anchored(new TextureRect
+        {
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+        }, 0.52f, 0.15f, 0.80f, 0.84f);
+        _book.AddChild(_sketch);
+        _pageNum = Anchored(new Label { HorizontalAlignment = HorizontalAlignment.Center }, 0.16f, 0.91f, 0.84f, 0.96f);
+        _pageNum.AddThemeFontSizeOverride("font_size", 16);
+        _pageNum.AddThemeColorOverride("font_color", new Color(0.55f, 0.57f, 0.52f));
+        _book.AddChild(_pageNum);
+        _book.Visible = false;
+    }
+
+    public override void _Process(double delta)
+    {
+        float dt = (float)delta;
+        _age += dt;
+        _fade.Color = new Color(0, 0, 0, Mathf.Clamp(1.6f - _age * 0.45f, 0, 1));
+        _fade.Visible = _fade.Color.A > 0.001f;
+        _title.Modulate = new Color(1, 1, 1, Mathf.Clamp(Mathf.Min(_age * 0.8f, 4.2f - _age), 0, 1));
+        _hint.Modulate = new Color(1, 1, 1, Mathf.Clamp(Mathf.Min((_age - 4f) * 0.5f, 22f - _age), 0, 1));
+        if (_flashTime > 0)
+        {
+            _flashTime -= dt;
+            _flash.Modulate = new Color(1, 1, 1, Mathf.Clamp(_flashTime, 0, 1));
+        }
+        bool playing = Game.State == GameState.Playing;
+        _dot.Visible = playing;
+        _prompt.Visible = playing;
+        _paused.Visible = Game.State == GameState.Paused;
+    }
+
+    public void SkipIntro() => _age = 100;
+
+    public void SetPrompt(string text) => _prompt.Text = string.IsNullOrEmpty(text) ? "" : $"[E]  {text}";
+
+    public void Flash(string text)
+    {
+        _flash.Text = text;
+        _flashTime = 2.6f;
+    }
+
+    public void ShowInspect(ItemDef def, bool justFound)
+    {
+        _itemName.Text = def.Name;
+        _itemDesc.Text = def.Description;
+        _itemKeys.Text = (def.Book != null ? "R  read   \u00b7   " : "") + "Mouse  turn it over   \u00b7   E  " + (justFound ? "keep" : "put away");
+        _itemName.Visible = _itemDesc.Visible = _itemKeys.Visible = true;
+    }
+
+    public void HideInspect() => _itemName.Visible = _itemDesc.Visible = _itemKeys.Visible = false;
+
+    public void ShowInventory()
+    {
+        _list.Clear();
+        foreach (var def in Game.Order)
+        {
+            int n = Game.Counts[def.Id];
+            _list.AddItem(n > 1 ? $"{def.Name}   \u00d7{n}" : def.Name);
+        }
+        if (Game.Order.Count == 0)
+        {
+            _list.AddItem("Nothing.");
+            _list.SetItemDisabled(0, true);
+        }
+        else _list.Select(0);
+        _inventory.Visible = true;
+        _list.GrabFocus();
+    }
+
+    public void HideInventory() => _inventory.Visible = false;
+
+    public int SelectedIndex
+    {
+        get
+        {
+            var sel = _list.GetSelectedItems();
+            return sel.Length > 0 && Game.Order.Count > 0 ? sel[0] : -1;
+        }
+    }
+
+    public void ShowBook(Book book, int spread)
+    {
+        var s = book.Spreads[spread];
+        _left.Text = s.Left ?? "";
+        _right.Text = s.Right ?? "";
+        if (s.Sketch != null)
+        {
+            if (!_sketches.TryGetValue(s.Sketch, out var tex))
+                _sketches[s.Sketch] = tex = GD.Load<Texture2D>($"res://assets/ui/sketch_{s.Sketch}.png");
+            _sketch.Texture = tex;
+        }
+        _sketch.Visible = s.Sketch != null;
+        _pageNum.Text = $"{book.Title}   \u00b7   {spread + 1} / {book.Spreads.Length}   \u00b7   A / D  turn page   \u00b7   R  close";
+        _book.Visible = true;
+    }
+
+    public void HideBook() => _book.Visible = false;
+}

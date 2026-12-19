@@ -1,0 +1,177 @@
+using Godot;
+
+namespace Nothing;
+
+/// <summary>
+/// A steel door across a doorway. Walk through an open one and, four times in ten, it slams
+/// behind you a moment later. Turn quickly enough and you catch the end of the swing.
+/// There is never anything there.
+/// </summary>
+public partial class Door : Node3D, IInteractable
+{
+    public const float SlamChance = 0.40f;
+    const float OpenAngle = 1.78f;   // radians, a little past square
+
+    public Vector2I Key;
+
+    enum Motion { None, Opening, Closing, Slamming }
+
+    Node3D _pivot;
+    bool _open;
+    int _sign = 1;          // +1: the leaf swings to the local -Z side
+    float _angle;
+    Motion _motion;
+    float _from, _to, _t, _duration;
+    float _lastZ;
+    bool _hasLast;
+    bool _armed;
+    float _armTime, _armDelay;
+
+    public string Prompt => _motion != Motion.None ? "" : _open ? "Close the door" : "Open the door";
+
+    public override void _Ready()
+    {
+        if (!World.I.DoorStates.TryGetValue(Key, out var st))
+            st = (Map.Rand(Key.X, Key.Y, 21) < 0.74f, Map.Rand(Key.X, Key.Y, 22) < 0.5f ? 1 : -1);
+        _open = st.open;
+        _sign = st.sign;
+        _angle = _open ? _sign * OpenAngle : 0;
+
+        _pivot = new Node3D { Position = new Vector3(-0.5f, 0, 0) };
+        AddChild(_pivot);
+        _pivot.AddChild(Kit.Make("door"));
+        var body = new InteractBody { Target = this, CollisionLayer = 3 };
+        body.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(1.0f, 2.1f, 0.07f) }, Position = new Vector3(0.5f, 1.05f, 0) });
+        _pivot.AddChild(body);
+        Apply();
+    }
+
+    void Apply() => _pivot.Rotation = new Vector3(0, _angle, 0);
+
+    void Save() => World.I.DoorStates[Key] = (_open, _sign);
+
+    Vector3 SoundPos => GlobalPosition + Vector3.Up * 1.1f;
+
+    bool InSwingArc(Vector3 lp)
+    {
+        var fromHinge = new Vector2(lp.X + 0.5f, lp.Z);
+        return fromHinge.Length() < 1.3f && lp.Z * -_sign > -0.1f;
+    }
+
+    public void Interact(Player player)
+    {
+        if (_motion != Motion.None) return;
+        var lp = ToLocal(player.GlobalPosition);
+        if (_open)
+        {
+            if (InSwingArc(lp)) return;
+            Start(Motion.Closing, 0, 1.15f);
+            Sfx.At(SoundPos, "creak_2", -8f, (float)GD.RandRange(0.9, 1.1));
+        }
+        else
+        {
+            _sign = lp.Z > 0 ? 1 : -1;   // always swing away from whoever opens it
+            Start(Motion.Opening, _sign * OpenAngle, 1.5f);
+            Sfx.At(SoundPos, "latch", -6f);
+            Sfx.At(SoundPos, "creak_1", -7f, (float)GD.RandRange(0.9, 1.1));
+        }
+        _armed = false;
+    }
+
+    void Start(Motion m, float to, float duration)
+    {
+        _motion = m;
+        _from = _angle;
+        _to = to;
+        _t = 0;
+        _duration = duration;
+    }
+
+    public override void _Process(double delta)
+    {
+        float dt = (float)delta;
+        var player = Player.I;
+        if (player == null) return;
+        var lp = ToLocal(player.GlobalPosition);
+
+        // did they just walk through the doorway?
+        if (_hasLast && _open && _motion == Motion.None && !_armed &&
+            Mathf.Abs(lp.X) < 0.62f && Mathf.Abs(lp.Z) < 1.0f && lp.Z * _lastZ < 0)
+        {
+            if (GD.Randf() < SlamChance || Game.ForceSlam)
+            {
+                _armed = true;
+                _armTime = 0;
+                _armDelay = (float)GD.RandRange(0.25, 0.8);
+            }
+        }
+        _lastZ = lp.Z;
+        _hasLast = true;
+
+        if (_armed)
+        {
+            _armTime += dt;
+            if (!_open || _armTime > 8f) _armed = false;
+            else if (_motion == Motion.None && _armTime > _armDelay && Mathf.Abs(lp.Z) > 1.15f && !InSwingArc(lp))
+            {
+                _armed = false;
+                Start(Motion.Slamming, 0, 0.42f);
+            }
+        }
+
+        if (_motion == Motion.None) return;
+        _t += dt / _duration;
+        float k = Mathf.Clamp(_t, 0, 1);
+        float eased = _motion == Motion.Slamming ? k * k * k : k * k * (3 - 2 * k);
+        _angle = Mathf.Lerp(_from, _to, eased);
+        Apply();
+        if (_t < 1) return;
+
+        var finished = _motion;
+        _motion = Motion.None;
+        _open = finished == Motion.Opening;
+        Save();
+        if (finished == Motion.Slamming)
+        {
+            Sfx.At(SoundPos, Sfx.Pick("slam_near", 3), 2f, (float)GD.RandRange(0.94, 1.05), 14f, 9000f);
+            float d = player.GlobalPosition.DistanceTo(GlobalPosition);
+            player.Shake(Mathf.Clamp(1.4f / (1 + d * 0.5f), 0, 0.8f));
+            Game.SlamCount++;
+        }
+        else if (finished == Motion.Closing)
+        {
+            Sfx.At(SoundPos, "latch", -5f, 0.9f);
+        }
+    }
+}
+
+/// <summary>Something lying around that can be picked up.</summary>
+public partial class Pickup : StaticBody3D, IInteractable
+{
+    public Spawn Spawn;
+    ItemDef _def;
+
+    public string Prompt => $"Pick up {_def.Name}";
+
+    public override void _Ready()
+    {
+        _def = Items.All[Spawn.Item];
+        CollisionLayer = 2;
+        CollisionMask = 0;
+        Position = Spawn.Pos;
+        Rotation = new Vector3(0, Spawn.Yaw, 0);
+        var mesh = Kit.Make(_def.Mesh);
+        mesh.RotationDegrees = _def.RestRot;
+        mesh.Position = new Vector3(0, _def.RestLift, 0);
+        AddChild(mesh);
+        AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(0.26f, 0.16f, 0.26f) }, Position = new Vector3(0, 0.07f, 0) });
+    }
+
+    public void Interact(Player player)
+    {
+        World.I.Taken.Add(Spawn.Id);
+        Sfx.Flat(_def.Metal ? "pickup_metal" : "pickup", -8f, (float)GD.RandRange(0.95, 1.05), "World");
+        Game.Take(_def);
+        QueueFree();
+    }
+}
