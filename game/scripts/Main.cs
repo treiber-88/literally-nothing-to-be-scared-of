@@ -530,6 +530,43 @@ public partial class Main : Node3D
             GetTree().Quit();
             return;
         }
+        if (dir.EndsWith("mate"))
+        {
+            // a close look at the other player's model from all round, standing, armed and walking
+            Go(15.6f, 21.2f, -90, -4, 0, false);
+            var lamp = new OmniLight3D { Position = new Vector3(16.2f, 2.2f, 21.9f), LightEnergy = 2.2f, OmniRange = 7f, LightColor = new Color(1, 0.96f, 0.9f) };
+            Session.AddChild(lamp);
+            var mate = new Mate();
+            Session.AddChild(mate);
+            var at = new Vector3(17.9f, 0, 21.2f);
+            float deg = Mathf.Pi / 180;
+            mate.Snap(at, 90 * deg);
+            mate.Target(at, 90 * deg, 0, false, false);
+            await Frames(40);
+            await Shot(dir, "a_front");
+            mate.Target(at, 55 * deg, 0, true, true);
+            await Frames(40);
+            await Shot(dir, "b_armed");
+            mate.Target(at, 0, 0, false, false);
+            await Frames(40);
+            await Shot(dir, "c_side");
+            mate.Target(at, -90 * deg, 0, false, false);
+            await Frames(40);
+            await Shot(dir, "d_back");
+            _player.Teleport(new Vector3(16.9f, 0, 21.2f), -90, 2);
+            mate.Target(at, 70 * deg, 0, false, false);
+            await Frames(40);
+            await Shot(dir, "e_head");
+            _player.Teleport(new Vector3(15.6f, 0, 20.7f), -90, -4);
+            for (int i = 0; i < 46; i++)
+            {
+                mate.Target(new Vector3(20.6f - i * 0.045f, 0, 21.6f), 90 * deg, 0, true, false);
+                await Frames(1);
+            }
+            await Shot(dir, "f_walk");
+            GetTree().Quit();
+            return;
+        }
         if (dir.EndsWith("hand"))
         {
             // quick look at the pistol in the hand, lamp-lit and torch-lit
@@ -806,7 +843,7 @@ public partial class Main : Node3D
             Input.ActionPress("forward");
             await Frames(70);
             Input.ActionRelease("forward");
-            _player.Teleport(new Vector3(19.5f, 0, 21), 90, 0);
+            _player.Teleport(new Vector3(18.4f, 0, 21), 90, 0);
             GD.Print($"NET TEST HOST: acted (took item {id}), guest poses received={Net.PosesReceived} mate={(Net.Mate != null)}");
             await Frames(420);
             GD.Print($"NET TEST HOST: {(Net.PosesReceived > 20 && Net.TakesReceived == 1 ? "saw the guest move and take something" : "FAILED to see the guest")}  takes from guest={Net.TakesReceived}");

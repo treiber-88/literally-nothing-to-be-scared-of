@@ -177,75 +177,74 @@ public partial class Net : Node
     }
 }
 
-/// <summary>The other player, as you see them: a figure in a prison jumpsuit with a torch.</summary>
+/// <summary>
+/// The other player, as you see them: another prisoner in an orange jumpsuit and a full-face ski mask. The body is the
+/// Blender-built mate_* pieces from the kit, hinged together here at hip, knee, shoulder and elbow.
+/// </summary>
 public partial class Mate : Node3D
 {
+    const float Hip = 0.935f;
+
     Vector3 _to;
     float _yawTo, _pitchTo, _phase, _speed, _flash;
     bool _torchOn, _drawn;
-    Node3D _chest, _hipL, _hipR, _kneeL, _kneeR, _armL, _armR, _aim;
+    Node3D _torso, _head, _hipL, _hipR, _kneeL, _kneeR, _armL, _armR, _elbowL, _elbowR, _aim;
     SpotLight3D _torch;
     OmniLight3D _muzzle;
-    MeshInstance3D _pistol;
+    MeshInstance3D _pistol, _torchBody;
     Vector3 _last;
 
-    static MeshInstance3D Part(Node3D parent, Mesh mesh, Vector3 pos, Material mat)
+    /// <summary>A joint: a pivot with a kit piece hanging from it.</summary>
+    static Node3D Joint(Node3D parent, string piece, Vector3 at)
     {
-        var m = new MeshInstance3D { Mesh = mesh, Position = pos, MaterialOverride = mat, Layers = World.BothLayers };
-        parent.AddChild(m);
-        return m;
+        var pivot = new Node3D { Position = at };
+        parent.AddChild(pivot);
+        var m = Kit.Make(piece);
+        m.Layers = World.BothLayers;
+        pivot.AddChild(m);
+        return pivot;
     }
 
     public override void _Ready()
     {
-        var suit = new StandardMaterial3D { AlbedoColor = new Color(0.34f, 0.15f, 0.05f), Roughness = 0.9f };
-        var skin = new StandardMaterial3D { AlbedoColor = new Color(0.46f, 0.34f, 0.27f), Roughness = 0.7f };
-        var dark = new StandardMaterial3D { AlbedoColor = new Color(0.03f, 0.03f, 0.03f), Roughness = 0.8f };
+        _torso = Joint(this, "mate_torso", new Vector3(0, Hip, 0));
+        _head = Joint(_torso, "mate_head", new Vector3(0, 0.548f, 0.004f));
+        _head.Scale = Vector3.One * 1.08f;
+        _armR = Joint(_torso, "mate_upperarm", new Vector3(0.190f, 0.412f, 0));
+        _armL = Joint(_torso, "mate_upperarm", new Vector3(-0.190f, 0.412f, 0));
+        _elbowR = Joint(_armR, "mate_forearm", new Vector3(0, -0.300f, 0));
+        _elbowL = Joint(_armL, "mate_forearm_l", new Vector3(0, -0.300f, 0));
+        _hipR = Joint(this, "mate_thigh", new Vector3(0.092f, Hip - 0.02f, 0));
+        _hipL = Joint(this, "mate_thigh", new Vector3(-0.092f, Hip - 0.02f, 0));
+        _kneeR = Joint(_hipR, "mate_shin", new Vector3(0, -0.440f, 0));
+        _kneeL = Joint(_hipL, "mate_shin", new Vector3(0, -0.440f, 0));
 
-        _chest = new Node3D { Position = new Vector3(0, 0.92f, 0) };
-        AddChild(_chest);
-        Part(_chest, new CapsuleMesh { Radius = 0.17f, Height = 0.62f }, new Vector3(0, 0.30f, 0), suit);
-        Part(_chest, new SphereMesh { Radius = 0.105f, Height = 0.24f }, new Vector3(0, 0.74f, -0.01f), skin);
-        Part(_chest, new CapsuleMesh { Radius = 0.055f, Height = 0.16f }, new Vector3(0, 0.60f, 0), skin);
-        Part(_chest, new SphereMesh { Radius = 0.108f, Height = 0.16f }, new Vector3(0, 0.79f, 0.01f), dark);   // cropped hair
-
-        Node3D Limb(Node3D parent, Vector3 at, float radius, float length, Material mat)
-        {
-            var pivot = new Node3D { Position = at };
-            parent.AddChild(pivot);
-            Part(pivot, new CapsuleMesh { Radius = radius, Height = length }, new Vector3(0, -length / 2 + radius, 0), mat);
-            return pivot;
-        }
-
-        _armL = Limb(_chest, new Vector3(-0.23f, 0.53f, 0), 0.05f, 0.66f, suit);
-        _armR = Limb(_chest, new Vector3(0.23f, 0.53f, 0), 0.05f, 0.66f, suit);
-        _hipL = Limb(this, new Vector3(-0.10f, 0.92f, 0), 0.08f, 0.50f, suit);
-        _hipR = Limb(this, new Vector3(0.10f, 0.92f, 0), 0.08f, 0.50f, suit);
-        _kneeL = Limb(_hipL, new Vector3(0, -0.44f, 0), 0.065f, 0.52f, suit);
-        _kneeR = Limb(_hipR, new Vector3(0, -0.44f, 0), 0.065f, 0.52f, suit);
-        Part(_kneeL, new BoxMesh { Size = new Vector3(0.11f, 0.09f, 0.27f) }, new Vector3(0, -0.44f, -0.05f), dark);
-        Part(_kneeR, new BoxMesh { Size = new Vector3(0.11f, 0.09f, 0.27f) }, new Vector3(0, -0.44f, -0.05f), dark);
-
-        // where they are looking: the torch and the pistol follow it
+        // where they are looking: the torch beam and the pistol follow it
         _aim = new Node3D { Position = new Vector3(0, 1.45f, 0) };
         AddChild(_aim);
         _torch = new SpotLight3D
         {
-            Position = new Vector3(-0.2f, -0.15f, -0.35f), LightColor = new Color(1.0f, 0.91f, 0.74f), LightEnergy = 7.5f,
+            Position = new Vector3(-0.23f, -0.22f, -0.52f), LightColor = new Color(1.0f, 0.91f, 0.74f), LightEnergy = 7.5f,
             SpotRange = 18f, SpotAngle = 31f, SpotAngleAttenuation = 0.5f, SpotAttenuation = 0.95f,
             ShadowEnabled = true, ShadowBias = 0.05f, LightVolumetricFogEnergy = 0.55f, LightCullMask = World.BothLayers,
             LightProjector = GD.Load<Texture2D>("res://assets/ui/torch_cookie.png"), Visible = false,
         };
         _aim.AddChild(_torch);
+        // the torch and the pistol sit in the hands, lying along the forearms
+        var along = new Basis(Vector3.Right, -Mathf.Pi / 2);
+        _torchBody = Kit.Make("mate_torch", false);
+        _torchBody.Layers = World.HandLayer;      // lit by the lamps, not by its own beam
+        _torchBody.Transform = new Transform3D(along, new Vector3(0.012f, -0.345f, -0.030f));
+        _torchBody.Visible = false;
+        _elbowL.AddChild(_torchBody);
         _pistol = Kit.Make("pistol", false);
         _pistol.Layers = World.BothLayers;
-        _pistol.Position = new Vector3(0.20f, -0.12f, -0.52f);
-        _pistol.Rotation = new Vector3(0, Mathf.Pi / 2, 0);
+        _pistol.Transform = new Transform3D(along * new Basis(Vector3.Up, Mathf.Pi / 2), new Vector3(-0.012f, -0.330f, -0.045f));
         _pistol.Visible = false;
-        _aim.AddChild(_pistol);
+        _elbowR.AddChild(_pistol);
         _muzzle = new OmniLight3D
         {
-            Position = new Vector3(0.20f, -0.08f, -0.72f), LightColor = new Color(1.0f, 0.78f, 0.45f), LightEnergy = 6f,
+            Position = new Vector3(0.21f, -0.12f, -0.76f), LightColor = new Color(1.0f, 0.78f, 0.45f), LightEnergy = 6f,
             OmniRange = 11f, LightCullMask = World.BothLayers | World.HandLayer, Visible = false,
         };
         _aim.AddChild(_muzzle);
@@ -296,11 +295,20 @@ public partial class Mate : Node3D
             Sfx.At(GlobalPosition + Vector3.Up * 0.1f, Sfx.Pick("step", 6), _speed > 3.2f ? -4f : -8f, (float)GD.RandRange(0.92, 1.08), 5f);
 
         float s = Mathf.Sin(_phase) * Mathf.Min(stride, 1.3f), c = Mathf.Cos(_phase);
+        float go = Mathf.Min(stride, 1);
+        _torchBody.Visible = _torchOn;
         _hipL.Rotation = new Vector3(0.55f * s, 0, 0);
         _hipR.Rotation = new Vector3(-0.55f * s, 0, 0);
-        _kneeL.Rotation = new Vector3(-0.7f * Mathf.Max(0, -c) * Mathf.Min(stride, 1), 0, 0);
-        _kneeR.Rotation = new Vector3(-0.7f * Mathf.Max(0, c) * Mathf.Min(stride, 1), 0, 0);
-        _armL.Rotation = new Vector3(_torchOn ? 0.9f + _pitchTo * 0.6f : -0.45f * s, 0, 0.08f);
-        _armR.Rotation = new Vector3(_drawn ? 1.35f + _pitchTo * 0.8f : 0.45f * s, 0, -0.08f);
+        _kneeL.Rotation = new Vector3(-(0.06f + 0.8f * Mathf.Max(0, -c) * go), 0, 0);
+        _kneeR.Rotation = new Vector3(-(0.06f + 0.8f * Mathf.Max(0, c) * go), 0, 0);
+        _torso.Position = new Vector3(0, Hip - 0.012f * go * Mathf.Abs(c), 0);
+        _torso.Rotation = new Vector3(-0.05f * go, 0.07f * s, 0);
+        _head.Rotation = new Vector3(Mathf.Clamp(_pitchTo, -0.7f, 0.7f) * 0.7f, -0.07f * s, 0);
+        // an arm that is holding something brings the forearm level with where they are looking; the other swings
+        float look = Mathf.Clamp(_pitchTo, -0.9f, 0.9f) * 0.9f;
+        _armL.Rotation = _torchOn ? new Vector3(0.72f + look, -0.30f, 0) : new Vector3(-0.45f * s, 0, -0.07f);
+        _elbowL.Rotation = new Vector3(_torchOn ? 0.85f : 0.15f + 0.25f * go * Mathf.Max(0, -s), 0, 0);
+        _armR.Rotation = _drawn ? new Vector3(1.22f + look, 0.16f, 0) : new Vector3(0.45f * s, 0, 0.07f);
+        _elbowR.Rotation = new Vector3(_drawn ? 0.35f : 0.15f + 0.25f * go * Mathf.Max(0, s), 0, 0);
     }
 }

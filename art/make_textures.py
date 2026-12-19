@@ -879,6 +879,54 @@ def make_fx():
     Image.fromarray((np.clip(rgb, 0, 1) * 255).astype(np.uint8)).save(os.path.join(UI, "muzzle.png"))
 
 
+# ---------------------------------------------------------------- the other prisoner: jumpsuit cloth and skin
+def make_person():
+    rng = np.random.default_rng(51)
+    S = 1024
+    flat = np.zeros((S, S, 3), np.float32) + np.array([0.5, 0.5, 1.0], np.float32)
+    # jumpsuit: a fine twill, broad soft folds, grime in wide patches
+    weave = 0.5 + 0.5 * np.sin(np.arange(S) * 2 * np.pi / 4.0)
+    weave = (weave[None, :] * 0.5 + weave[:, None] * 0.5) * (0.8 + 0.4 * noise((S, S), 1.0, rng))
+    folds = fbm((S, S), rng, 160, 3)
+    wrinkle = fbm((S, S), rng, 44, 3)
+    grime = np.clip((fbm((S, S), rng, 140, 4) - 0.48) * 2.2, 0, 1)
+    base = np.array([0.50, 0.19, 0.045], np.float32)
+    col = base * (0.70 + 0.12 * weave[..., None] + 0.24 * folds[..., None] + 0.22 * wrinkle[..., None])
+    col = col * (1 - 0.6 * grime[..., None]) + np.array([0.07, 0.06, 0.05], np.float32) * grime[..., None] * 0.6
+    save(col, "jumpsuit_col.jpg")
+    ax, ay = height_to_normal_xy(weave * 0.35 + folds * 30 + wrinkle * 14, 3.2)
+    save(combine_normal(flat, ax, ay), "jumpsuit_nrm.jpg", 92)
+    rough = np.clip(0.86 + 0.1 * weave - 0.08 * grime, 0, 1)
+    save(np.stack([np.ones_like(rough), rough, np.zeros_like(rough)], -1), "jumpsuit_orm.jpg")
+
+    # ski mask: dark rib-knit wool, ribs running up the texture, a little fuzz and lint
+    x = np.arange(S)
+    rib = 0.5 + 0.5 * np.sin(x * 2 * np.pi / 32.0)                       # 32 ribs across
+    stitch = 0.5 + 0.5 * np.sin(np.arange(S)[:, None] * 2 * np.pi / 12.0 + np.sign(np.sin(x * 2 * np.pi / 32.0))[None, :] * 1.2)
+    h = rib[None, :] ** 0.7 * (0.75 + 0.25 * stitch)
+    fuzz = noise((S, S), 0.8, rng)
+    wool = np.array([0.055, 0.058, 0.066], np.float32) * (0.45 + 0.75 * h[..., None] + 0.35 * fuzz[..., None])
+    wool = wool * (0.85 + 0.3 * fbm((S, S), rng, 120, 3)[..., None])
+    save(wool, "knit_col.jpg")
+    ax, ay = height_to_normal_xy(h * 5 + fuzz * 0.6, 1.5)
+    save(combine_normal(flat, ax, ay), "knit_nrm.jpg", 92)
+    rough = np.clip(0.93 + 0.05 * fuzz, 0, 1)
+    save(np.stack([np.ones_like(rough), rough, np.zeros_like(rough)], -1), "knit_orm.jpg")
+
+    S = 512
+    flat = flat[:S, :S]
+    pores = noise((S, S), 0.9, rng)
+    blotch = fbm((S, S), rng, 90, 4)
+    dirt = np.clip((fbm((S, S), rng, 110, 3) - 0.5) * 1.6, 0, 1)
+    skin = np.array([0.47, 0.33, 0.26], np.float32) * (0.86 + 0.08 * pores[..., None] + 0.16 * blotch[..., None])
+    skin = skin * (1 - 0.30 * dirt[..., None])
+    save(skin, "skin_col.jpg")
+    ax, ay = height_to_normal_xy(pores * 1.5 + blotch * 3, 1.2)
+    save(combine_normal(flat, ax, ay), "skin_nrm.jpg", 92)
+    rough = 0.50 + 0.2 * pores
+    save(np.stack([np.ones_like(rough), rough, np.zeros_like(rough)], -1), "skin_orm.jpg")
+
+
 if __name__ == "__main__":
     import sys
     only = set(sys.argv[1:])
@@ -908,4 +956,6 @@ if __name__ == "__main__":
     if want("fx"):
         make_spider()
         make_fx()
+    if want("person"):
+        make_person()
     print("done ->", OUT)

@@ -79,12 +79,16 @@ tex_mat("ammobox", "ammobox_col.jpg")
 tex_mat("paper", "paper_col.jpg")
 tex_mat("spider", "spider_col.jpg", "spider_nrm.jpg", "spider_orm.jpg")
 flat_mat("sleeve", (0.018, 0.020, 0.018), 0.0, 0.95)
+tex_mat("jumpsuit", "jumpsuit_col.jpg", "jumpsuit_nrm.jpg", "jumpsuit_orm.jpg")
+tex_mat("skin", "skin_col.jpg", "skin_nrm.jpg", "skin_orm.jpg")
+tex_mat("knit", "knit_col.jpg", "knit_nrm.jpg", "knit_orm.jpg")
 tex_mat("glove", "glove_col.jpg", "glove_nrm.jpg", "glove_orm.jpg")
 flat_mat("eye", (0.002, 0.002, 0.002), 0.0, 0.08)
 flat_mat("gunmetal", (0.035, 0.035, 0.04), 1.0, 0.36)
 flat_mat("brass", (0.70, 0.50, 0.18), 1.0, 0.32)
 flat_mat("copper", (0.62, 0.30, 0.16), 1.0, 0.36)
 flat_mat("black", (0.004, 0.004, 0.004), 0.0, 0.9)
+flat_mat("sclera", (0.42, 0.38, 0.34), 0.0, 0.25)
 flat_mat("tube", (0.9, 0.95, 0.9), 0.0, 0.3, emission=((0.85, 1.0, 0.86), 4.0))
 
 
@@ -222,6 +226,14 @@ def uv_cyl(height, z0=0.0):
     return f
 
 
+def uv_tube(reps, vscale, v0=0.0):
+    """Wrap a texture round a limb that stands on the Z axis: `reps` repeats round it, true scale up it."""
+    def f(co, n):
+        return ((math.atan2(co.y, co.x) / (2 * math.pi)) % 1.0 * reps, (co.z - v0) * vscale)
+    f.wrap = reps
+    return f
+
+
 def finish(name, mb, uv=None, bevel=0.0, smooth=35.0, default_scale=1.0, fix_normals=False):
     """Turn a builder into a real object: bevel, shade, UV-map, assign materials."""
     mesh = bpy.data.meshes.new(name)
@@ -262,12 +274,13 @@ def finish(name, mb, uv=None, bevel=0.0, smooth=35.0, default_scale=1.0, fix_nor
         for li in poly.loop_indices:
             co = mesh.vertices[mesh.loops[li].vertex_index].co
             u, v = fn(co, poly.normal)
+            wrap = getattr(fn, "wrap", 1.0 if mname == "can" and fn.__closure__ else None)
             if ref is None:
                 ref = u
-            elif fn.__closure__ and u - ref > 0.5 and mname in ("can",):
-                u -= 1.0
-            elif fn.__closure__ and ref - u > 0.5 and mname in ("can",):
-                u += 1.0
+            elif wrap and u - ref > wrap / 2:
+                u -= wrap
+            elif wrap and ref - u > wrap / 2:
+                u += wrap
             layer.data[li].uv = (u, v)
     return obj
 
@@ -808,10 +821,181 @@ def creatures():
     finish("gunhand", mb, smooth=85, default_scale=9.0, fix_normals=True)
 
 
+
+# ------------------------------------------------------------------ the other prisoner
+def person():
+    """The second player, in pieces that Godot hinges together: each piece's origin is its joint.
+    Blender +Y is the way they face, +X their right, +Z up."""
+    J, SK, KN = "jumpsuit", "skin", "knit"
+    cloth = lambda reps: {J: uv_tube(reps, 2.4)}
+
+    def tube(mb, sections, mat, n=20, power=0.85, sub=4):
+        """Loft of flattened rings (z, half width, half depth, y offset), smoothed between the sections."""
+        cols = list(zip(*[sec[:4] for sec in sections]))
+        rings = []
+        m = (len(sections) - 1) * sub
+        for k in range(m + 1):
+            z, hw, hd, yo = (spline(c, k / sub) for c in cols)
+            ring = []
+            for j in range(n):
+                a = 2 * math.pi * j / n
+                ca, sa = math.cos(a), math.sin(a)
+                ring.append((hw * math.copysign(abs(ca) ** power, ca), yo + hd * math.copysign(abs(sa) ** power, sa), z))
+            rings.append(ring)
+        mb.loft(rings, mat)
+
+    def spline(vals, t):
+        """Catmull-Rom through evenly spaced values."""
+        i = min(int(t), len(vals) - 2)
+        f = t - i
+        p0, p1, p2, p3 = vals[max(i - 1, 0)], vals[i], vals[i + 1], vals[min(i + 2, len(vals) - 1)]
+        return 0.5 * (2 * p1 + (p2 - p0) * f + (2 * p0 - 5 * p1 + 4 * p2 - p3) * f * f + (3 * p1 - p0 - 3 * p2 + p3) * f ** 3)
+
+    # torso: origin between the hips
+    mb = MB()
+    tube(mb, [(-0.105, 0.105, 0.082, 0.000), (-0.050, 0.150, 0.102, 0.000), (0.020, 0.158, 0.108, 0.004), (0.100, 0.150, 0.104, 0.008),
+              (0.200, 0.158, 0.110, 0.012), (0.300, 0.172, 0.120, 0.016), (0.380, 0.190, 0.118, 0.010), (0.440, 0.212, 0.104, 0.002),
+              (0.482, 0.196, 0.090, -0.004), (0.522, 0.112, 0.076, -0.006), (0.550, 0.070, 0.064, -0.006), (0.578, 0.060, 0.060, -0.004)], J, n=24)
+    for s in (-1, 1):
+        mb.box((0.085, 0.006, 0.075), (s * 0.085, 0.130, 0.335), J, rot=R(-4, 0, 0))          # breast pockets
+        mb.box((0.090, 0.008, 0.016), (s * 0.085, 0.133, 0.366), J, rot=R(-4, 0, 0))
+        mb.seg((s * 0.058, 0.046, 0.572), (s * 0.022, 0.076, 0.528), 0.015, 0.011, J, n=8)    # collar points
+    mb.seg((-0.060, -0.006, 0.578), (0.060, -0.006, 0.578), 0.015, 0.015, J, n=8)
+    mb.box((0.012, 0.006, 0.540), (0.0, 0.127, 0.262), "black", rot=R(-2.5, 0, 0))            # zip
+    mb.box((0.012, 0.010, 0.022), (0.0, 0.126, 0.515), "steel")
+    mb.box((0.075, 0.004, 0.034), (0.085, 0.134, 0.395), "paper", rot=R(-4, 0, 0))            # number patch
+    tube(mb, [(0.080, 0.156, 0.109, 0.007), (0.100, 0.156, 0.110, 0.008), (0.120, 0.156, 0.109, 0.009)], J, n=24, sub=1)   # waistband
+    finish("mate_torso", mb, smooth=80, default_scale=2.4, fix_normals=True, uv=cloth(3))
+
+    # head in a full-face ski mask: origin at the base of the neck. One sculpted surface; the
+    # only skin showing is in the two eye holes.
+    HZ = (0.058, 0.074, 0.095, 0.120, 0.145, 0.170, 0.195, 0.225, 0.255, 0.280, 0.298, 0.307)
+    HW = (0.046, 0.054, 0.063, 0.070, 0.075, 0.078, 0.080, 0.080, 0.074, 0.060, 0.036, 0.010)
+    HF = (0.050, 0.078, 0.090, 0.095, 0.097, 0.096, 0.099, 0.095, 0.083, 0.062, 0.036, 0.010)
+    HB = (0.050, 0.056, 0.062, 0.072, 0.082, 0.090, 0.096, 0.098, 0.092, 0.076, 0.048, 0.014)
+    EYE_A, EYE_Z = math.radians(22), 0.183
+
+    def bump(a, z, a0, z0, sa, sz):
+        return math.exp(-((a - a0) / sa) ** 2 - ((z - z0) / sz) ** 2)
+
+    def head(a, t, out=0.0):
+        """Point on the mask: a is the angle round the head (90 degrees = face), t runs chin to crown."""
+        z, w, f, b = (spline(c, t) for c in (HZ, HW, HF, HB))
+        ca, sa = math.cos(a), math.sin(a)
+        d = f if sa > 0 else b
+        fr = a - math.pi / 2                                  # angle away from straight ahead
+        push = out
+        if sa > 0:
+            push += 0.020 * bump(fr, z, 0, 0.152, 0.20, 0.026)            # nose under the wool
+            push += 0.004 * bump(fr, z, 0, 0.200, 0.55, 0.012)            # brow
+            for s in (-1, 1):
+                push -= 0.009 * bump(fr, z, s * EYE_A, EYE_Z, 0.17, 0.013)    # eye holes sit back a little
+            push -= 0.003 * bump(fr, z, 0, 0.118, 0.30, 0.007)            # the line of the mouth
+        x = w * math.copysign(abs(ca) ** 0.92, ca)
+        y = d * math.copysign(abs(sa) ** 0.92, sa)
+        r = math.hypot(x, y) or 1.0
+        return Vector((x + push * x / r, y + push * y / r - 0.002, z))
+
+    def in_eye(a, z):
+        fr = a - math.pi / 2
+        return any(((fr - s * EYE_A) / 0.215) ** 2 + ((z - EYE_Z) / 0.0125) ** 2 < 1 for s in (-1, 1))
+
+    mb = MB()
+    mb.seg((0, -0.004, -0.030), (0, 0.004, 0.085), 0.053, 0.050, KN, n=18)                     # the mask runs down into the collar
+    n, m = 48, 66
+    b0 = len(mb.v)
+    ts = [k / m * (len(HZ) - 1) for k in range(m + 1)]
+    for t in ts:
+        for j in range(n):
+            mb.v.append(head(2 * math.pi * j / n, t))
+    kn, sk = mb.mi(KN), mb.mi(SK)
+    for k in range(m):
+        zc = (spline(HZ, ts[k]) + spline(HZ, ts[k + 1])) / 2
+        for j in range(n):
+            j2 = (j + 1) % n
+            mb.f.append([b0 + k * n + j, b0 + k * n + j2, b0 + (k + 1) * n + j2, b0 + (k + 1) * n + j])
+            mb.m.append(sk if in_eye(2 * math.pi * (j + 0.5) / n, zc) else kn)
+    mb.f.append([b0 + j for j in reversed(range(n))])
+    mb.m.append(kn)
+    mb.f.append([b0 + m * n + j for j in range(n)])
+    mb.m.append(kn)
+
+    def t_of(z):
+        return min(ts, key=lambda t: abs(spline(HZ, t) - z))
+
+    for s in (-1, 1):
+        # the rolled edge of each eye hole
+        pts = []
+        for i in range(20):
+            q = 2 * math.pi * i / 20
+            pts.append(head(math.pi / 2 + s * EYE_A + 0.225 * math.cos(q), t_of(EYE_Z + 0.0135 * math.sin(q)), 0.0015))
+        for i in range(20):
+            mb.seg(pts[i], pts[(i + 1) % 20], 0.0032, 0.0032, KN, n=6)
+        # the eye itself, and a heavy lid over it
+        c = head(math.pi / 2 + s * EYE_A, t_of(EYE_Z))
+        mb.ball((0.0125, 0.0080, 0.0090), c + Vector((0, -0.0035, -0.0005)), "sclera", n=12, rings=8)
+        mb.ball((0.0068, 0.0040, 0.0068), c + Vector((0, 0.0012, -0.0005)), "eye", n=10, rings=6)
+        mb.ball((0.0150, 0.0080, 0.0050), c + Vector((0, -0.0015, 0.0078)), SK, n=10, rings=6)
+        mb.ball((0.011, 0.016, 0.026), (s * 0.080, -0.004, 0.172), KN, n=10, rings=6)         # ears under the wool
+    tube(mb, [(0.030, 0.056, 0.055, 0.000), (0.046, 0.057, 0.056, 0.001), (0.060, 0.055, 0.054, 0.002)], KN, n=20, sub=1)   # ribbed hem
+    finish("mate_head", mb, smooth=85, default_scale=6.0, fix_normals=True, uv={KN: uv_tube(1.5, 4.5)})
+
+    # upper arm: origin at the shoulder, hanging down
+    mb = MB()
+    tube(mb, [(0.046, 0.020, 0.026, 0), (0.030, 0.046, 0.052, 0), (-0.030, 0.057, 0.062, 0), (-0.150, 0.053, 0.055, 0), (-0.260, 0.047, 0.049, 0), (-0.312, 0.045, 0.047, 0)], J, n=16, power=1.0)
+    mb.ball((0.046, 0.048, 0.044), (0, 0, -0.300), J, n=12, rings=7)
+    finish("mate_upperarm", mb, smooth=85, default_scale=2.4, fix_normals=True, uv=cloth(1))
+
+    # forearm and hand: origin at the elbow. One for each side, so the thumbs and the curl of the fingers are right.
+    for side, sx in (("", 1.0), ("_l", -1.0)):
+        mb = MB()
+        tube(mb, [(0.015, 0.045, 0.047, 0), (-0.050, 0.047, 0.048, 0), (-0.160, 0.041, 0.042, 0), (-0.235, 0.037, 0.038, 0), (-0.252, 0.039, 0.040, 0)], J, n=16, power=1.0)
+        tube(mb, [(-0.236, 0.040, 0.041, 0), (-0.250, 0.0405, 0.0415, 0), (-0.264, 0.040, 0.041, 0)], J, n=16, power=1.0, sub=1)   # cuff
+        mb.seg((0, 0, -0.245), (0, 0, -0.285), 0.027, 0.025, SK, n=12)                            # wrist
+        tube(mb, [(-0.275, 0.016, 0.030, 0.000), (-0.300, 0.019, 0.042, 0.004), (-0.335, 0.018, 0.045, 0.008), (-0.362, 0.014, 0.042, 0.012)], SK, n=14)   # palm
+        for i in range(4):
+            y = -0.024 + i * 0.0205
+            k = (0.82, 1.0, 1.05, 0.95)[i]      # little finger at the back, index next to the thumb
+            p0 = Vector((0.000, y + 0.010, -0.360))
+            p1 = p0 + Vector((-0.010 * sx, 0.002, -0.036 * k))
+            p2 = p1 + Vector((-0.016 * sx, 0.001, -0.024 * k))
+            mb.seg(p0, p1, 0.0095, 0.0088, SK, n=8)
+            mb.ball((0.0092,) * 3, p1, SK, n=8, rings=5)
+            mb.seg(p1, p2, 0.0086, 0.0072, SK, n=8)
+            mb.ball((0.0074,) * 3, p2, SK, n=8, rings=5)
+        mb.seg((-0.004 * sx, 0.036, -0.300), (-0.016 * sx, 0.060, -0.332), 0.0125, 0.0105, SK, n=8)        # thumb
+        mb.seg((-0.016 * sx, 0.060, -0.332), (-0.022 * sx, 0.066, -0.360), 0.0100, 0.0080, SK, n=8)
+        mb.ball((0.0102,) * 3, (-0.016 * sx, 0.060, -0.332), SK, n=8, rings=5)
+        finish("mate_forearm" + side, mb, smooth=85, default_scale=2.4, fix_normals=True, uv=cloth(1))
+
+    # thigh: origin at the hip joint
+    mb = MB()
+    tube(mb, [(0.060, 0.066, 0.078, 0), (0.000, 0.090, 0.098, 0), (-0.120, 0.088, 0.094, 0), (-0.300, 0.074, 0.078, 0), (-0.430, 0.068, 0.070, 0), (-0.456, 0.066, 0.068, 0)], J, n=18, power=1.0)
+    mb.ball((0.066, 0.068, 0.060), (0, 0.004, -0.440), J, n=12, rings=7)
+    finish("mate_thigh", mb, smooth=85, default_scale=2.4, fix_normals=True, uv=cloth(1))
+
+    # shin and boot: origin at the knee
+    mb = MB()
+    tube(mb, [(0.020, 0.064, 0.066, 0.000), (-0.060, 0.066, 0.070, -0.006), (-0.200, 0.060, 0.063, -0.004), (-0.320, 0.057, 0.060, 0.000), (-0.362, 0.060, 0.064, 0.004), (-0.382, 0.054, 0.058, 0.004)], J, n=18, power=1.0)
+    tube(mb, [(-0.360, 0.045, 0.050, 0.002), (-0.400, 0.043, 0.050, 0.004), (-0.440, 0.046, 0.058, 0.012)], "glove", n=14)                              # boot shaft
+    tube(mb, [(-0.474, 0.046, 0.128, 0.048), (-0.450, 0.047, 0.125, 0.046), (-0.425, 0.043, 0.100, 0.030), (-0.405, 0.036, 0.062, 0.010)], "glove", n=16)   # foot
+    tube(mb, [(-0.480, 0.049, 0.132, 0.048), (-0.468, 0.049, 0.132, 0.048)], "black", n=16, sub=1)   # sole
+    mb.ball((0.042, 0.040, 0.026), (0, 0.140, -0.448), "glove", n=10, rings=6)                # toe cap
+    finish("mate_shin", mb, smooth=85, default_scale=2.4, fix_normals=True, uv=cloth(1))
+
+    # their torch
+    mb = MB()
+    mb.cyl(0.017, 0.130, (0, 0.000, 0), "gunmetal", axis="y", n=12)
+    mb.cyl(0.026, 0.040, (0, 0.082, 0), "gunmetal", axis="y", n=14, r2=0.030)
+    mb.cyl(0.024, 0.004, (0, 0.103, 0), "tube", axis="y", n=14)
+    finish("mate_torch", mb, smooth=60)
+
+
 arch()
 props()
 pickups()
 creatures()
+person()
 
 names = sorted(o.name for o in bpy.context.scene.objects)
 tris = sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in bpy.context.scene.objects)
