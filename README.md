@@ -1,6 +1,6 @@
 # literally-nothing-to-be-scared-of
 
-First-person game set in an underground prison that only feels endless: levels -9, -10, (past the lasers) -11, -12 under its flooded cistern, the laboratory on -13, and -14 under that, joined by staircases. Godot 4.8 (.NET) with C#.
+First-person game set in an underground prison that only feels endless: levels -9, -10, (past the lasers) -11, -12 under its flooded cistern, the laboratory on -13, -14 under that, and -15, joined by staircases. Godot 4.8 (.NET) with C#.
 
 ## Running it (Windows 10/11, 64-bit)
 
@@ -24,12 +24,14 @@ The map (M) only shows what you have seen. Page Up / Page Down switch between le
 Saving: F5 saves to the current slot; the pause screen (Esc) saves to slot 1, 2 or 3. Load from the main menu.
 Once you have found a pistol: Q draw or holster, left mouse fire, R reload. 1 takes up the pistol and 2 the rifle; the rifle has its own rounds, and one of them does what four pistol rounds do. Ammunition is only what you pick up.
 There is a third level, -11. The stair down to it is on -10, behind a row of lasers. Somewhere on -10 is a breaker box; coloured cables run from it along the ceilings to everything it feeds. Work out which ones reach the lasers.
-There are guns on some of the ceilings. They shoot at whoever they can see. Three pistol rounds destroy one; so does a lump of concrete, thrown at it. If you are shot too many times you wake up in your cell again, still carrying everything. Left alone, you recover.
+There are guns on some of the ceilings. They shoot at whoever they can see. Three pistol rounds destroy one; so does a lump of concrete, thrown at it. If you are shot too many times you wake up at the start of the level you were on (the foot of the stair you came down by), still carrying everything. Left alone, you recover.
 Level -12 is entered by the gallery round a flooded cistern. The water leaves by one of five lines on the valve wall up on -9 (the small room by the east stair); only one valve opens at a time, and one of the others fills the cistern again. A book on the gallery says which. Something on three legs stands in the cistern and shoots a great deal harder than the ceiling guns. The door at the bottom leads to the rest of -12: more ammunition, many more guns.
 
 Level -13 is the laboratory the prison was built round: containment rooms, observation, records, and the office of Jack Petrov, the last man down here. The books on this level say what was kept and what got out. The stair to -14 is behind a door with a keypad: two windows of two figures each. Click the keys or type, Enter to try it, E to step back. An arrow on the armoury wall of -12 points at where the code is written down.
 
-Level -14 has a laboratory that was burned and then shot up, an armoury with a rifle and the one magazine of twenty rounds there is for it, a study, and a flooded plant room. The hall to the way out is on fire. The sprinklers over it are worked from three wheels in the plant room, and a book on this level says how; set them wrong again and the hall relights. The door to -15 stands open at the end of a long hall until you see it. After that it wants a number, which is in the open book on the desk in the study. Level -15 is only a landing so far.
+Level -14 has a laboratory that was burned and then shot up, an armoury with a rifle and the one magazine of twenty rounds there is for it, a study, and a flooded plant room. The hall to the way out is on fire. The sprinklers over it are worked from three wheels in the plant room, and a book on this level says how; set them wrong again and the hall relights. The door to -15 stands open at the end of a long hall until you see it. After that it wants a number, which is in the open book on the desk in the study.
+
+Level -15 is where it stops making sense. The first hall is very long; half way along it somebody is punched out of one doorway and into another, and the door he came out of shuts. It says DO NOT ENTER, and its number is written on the wall beside it. The man behind it shoots anyone who is slower than he is. The book on his desk has an address in it: L opens it in your browser. Past the hall are more ceiling guns and a white room with pictures on the walls, a second rifle, ammunition for both guns, and the record of a court sitting. None of that is needed to get anywhere.
 Tin bombs can be picked up, held (H) and thrown. They go off where they land: one destroys a ceiling gun, two the tripod, and they hurt you if you are close.
 Bottom left of the screen: a life bar, and the rounds in the pistol and spare.
 

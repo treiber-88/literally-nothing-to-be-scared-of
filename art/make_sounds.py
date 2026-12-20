@@ -752,6 +752,19 @@ def make_deep():
         write(f"rifle_{i + 1}", wet(x, IR_HALL, 0.34, 3.6), 0.97)
 
 
+def make_odd():
+    """Level -15: somebody being hit, hard, on the other side of a door."""
+    r = np.random.default_rng(191)
+    for i in range(3):
+        n = int(0.5 * SR)
+        tt = np.arange(n) / SR
+        thud = np.sin(2 * np.pi * (62 + 8 * i + 70 * np.exp(-tt / 0.018)) * tt) * np.exp(-tt / 0.075) * 1.3
+        slap = bp(r.standard_normal(n), 300, 2600 - 300 * i) * env(n, 0.0005, 0.016) * 1.3
+        cloth = bp(r.standard_normal(n), 140, 700) * env(n, 0.002, 0.05) * 0.5
+        x = np.tanh((thud + slap + cloth) * 1.8)
+        write(f"punch_{i + 1}", wet(x, IR_ROOM, 0.25, 1.2), 0.92)
+
+
 if __name__ == "__main__":
     make_doors()
     make_steps()
@@ -763,4 +776,5 @@ if __name__ == "__main__":
     make_combat()
     make_water()
     make_deep()
+    make_odd()
     print("done ->", os.path.abspath(OUT), len(os.listdir(OUT)), "files")

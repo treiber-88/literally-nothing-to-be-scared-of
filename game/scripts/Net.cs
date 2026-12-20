@@ -82,7 +82,7 @@ public partial class Net : Node
         }
         RpcId(id, nameof(Welcome), new Godot.Collections.Array<int>(World.I.Taken), doors, SaveGame.SpawnsTo(World.I.Dropped.Values),
             new Godot.Collections.Array<int>(World.I.TurretHp.SelectMany(kv => new[] { kv.Key, kv.Value })), World.I.BreakerMask, World.I.Valve, World.I.Water,
-            (World.I.CodesOpen[0] ? 1 : 0) | (World.I.CodesOpen[1] ? 2 : 0) | (World.I.Sealed ? 4 : 0), World.I.Lines, World.I.Fire, World.I.Pool);
+            (World.I.CodesOpen[0] ? 1 : 0) | (World.I.CodesOpen[1] ? 2 : 0) | (World.I.Sealed ? 4 : 0) | (World.I.CodesOpen[2] ? 8 : 0) | (World.I.Punched ? 16 : 0) | (World.I.GuardDead ? 32 : 0), World.I.Lines, World.I.Fire, World.I.Pool);
         Game.Hud?.Flash("Someone else is in the building now.");
     }
 
@@ -105,6 +105,9 @@ public partial class Net : Node
         d.Code = (codes & 1) != 0;
         d.Code2 = (codes & 2) != 0;
         d.Sealed = (codes & 4) != 0;
+        d.Code3 = (codes & 8) != 0;
+        d.Punched = (codes & 16) != 0;
+        d.GuardDead = (codes & 32) != 0;
         d.Lines = lines;
         d.Fire = fire;
         d.Pool = pool;
@@ -168,6 +171,16 @@ public partial class Net : Node
     public void SendSeal()
     {
         if (PeerCount > 0) Rpc(nameof(DoorSealed));
+    }
+
+    public void SendPunch()
+    {
+        if (PeerCount > 0) Rpc(nameof(DoorPunched));
+    }
+
+    public void SendGuard()
+    {
+        if (PeerCount > 0) Rpc(nameof(GuardShot));
     }
 
     public void SendLines(int mask, float fire, float pool)
@@ -262,6 +275,22 @@ public partial class Net : Node
     void DoorSealed()
     {
         if (World.I != null) World.I.Sealed = true;
+    }
+
+    /// <summary>The other player saw the man thrown out of the door on -15.</summary>
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void DoorPunched()
+    {
+        if (World.I != null) World.I.Punched = true;
+    }
+
+    /// <summary>The other player shot the man behind it.</summary>
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void GuardShot()
+    {
+        if (World.I == null) return;
+        World.I.GuardDead = true;
+        if (Guard.I != null && IsInstanceValid(Guard.I)) Guard.I.Shot(false);
     }
 
     /// <summary>The other player turned one of the wheels in the plant room of -14.</summary>

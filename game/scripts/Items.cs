@@ -26,6 +26,10 @@ public class ItemDef
 public class BookSpread
 {
     public string Left, Right, Sketch;
+    /// <summary>The sketch goes under the writing on the left page, not on the right one.</summary>
+    public bool Under;
+    /// <summary>An address on this spread that L opens.</summary>
+    public string Link;
 }
 
 public class Book
@@ -134,6 +138,40 @@ public static class Items
         All["book_howls"].Mesh = "openbook";
         All["book_howls"].HeldRot = new Vector3(60, 0, 0);
         All["book_howls"].HeldScale = 0.7f;
+
+        BookItem("dontread", "\u201cDON'T READ ME\u201d", "A red book. It says DON'T READ ME on the front, in gold, and there is a skull under that in case the gold was not clear.");
+        BookItem("trial", "\u201cThe Court Record\u201d", "The record of one sitting, taken down by somebody who was not paid enough to leave anything out.");
+
+        Books["dontread"] = new Book
+        {
+            Title = "DON'T READ ME",
+            Spreads = new[]
+            {
+                new BookSpread
+                {
+                    Left = "DON'T JOIN THE SERVER,\n\nhttps://discord.gg/fF3gEGjpas",
+                    Sketch = "skull", Under = true, Link = "https://discord.gg/fF3gEGjpas",
+                },
+            },
+        };
+
+        Books["trial"] = new Book
+        {
+            Title = "The Court Record",
+            Spreads = new[]
+            {
+                new BookSpread
+                {
+                    Left = "10:35 P.M.: His Honor Judge Rattles bangs gavel loudly; yells for order.\n\n10:35 P.M.-10:37 P.M.: Everyone ignores him; His Honor Judge Rattles continues to bang his gavel and yell; a crack appears on the table.\n\n10:38 P.M.: His Honor Judge Rattles addresses the audience in very strong terms; threatens bodily discomfort.\n\n10:38 P.M.: Audience ignores His Honor Judge Rattles.",
+                    Right = "10:39 P.M.: His Honor Judge Rattles threatens to cut off pizza allowance.\n\n10:39 P.M.: Audience goes silent.\n\n10:39 P.M.: His Honor Judge Rattles addresses the defendent and asks him if he has any last words.\n\n10:40 P.M.: Defendent asks His Honor Judge Rattles if he may use language offensive to the French.\n\n10:40 P.M.: Request is denied by His Honor Judge Rattles.",
+                },
+                new BookSpread
+                {
+                    Left = "10:41 P.M.: Defendent meditates for exactly twenty seconds and explodes into a tyrade on people who go less than 95 MPH on the interstate.\n\n10:45 P.M.: His Honor Judge Rattles sympathizes and tries to empathize, fails, and dashes the prosecution as smarmy know-it-alls.\n\n10:45 P.M.: Jury disappears for ten seconds, comes back and says that the defendent and the prosecution are to share the same cell for exactly five minutes.",
+                    Right = "10:45 P.M.: His Honor Judge Rattles blasts the jury as bought-out chowderheads, and agrees with the decision.\n\n10:46 P.M.: His Honor Judge Rattles and the jury cordially ask each other out to dinner at Frenchie's Wild Knockout, both agree and neither pay. Audience stays to share drinks and opinions.",
+                },
+            },
+        };
 
         Books["water"] = new Book
         {

@@ -325,9 +325,13 @@ void fragment() {
             if (!_sketches.TryGetValue(s.Sketch, out var tex))
                 _sketches[s.Sketch] = tex = GD.Load<Texture2D>($"res://assets/ui/sketch_{s.Sketch}.png");
             _sketch.Texture = tex;
+            _sketch.AnchorLeft = s.Under ? 0.25f : 0.52f;
+            _sketch.AnchorRight = s.Under ? 0.43f : 0.80f;
+            _sketch.AnchorTop = s.Under ? 0.36f : 0.15f;
+            _sketch.AnchorBottom = s.Under ? 0.74f : 0.84f;
         }
         _sketch.Visible = s.Sketch != null;
-        _pageNum.Text = $"{book.Title}   \u00b7   {spread + 1} / {book.Spreads.Length}   \u00b7   A / D  turn page   \u00b7   R  close";
+        _pageNum.Text = $"{book.Title}   \u00b7   {spread + 1} / {book.Spreads.Length}   \u00b7   A / D  turn page   \u00b7   R  close" + (s.Link != null ? "   \u00b7   L  open the link" : "");
         _book.Visible = true;
     }
 

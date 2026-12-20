@@ -112,6 +112,8 @@ public partial class Figure : Node3D
     public Vector3 From, To;
     /// <summary>More than one leg: it runs through each of these in turn. (Otherwise From and To.)</summary>
     public Vector3[] Path;
+    /// <summary>Not running: thrown, backwards, from From to To, and gone when it lands.</summary>
+    public bool Flung;
     int _leg;
     const float Speed = 6.4f;
     Node3D _chest, _hipL, _hipR, _kneeL, _kneeR, _armL, _armR, _rig;
@@ -152,6 +154,7 @@ public partial class Figure : Node3D
 
         if (Path != null) { From = Path[0]; To = Path[1]; }
         Face();
+        if (Flung) Rotation += new Vector3(0, Mathf.Pi, 0);
     }
 
     void Face()
@@ -165,6 +168,25 @@ public partial class Figure : Node3D
     public override void _Process(double delta)
     {
         float dt = (float)delta;
+        if (Flung)
+        {
+            _t += 11f * dt / _length;
+            if (_t >= 1)
+            {
+                Sfx.At(To + Vector3.Up * 0.3f, Sfx.Pick("thud", 2), 6f, 0.8f, 12f);
+                QueueFree();
+                return;
+            }
+            Position = From.Lerp(To, _t) + Vector3.Up * (0.5f + 0.45f * Mathf.Sin(Mathf.Pi * _t) - 0.45f * _t);
+            _rig.Rotation = new Vector3(0.8f + 1.7f * _t, 0, 0.25f);
+            _hipL.Rotation = new Vector3(-1.0f, 0, 0.2f);
+            _hipR.Rotation = new Vector3(-0.5f, 0, -0.25f);
+            _kneeL.Rotation = new Vector3(0.7f, 0, 0);
+            _kneeR.Rotation = new Vector3(0.4f, 0, 0);
+            _armL.Rotation = new Vector3(-2.3f, 0, 0.6f);
+            _armR.Rotation = new Vector3(-1.9f, 0, -0.7f);
+            return;
+        }
         _t += Speed * dt / _length;
         if (_t >= 1)
         {

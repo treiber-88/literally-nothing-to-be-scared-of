@@ -71,7 +71,7 @@ for v in "abcde":
     tex_mat(f"wall_{v}", f"wall_{v}_col.jpg", f"wall_{v}_nrm.jpg", f"wall_{v}_orm.jpg")
 for n in ("floor", "ceiling", "door", "bars", "steel", "locker", "plate", "mattress", "grip", "can"):
     tex_mat(n, f"{n}_col.jpg", f"{n}_nrm.jpg", f"{n}_orm.jpg")
-BOOK_TAGS = ["liar", "door", "catalogue", "zeno", "visitors", "kennel", "minutes", "stairs", "ship", "round", "pipes", "seventeen", "orientation", "containment", "incident", "petrov", "water"]
+BOOK_TAGS = ["liar", "door", "catalogue", "zeno", "visitors", "kennel", "minutes", "stairs", "ship", "round", "pipes", "seventeen", "orientation", "containment", "incident", "petrov", "water", "dontread", "trial"]
 for b in BOOK_TAGS:
     tex_mat(f"cover_{b}", f"book_{b}_col.jpg", "book_nrm.jpg", "book_orm.jpg")
 tex_mat("pages", "pages_col.jpg")
@@ -84,6 +84,10 @@ tex_mat("skin", "skin_col.jpg", "skin_nrm.jpg", "skin_orm.jpg")
 tex_mat("knit", "knit_col.jpg", "knit_nrm.jpg", "knit_orm.jpg")
 tex_mat("glove", "glove_col.jpg", "glove_nrm.jpg", "glove_orm.jpg")
 flat_mat("eye", (0.002, 0.002, 0.002), 0.0, 0.08)
+tex_mat("fur", "fur_col.jpg", "fur_nrm.jpg", "fur_orm.jpg")
+tex_mat("fur_belly", "fur_belly_col.jpg", "fur_nrm.jpg", "fur_orm.jpg")
+flat_mat("rabbit_pink", (0.62, 0.30, 0.30), 0.0, 0.6)
+flat_mat("tooth", (0.82, 0.78, 0.64), 0.0, 0.35)
 flat_mat("gunmetal", (0.035, 0.035, 0.04), 1.0, 0.36)
 flat_mat("brass", (0.70, 0.50, 0.18), 1.0, 0.32)
 flat_mat("copper", (0.62, 0.30, 0.16), 1.0, 0.36)
@@ -990,6 +994,90 @@ def person():
     tube(mb, [(-0.480, 0.049, 0.132, 0.048), (-0.468, 0.049, 0.132, 0.048)], "black", n=16, sub=1)   # sole
     mb.ball((0.042, 0.040, 0.026), (0, 0.140, -0.448), "glove", n=10, rings=6)                # toe cap
     finish("mate_shin", mb, smooth=85, default_scale=2.4, fix_normals=True, uv=cloth(1))
+
+    # ---- the rabbit behind the DO NOT ENTER door on -15: upright, about as tall as a man with its ears, and armed.
+    # Three pieces: the body standing on the floor, the head (origin at the neck), and the right arm (origin at the shoulder).
+    F, FB, PK = "fur", "fur_belly", "rabbit_pink"
+    furs = {F: uv_tube(5, 2.6), FB: uv_tube(5, 2.6)}
+
+    def ear(mb, base, lean, back, L):
+        rot = R(back, lean, 0)
+        N, M = 16, 14
+        shape = lambda t: math.sin(math.pi * (0.10 + 0.86 * t))
+        outer, inner = [], []
+        for k in range(N + 1):
+            t = k / N
+            w, d, bend = 0.060 * shape(t) ** 0.75, 0.018 * shape(t) ** 0.5, -0.06 * t * t
+            ring = []
+            for j in range(M):
+                a = 2 * math.pi * j / M
+                ring.append(Vector(base) + rot @ Vector((w * math.cos(a), d * math.sin(a) - 0.5 * d * math.cos(a) ** 2 + bend, L * t)))
+            outer.append(ring)
+            t2 = 0.09 + 0.82 * t
+            w, d, bend = 0.036 * shape(t2) ** 0.75, 0.018 * shape(t2) ** 0.5, -0.06 * t2 * t2
+            ring = []
+            for j in range(M):
+                a = 2 * math.pi * j / M
+                ring.append(Vector(base) + rot @ Vector((w * math.cos(a), 0.004 * math.sin(a) + d * 0.72 - 0.3 * d * math.cos(a) ** 2 + bend, L * t2)))
+            inner.append(ring)
+        mb.loft(outer, F)
+        mb.loft(inner, PK)
+
+    mb = MB()
+    tube(mb, [(0.13, 0.09, 0.08, -0.010), (0.20, 0.19, 0.17, -0.010), (0.34, 0.262, 0.240, 0.000), (0.50, 0.285, 0.262, 0.012), (0.66, 0.268, 0.245, 0.012),
+              (0.80, 0.222, 0.200, 0.004), (0.92, 0.165, 0.150, -0.004), (1.01, 0.115, 0.108, -0.006), (1.08, 0.088, 0.086, -0.004)], F, n=28, power=1.0)
+    mb.ball((0.180, 0.050, 0.280), (0, 0.232, 0.50), FB, n=18, rings=12)                     # the pale front
+    for i, x in enumerate((-0.11, -0.055, 0.0, 0.055, 0.11)):                                 # and the ruff at the top of it
+        mb.ball((0.052, 0.046, 0.075), (x, 0.118 - abs(x) * 0.35, 0.95 - abs(x) * 0.2), FB, n=10, rings=7)
+    for s in (-1, 1):
+        mb.ball((0.125, 0.185, 0.175), (s * 0.20, 0.0, 0.24), F, n=16, rings=10)             # haunches
+        mb.ball((0.080, 0.205, 0.056), (s * 0.165, 0.165, 0.056), F, n=16, rings=10)         # the feet are very large
+        for i in (-1, 0, 1):
+            x = s * 0.165 + i * 0.047
+            mb.ball((0.030, 0.048, 0.034), (x, 0.345 - abs(i) * 0.012, 0.044), F, n=10, rings=6)
+            mb.seg((x, 0.385 - abs(i) * 0.012, 0.036), (x, 0.418 - abs(i) * 0.012, 0.016), 0.008, 0.0015, "black", n=6)
+        mb.ball((0.072, 0.070, 0.070), (s * 0.205, 0.015, 0.905), F, n=12, rings=8)          # shoulders
+    mb.ball((0.105, 0.100, 0.100), (0, -0.280, 0.30), FB, n=14, rings=9)                     # tail
+    for a in range(6):
+        ang = a * math.pi / 3
+        mb.ball((0.045, 0.045, 0.045), (0.07 * math.cos(ang), -0.325, 0.30 + 0.07 * math.sin(ang)), FB, n=8, rings=5)
+    # the left arm hangs, the paw a little forward
+    mb.seg((-0.205, 0.015, 0.905), (-0.290, 0.030, 0.670), 0.060, 0.052, F, n=14)
+    mb.ball((0.053, 0.053, 0.053), (-0.290, 0.030, 0.670), F, n=10, rings=7)
+    mb.seg((-0.290, 0.030, 0.670), (-0.275, 0.110, 0.500), 0.052, 0.047, F, n=14)
+    mb.ball((0.062, 0.068, 0.058), (-0.272, 0.125, 0.478), FB, n=12, rings=8)
+    for i in range(3):
+        mb.ball((0.020, 0.024, 0.026), (-0.300 + i * 0.028, 0.170, 0.455), FB, n=8, rings=5)
+    finish("rabbit_body", mb, smooth=85, default_scale=2.6, fix_normals=True, uv=furs)
+
+    mb = MB()
+    tube(mb, [(-0.02, 0.100, 0.098, 0.000), (0.03, 0.118, 0.112, 0.006), (0.08, 0.100, 0.100, 0.012)], F, n=20, power=1.0)
+    mb.ball((0.165, 0.185, 0.160), (0, 0.035, 0.175), F, n=26, rings=18)
+    mb.ball((0.070, 0.072, 0.054), (0, 0.185, 0.125), FB, n=14, rings=9)                     # muzzle
+    mb.ball((0.025, 0.017, 0.018), (0, 0.252, 0.142), PK, n=10, rings=6)                     # nose
+    mb.seg((0, 0.255, 0.128), (0, 0.250, 0.098), 0.0040, 0.0040, "black", n=6)
+    for s in (-1, 1):
+        mb.ball((0.088, 0.086, 0.076), (s * 0.085, 0.135, 0.112), FB, n=14, rings=9)         # cheeks
+        mb.seg((0, 0.250, 0.098), (s * 0.040, 0.232, 0.080), 0.0040, 0.0030, "black", n=6)   # mouth
+        mb.box((0.021, 0.008, 0.042), (s * 0.0115, 0.236, 0.066), "tooth")                   # the two teeth
+        mb.ball((0.033, 0.027, 0.035), (s * 0.098, 0.158, 0.215), "eye", n=16, rings=10)
+        mb.ball((0.007, 0.007, 0.007), (s * 0.098 + 0.011, 0.181, 0.229), "tooth", n=6, rings=4)
+        mb.seg((s * 0.152, 0.150, 0.272), (s * 0.038, 0.198, 0.238), 0.019, 0.015, F, n=8)   # it is not pleased to see you
+        for k, dz in enumerate((-0.030, 0.004, 0.040)):
+            mb.seg((s * 0.075, 0.205, 0.118 + dz * 0.3), (s * 0.270, 0.180 - k * 0.012, 0.118 + dz * 2.0), 0.0022, 0.0006, "tooth", n=5)
+    ear(mb, (0.072, -0.030, 0.300), 9, 9, 0.44)
+    ear(mb, (-0.072, -0.030, 0.300), -13, 5, 0.42)
+    finish("rabbit_head", mb, smooth=85, default_scale=2.6, fix_normals=True, uv=furs)
+
+    mb = MB()
+    mb.ball((0.070, 0.068, 0.068), (0, 0, 0), F, n=12, rings=8)
+    mb.seg((0, 0, 0), (0, 0, -0.250), 0.060, 0.052, F, n=14)
+    mb.ball((0.053, 0.053, 0.053), (0, 0, -0.250), F, n=10, rings=7)
+    mb.seg((0, 0, -0.250), (0, 0, -0.450), 0.052, 0.047, F, n=14)
+    mb.ball((0.064, 0.064, 0.070), (0, 0, -0.482), FB, n=14, rings=9)
+    for i in range(3):
+        mb.ball((0.020, 0.028, 0.022), (-0.030 + i * 0.030, 0.050, -0.505), FB, n=8, rings=5)
+    finish("rabbit_arm", mb, smooth=85, default_scale=2.6, fix_normals=True, uv={F: uv_tube(2, 2.6), FB: uv_tube(2, 2.6)})
 
     # their torch
     mb = MB()

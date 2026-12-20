@@ -197,6 +197,16 @@ public partial class Gun : Node3D
             float along = to.Dot(dir);
             if (along > 0 && along < reach + 0.2f && (to - dir * along).Length() < 0.26f) spider.Kill();
         }
+        var guard = Guard.I;
+        if (guard != null && IsInstanceValid(guard) && !guard.Dead)
+        {
+            float along = Turret.BodyHit(from, dir, guard.GlobalPosition, reach);
+            if (along >= 0)
+            {
+                guard.Shot(true);
+                return;
+            }
+        }
         // the other player is not bulletproof
         var mate = Game.Main.Net.Mate;
         if (mate != null && IsInstanceValid(mate))

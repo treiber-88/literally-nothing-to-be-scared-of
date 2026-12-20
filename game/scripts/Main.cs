@@ -207,6 +207,9 @@ public partial class Main : Node3D
             _world.CodeOpen = data.Code;
             _world.CodesOpen[Code.Last] = data.Code2;
             _world.Sealed = data.Sealed;
+            _world.CodesOpen[Code.Joke] = data.Code3;
+            _world.Punched = data.Punched;
+            _world.GuardDead = data.GuardDead;
             _world.Lines = data.Lines;
             _world.Fire = Mathf.Clamp(data.Fire, 0, 1);
             _world.Pool = Mathf.Clamp(data.Pool, 0, 1);
@@ -253,6 +256,7 @@ public partial class Main : Node3D
         Session.AddChild(new Ambience());
         Session.AddChild(new Haunt());
         Session.AddChild(new SealWatch());
+        Session.AddChild(new PunchWatch());
         if (resume)
         {
             _hud.SkipIntro();
@@ -341,6 +345,9 @@ public partial class Main : Node3D
         d.Code = _world.CodeOpen;
         d.Code2 = _world.CodesOpen[Code.Last];
         d.Sealed = _world.Sealed;
+        d.Code3 = _world.CodesOpen[Code.Joke];
+        d.Punched = _world.Punched;
+        d.GuardDead = _world.GuardDead;
         d.Lines = _world.Lines;
         d.Fire = _world.Fire;
         d.Pool = _world.Pool;
@@ -522,7 +529,16 @@ public partial class Main : Node3D
         if (Game.Health <= 0) Die();
     }
 
-    /// <summary>Nobody dies down here. You wake up in the cell again, with whatever you were carrying.</summary>
+    /// <summary>Where you come to on a level: the foot of the stair that brought you down to it. On -9, the cell.</summary>
+    static (Vector3 at, float yaw) LevelStart(int level)
+    {
+        for (int l = level; l > 0; l--)
+            foreach (var s in Map.StairTops)
+                if (s.Z == l - 1) return (Map.Center(s.X + 2, s.Y, l), -90);
+        return (Map.Center(Map.StartCell.X, Map.StartCell.Y, Map.StartCell.Z) + new Vector3(-0.2f, 0, 0.5f), 180);
+    }
+
+    /// <summary>Nobody dies down here. You wake up where the level you were on begins, with whatever you were carrying.</summary>
     void Die()
     {
         Game.Deaths++;
@@ -533,7 +549,8 @@ public partial class Main : Node3D
         else if (Game.State == GameState.Reading) { CloseBook(); _justFound = true; EndInspect(); }
         else if (Game.State == GameState.Inspecting) { _justFound = true; EndInspect(); }
         if (_player.Gun.Drawn) _player.Gun.SetDrawn(false);
-        _player.Teleport(Map.Center(Map.StartCell.X, Map.StartCell.Y, Map.StartCell.Z) + new Vector3(-0.2f, 0, 0.5f), 180);
+        var (wake, facing) = LevelStart(Map.LevelOf(_player.GlobalPosition.Y));
+        _player.Teleport(wake, facing);
         _world.UpdateAround(_player.GlobalPosition, true);
         Game.Health = 100;
         _sinceHurt = 100;
@@ -667,7 +684,7 @@ public partial class Main : Node3D
         CloseKeypad();
         _world.CodesOpen[door] = true;
         Net.SendCode(door);
-        _hud.Flash(door == Code.Last ? "Fourteen, and eighteen. It counted them for him. The bolts go back." : "Seventeen, and seventeen. The bolts go back one after another.");
+        _hud.Flash(door == Code.Joke ? "Thirteen, and fourteen. It was written on the wall. The bolts go back anyway." : door == Code.Last ? "Fourteen, and eighteen. It counted them for him. The bolts go back." : "Seventeen, and seventeen. The bolts go back one after another.");
     }
 
     /// <summary>Whatever it was has gone through the door to -15, and shut it.</summary>
@@ -677,6 +694,24 @@ public partial class Main : Node3D
         _world.Sealed = true;
         Net.SendSeal();
         _hud.Flash("It did not look back. The door has a number pad on it.");
+    }
+
+    /// <summary>Somebody has left the DO NOT ENTER room on -15 the hard way, and the door has shut after him.</summary>
+    public void Punch()
+    {
+        if (_world.Punched) return;
+        _world.Punched = true;
+        Net.SendPunch();
+        _hud.Flash("He did not touch the floor once. The door he came out of has a number pad on it.");
+    }
+
+    /// <summary>You were faster than the rabbit behind that door.</summary>
+    public void GuardDown()
+    {
+        if (_world.GuardDead) return;
+        _world.GuardDead = true;
+        Net.SendGuard();
+        _hud.Flash("The rabbit does not get up. There is a book on the desk.");
     }
 
     // ------------------------------------------------------------------ the three wheels on -14
@@ -875,6 +910,11 @@ public partial class Main : Node3D
                 if (key == Key.A || key == Key.Left) TurnPage(-1);
                 else if (key == Key.D || key == Key.Right) TurnPage(1);
                 else if (key == Key.R || key == Key.E || key == Key.Escape) CloseBook();
+                else if (key == Key.L && _book.Spreads[_spread].Link != null)
+                {
+                    if (!_testing) OS.ShellOpen(_book.Spreads[_spread].Link);
+                    _hud.Flash("It said not to.");
+                }
                 else handled = false;
                 break;
         }
@@ -928,6 +968,51 @@ public partial class Main : Node3D
         if (dir.EndsWith("cistern"))
         {
             await RunCisternTest(dir);
+            GetTree().Quit();
+            return;
+        }
+        if (dir.EndsWith("odd"))
+        {
+            // level -15, to look at: the long hall, the door, what is behind it, and the white room
+            Turret.Blind = true;
+            Go(25 * Map.Cell, 13.2f * Map.Cell, 0, 2, 7, true);
+            await Frames(260);
+            await Shot(dir, "a_hall_after");
+            Go(25.2f * Map.Cell, 11.6f * Map.Cell, 70, 0, 7, true);
+            await Frames(30);
+            await Shot(dir, "b_door");
+            _world.CodesOpen[Code.Joke] = true;
+            Game.Health = 100000;
+            Go(23.3f * Map.Cell, 11 * Map.Cell, 90, -4, 7, true);
+            await Frames(50);
+            await Shot(dir, "c_rabbit");
+            await Frames(60);
+            await Shot(dir, "d_rabbit_aiming");
+            Go(22.75f * Map.Cell, 10.75f * Map.Cell, 100, -6, 7, true);
+            await Frames(12);
+            await Shot(dir, "e_rabbit_close");
+            Game.Take(Items.All["pistol"]);
+            EndInspect();
+            _player.Gun.SetDrawn(true);
+            Go(23.3f * Map.Cell, 11 * Map.Cell, 90, -4, 7, true);
+            await Frames(40);
+            if (Guard.I != null) AimAt(Guard.I.GlobalPosition + Vector3.Up * 0.9f);
+            await Frames(4);
+            _player.Gun.Fire();
+            await Frames(80);
+            GD.Print($"ODD TEST: {(_world.GuardDead ? "one round put the rabbit down" : "FAILED to shoot the rabbit")}  punched={_world.Punched}");
+            await Shot(dir, "f_rabbit_down");
+            _player.Gun.SetDrawn(false);
+            Game.Health = 100;
+            Go(15 * Map.Cell, 5.4f * Map.Cell, 180, 4, 7, false);
+            await Frames(60);
+            await Shot(dir, "g_white_room");
+            Go(15 * Map.Cell, 8.6f * Map.Cell, 180, 6, 7, false);
+            await Frames(30);
+            await Shot(dir, "h_if_shot");
+            Go(21 * Map.Cell, 8.3f * Map.Cell, 0, 8, 6, true);
+            await Frames(50);
+            await Shot(dir, "i_funny_gun");
             GetTree().Quit();
             return;
         }

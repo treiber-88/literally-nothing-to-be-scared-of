@@ -866,6 +866,305 @@ def make_funny_gun():
     Image.fromarray((np.clip(out, 0, 1) * 255).astype(np.uint8), "RGBA").save(os.path.join(UI, "drawing_funny.png"))
 
 
+def sketch_skull():
+    m = np.zeros((600, 600), np.float32)
+    m[110:490, 110:490] = skull_mask(380)
+    return m * 0.95
+
+
+def sketch_gavel():
+    k = Sketch(seed=61)
+    # the gavel, coming down, and the table with a crack in it
+    k.line([(250, 150), (392, 96), (414, 152), (272, 206), (250, 150)], w=2.6)
+    for i in range(5):
+        k.line([(266 + i * 26, 150 - i * 10), (284 + i * 26, 196 - i * 10)], w=1.4)
+    k.line([(340, 178), (440, 400)], w=5.0, passes=3)
+    for a in range(5):
+        k.line([(196 - a * 14, 214 + a * 16), (170 - a * 14, 222 + a * 18)], w=1.5, passes=1)
+    k.line([(60, 430), (540, 430)], w=3.0)
+    k.line([(60, 430), (60, 456), (540, 456), (540, 430)], w=2.0)
+    k.line([(110, 456), (104, 580)], w=2.4)
+    k.line([(490, 456), (496, 580)], w=2.4)
+    k.line([(258, 432), (276, 446), (262, 452), (284, 470), (274, 486), (296, 520)], w=1.8)
+    k.ellipse(236, 418, 46, 9, w=2.0)
+    k.text((330, 480), "order", 24)
+    k.text((330, 508), "(eventually)", 20)
+    return k.mask()
+
+
+def _wall_ink(k, S, seed, name):
+    rng = np.random.default_rng(seed)
+    rub = 0.6 + 0.4 * fbm((S, S), rng, 60, 4)
+    grain = 0.72 + 0.28 * rng.random((S, S)).astype(np.float32)
+    out = np.zeros((S, S, 4), np.float32)
+    out[..., :3] = np.array([0.20, 0.035, 0.025])
+    out[..., 3] = np.clip(k.mask() * 1.2, 0, 1) * rub * grain * 0.92
+    Image.fromarray((np.clip(out, 0, 1) * 255).astype(np.uint8), "RGBA").save(os.path.join(UI, name))
+
+
+def _stick(k, x, y, T, arms="down", badge=True, r=20):
+    """A member of staff: head at (x, y), feet 170 below."""
+    k.ellipse(x, y, r, r + 2, **T)
+    k.line([(x, y + r + 3), (x + 2, y + 104)], **T)
+    k.line([(x + 2, y + 104), (x - 18, y + 168)], **T)
+    k.line([(x + 2, y + 104), (x + 22, y + 168)], **T)
+    if badge:
+        k.line([(x + 4, y + 44), (x + 16, y + 44), (x + 16, y + 60), (x + 4, y + 60), (x + 4, y + 44)], w=2.5, passes=1, jit=1.2)
+    if arms == "up":
+        k.line([(x, y + 40), (x - 30, y - 26)], **T)
+        k.line([(x, y + 40), (x + 30, y - 26)], **T)
+    elif arms == "out":
+        k.line([(x, y + 40), (x - 40, y + 30)], **T)
+        k.line([(x, y + 40), (x + 40, y + 30)], **T)
+    else:
+        k.line([(x, y + 40), (x - 24, y + 80)], **T)
+        k.line([(x, y + 40), (x + 24, y + 80)], **T)
+    k.ellipse(x - 7, y - 4, 4, 4, w=2.5, passes=1, jit=0.8)
+    k.ellipse(x + 7, y - 4, 4, 4, w=2.5, passes=1, jit=0.8)
+
+
+def make_odd():
+    """Level -15: the number by the door, what is painted on the door, and the three pictures in the white room."""
+    W = dict(w=5.0, passes=3, jit=2.6)
+    T = dict(w=3.6, passes=2, jit=2.0)
+
+    def sayer(k):
+        def say(x, y, s, size):
+            for dx, dy in ((0, 0), (1.5, 1.0)):
+                k.text((x + dx, y + dy), s, size)
+        return say
+
+    # ---- 13-14, and an arrow at the door, in case anyone was in doubt
+    k = Sketch(seed=53)
+    say = sayer(k)
+    say(70, 120, "13-14", 170)
+    BW = dict(w=7.0, passes=3, jit=3.5)
+    k.line([(70, 420), (520, 410)], **BW)
+    k.line([(520, 410), (420, 350)], **BW)
+    k.line([(520, 410), (424, 478)], **BW)
+    say(150, 500, "(the door.  that one.)", 30)
+    _wall_ink(k, 600, 53, "drawing_code.png")
+
+    # ---- a dog. with the head of a rabbit. and a dragon's tail.
+    S = 1000
+    k = Sketch(size=S, seed=57)
+    say = sayer(k)
+    k.ellipse(480, 580, 200, 96, **W)                                           # the dog of it
+    for x, lean in ((330, -14), (392, 10), (580, -10), (640, 16)):
+        k.line([(x, 650), (x + lean, 800)], **W)
+        k.ellipse(x + lean - 12, 808, 24, 10, **T)
+    k.line([(318, 520), (282, 452)], **W)                                       # neck
+    k.line([(376, 500), (320, 430)], **W)
+    k.ellipse(262, 392, 74, 60, **W)                                            # the rabbit of it
+    k.ellipse(236, 242, 24, 96, rot=-0.14, **W)
+    k.ellipse(300, 236, 24, 100, rot=0.20, **W)
+    k.ellipse(236, 250, 9, 60, rot=-0.14, **T)
+    k.ellipse(300, 244, 9, 62, rot=0.20, **T)
+    k.ellipse(232, 380, 10, 12, **T)
+    k.hatch_ellipse(232, 380, 5, 6, 0.3, n=4)
+    k.line([(190, 404), (198, 414), (208, 404)], **T)                           # nose
+    k.line([(196, 418), (196, 440), (210, 440), (210, 420)], **T)               # teeth
+    for dy in (-10, 0, 12):
+        k.line([(190, 412 + dy * 0.4), (120, 404 + dy * 2)], w=2.5, passes=1, jit=1.5)
+    k.line([(300, 470), (360, 486)], **T)                                       # collar
+    k.ellipse(326, 500, 10, 10, **T)
+
+    def tail(t):
+        return (672 + 250 * t + 40 * math.sin(t * 5.2), 560 - 330 * t ** 0.8 + 46 * math.sin(t * 6.0))
+    for i in range(24):
+        t0, t1 = i / 24, (i + 1) / 24
+        k.line([tail(t0), tail(t1)], w=15 - 10 * t0, passes=3, jit=2.2)
+        if i % 3 == 1:                                                           # the ridge down its back
+            a, b = tail(t0), tail(t1)
+            nx, ny = -(b[1] - a[1]), (b[0] - a[0])
+            ln = math.hypot(nx, ny) or 1
+            s = 34 - 16 * t0
+            k.line([a, ((a[0] + b[0]) / 2 - nx / ln * s, (a[1] + b[1]) / 2 - ny / ln * s), b], **T)
+    tip = tail(1.0)
+    k.line([(tip[0] - 26, tip[1] + 6), (tip[0] + 22, tip[1] - 60), (tip[0] + 40, tip[1] + 14), (tip[0] - 26, tip[1] + 6)], **W)
+    for a in range(4):                                                           # it is warm
+        k.curve(lambda t, a=a: (tip[0] + 60 + a * 16 + 8 * math.sin(t * 9), tip[1] - 30 - 70 * t), 0, 1, n=14, w=2.5, passes=1, jit=1.5)
+    for i in range(4):                                                           # it is wagging
+        k.curve(lambda t, i=i: (760 + 30 * i + 26 * math.cos(t), 420 + 24 * i + 60 * math.sin(t)), -0.7, 0.7, n=10, w=2.5, passes=1, jit=1.5)
+
+    say(330, 40, "SPECIMEN 12", 64)
+    k.line([(320, 122), (720, 116)], **T)
+    say(390, 134, "answers to  BISCUIT", 32)
+    say(40, 110, "head:", 30)
+    say(40, 144, "rabbit", 34)
+    k.line([(120, 190), (190, 250)], **T)
+    say(420, 700, "the middle: dog", 30)
+    k.line([(500, 700), (490, 660)], **T)
+    say(700, 610, "tail:", 30)
+    say(700, 644, "a DRAGON'S", 34)
+    say(700, 684, "(do not ask whose)", 26)
+    k.line([(770, 606), (800, 500)], **T)
+    say(60, 870, "good boy.  mostly.  keep the bucket of sand by the door.", 30)
+    _wall_ink(k, S, 57, "drawing_chimera.png")
+
+    # ---- a rabbit holding up a police officer
+    k = Sketch(size=S, seed=59)
+    say = sayer(k)
+    k.ellipse(270, 580, 92, 140, **W)
+    k.ellipse(270, 380, 66, 60, **W)
+    k.ellipse(238, 228, 23, 98, rot=-0.10, **W)
+    k.ellipse(304, 232, 23, 94, rot=0.24, **W)
+    k.ellipse(210, 738, 62, 20, **W)
+    k.ellipse(330, 738, 62, 20, **W)
+    k.ellipse(180, 640, 30, 28, **T)                                             # tail
+    k.line([(276, 352), (306, 364)], **T)                                        # it means it
+    k.line([(232, 366), (258, 352)], **T)
+    k.ellipse(292, 378, 7, 7, **T)
+    k.ellipse(248, 378, 7, 7, **T)
+    k.line([(262, 400), (270, 410), (278, 400)], **T)
+    k.line([(266, 414), (266, 432), (278, 432), (278, 414)], **T)
+    for dy in (-8, 4):
+        k.line([(286, 408 + dy), (350, 400 + dy * 2)], w=2.5, passes=1, jit=1.5)
+        k.line([(254, 408 + dy), (190, 400 + dy * 2)], w=2.5, passes=1, jit=1.5)
+    k.line([(330, 520), (440, 486)], **W)                                        # the arm, and what is in it
+    k.line([(430, 462), (560, 456), (560, 482), (470, 486)], **W)
+    k.line([(440, 486), (436, 540), (466, 540), (470, 486)], **W)
+    k.curve(lambda t: (486 + 16 * math.cos(t), 488 + 16 * math.sin(t)), 0, math.pi, n=10, **T)
+    k.line([(210, 520), (170, 580)], **W)
+    for i in range(4):
+        k.line([(580 + i * 22, 468), (592 + i * 22, 468)], **T)
+
+    x, y = 780, 350                                                              # the officer
+    k.ellipse(x, y, 36, 38, **W)
+    k.line([(x - 52, y - 30), (x + 52, y - 30)], **W)
+    k.line([(x - 40, y - 30), (x - 30, y - 74), (x + 30, y - 74), (x + 40, y - 30)], **W)
+    k.line([(x - 52, y - 30), (x - 76, y - 20)], **T)
+    k.ellipse(x, y - 50, 9, 9, **T)
+    k.line([(x, y + 40), (x + 2, y + 240)], **W)
+    k.line([(x + 2, y + 240), (x - 40, y + 390)], **W)
+    k.line([(x + 2, y + 240), (x + 44, y + 390)], **W)
+    k.line([(x, y + 90), (x - 70, y + 20), (x - 80, y - 70)], **W)               # hands up
+    k.line([(x, y + 90), (x + 70, y + 20), (x + 84, y - 70)], **W)
+    k.line([(x + 10, y + 100), (x + 34, y + 100), (x + 38, y + 122), (x + 22, y + 136), (x + 6, y + 122), (x + 10, y + 100)], **T)
+    k.line([(x - 40, y + 238), (x + 44, y + 236)], **T)                          # belt
+    k.line([(x - 34, y + 240), (x - 38, y + 290), (x - 20, y + 290)], **T)       # and what he did not reach
+    k.ellipse(x - 12, y - 4, 5, 5, w=2.5, passes=1, jit=0.8)
+    k.ellipse(x + 12, y - 4, 5, 5, w=2.5, passes=1, jit=0.8)
+    k.ellipse(x, y + 16, 8, 10, **T)
+    for i, dx in enumerate((-110, 110)):
+        k.line([(x + dx, y - 20), (x + dx * 1.2, y - 30)], w=2.5, passes=1, jit=1.5)
+        k.line([(x + dx, y + 0), (x + dx * 1.22, y + 0)], w=2.5, passes=1, jit=1.5)
+
+    say(90, 60, "licence and registration.", 44)
+    k.line([(300, 124), (290, 180)], **T)
+    say(680, 150, "yes sir", 40)
+    k.line([(750, 200), (770, 250)], **T)
+    say(120, 820, "this has now happened TWICE.", 40)
+    say(120, 876, "nobody is to give the rabbit anything.", 32)
+    _wall_ink(k, S, 59, "drawing_rabbit.png")
+
+    # ---- what to do if shot: a talk for all staff
+    k = Sketch(size=S, seed=63)
+    say = sayer(k)
+    say(250, 24, "If shot, immediately", 58)
+    say(250, 92, "do these things:", 58)
+    k.line([(240, 170), (840, 162)], **W)
+    say(300, 196, "1:  Yell", 52)
+    say(300, 262, "2:  Panic", 52)
+    say(300, 328, "3:  Run around", 52)
+    say(300, 394, "4:  Write a boring book", 52)
+    say(390, 456, "about it", 52)
+    k.line([(232, 186), (880, 180), (888, 530), (236, 536), (232, 186)], **T)
+
+    # the one giving the talk, on his crate, with his stick
+    k.ellipse(120, 560, 27, 29, **W)
+    k.line([(121, 590), (124, 720)], **W)
+    k.line([(124, 720), (96, 826)], **W)
+    k.line([(124, 720), (154, 826)], **W)
+    k.line([(56, 828), (200, 824), (204, 892), (58, 896), (56, 828)], **W)
+    k.line([(122, 630), (70, 690)], **W)
+    k.line([(122, 630), (176, 590)], **W)
+    k.line([(176, 590), (290, 420)], **T)
+    k.curve(lambda t: (121 + 12 * math.cos(t), 566 + 10 * math.sin(t)), 0.2, math.pi - 0.2, n=8, w=3, passes=1, jit=1)
+    k.line([(108, 640), (136, 636), (138, 660), (110, 664), (108, 640)], w=2.5, passes=1, jit=1.2)   # he has a bandage on
+    k.line([(112, 646), (134, 656)], w=2.5, passes=1, jit=1.0)
+    k.line([(132, 642), (114, 660)], w=2.5, passes=1, jit=1.0)
+    say(20, 912, "(he would know)", 26)
+
+    # the staff, practising
+    _stick(k, 330, 660, T, arms="up")
+    say(296, 560, "AAAA", 40)
+    _stick(k, 450, 668, T, arms="out")
+    for i in range(3):
+        k.line([(404 - i * 6, 640 + i * 14), (388 - i * 6, 636 + i * 14)], w=2.5, passes=1, jit=1.2)
+        k.line([(496 + i * 6, 640 + i * 14), (512 + i * 6, 636 + i * 14)], w=2.5, passes=1, jit=1.2)
+    say(424, 596, "?!", 40)
+    # one of them is on step three
+    x, y = 640, 650
+    k.ellipse(x, y, 20, 22, **T)
+    k.line([(x - 6, y + 22), (x - 30, y + 104)], **T)
+    k.line([(x - 30, y + 104), (x - 90, y + 130)], **T)
+    k.line([(x - 30, y + 104), (x + 10, y + 168)], **T)
+    k.line([(x - 12, y + 40), (x + 40, y + 30)], **T)
+    k.line([(x - 12, y + 40), (x - 60, y + 60)], **T)
+    k.curve(lambda t: (640 + 110 * math.cos(t), 850 + 26 * math.sin(t)), 0.3, 5.6, n=30, w=2.5, passes=1, jit=1.5)
+    for i in range(4):
+        k.line([(540 - i * 14, 690 + i * 22), (500 - i * 14, 694 + i * 22)], w=2.5, passes=1, jit=1.2)
+    # and one has got as far as four
+    x, y = 850, 690
+    k.ellipse(x, y, 20, 22, **T)
+    k.line([(x, y + 23), (x, y + 100)], **T)
+    k.line([(x, y + 100), (x - 60, y + 104), (x - 64, y + 168)], **T)
+    k.line([(x, y + 100), (x - 50, y + 116), (x - 46, y + 168)], **T)
+    k.line([(x, y + 46), (x - 44, y + 76)], **T)
+    k.line([(x - 80, y + 66), (x - 34, y + 62), (x - 30, y + 92), (x - 78, y + 96), (x - 80, y + 66)], **T)
+    k.line([(x - 57, y + 64), (x - 55, y + 94)], w=2.5, passes=1, jit=1.0)
+    for i in range(3):
+        k.line([(x - 76, y + 72 + i * 7), (x - 62, y + 71 + i * 7)], w=2, passes=1, jit=0.8)
+    k.line([(x + 18, y + 100), (x + 60, y + 100), (x + 62, y + 168)], **T)       # he found a chair
+    k.line([(x + 18, y + 100), (x + 20, y + 168)], **T)
+    k.line([(x + 60, y + 100), (x + 64, y + 30)], **T)
+    say(740, 600, "chapter one:", 28)
+    say(740, 632, "i was shot", 28)
+    say(330, 930, "all four.  in order.  no skipping to the book.", 30)
+    _wall_ink(k, S, 63, "drawing_ifshot.png")
+
+    # ---- what is painted on the door: DO NOT ENTER, and under the hatch and the pad, the usual face
+    Wd, Hd = 512, 1024
+    im = Image.new("L", (Wd, Hd), 0)
+    d = ImageDraw.Draw(im)
+    f = font(STENCIL, 96)
+    for i, ln in enumerate(("DO NOT", "ENTER")):
+        box = d.textbbox((0, 0), ln, font=f)
+        d.text((Wd / 2 - (box[2] - box[0]) / 2 - box[0], 14 + i * 104), ln, fill=255, font=f)
+    paint = np.asarray(im).astype(np.float32) / 255.0
+    paint[610:990, 66:446] = np.maximum(paint[610:990, 66:446], skull_mask(380))
+    rng = np.random.default_rng(65)
+    wear = np.clip(0.35 + 1.1 * fbm((Hd, Wd), rng, 40, 4), 0, 1) * (0.8 + 0.2 * rng.random((Hd, Wd)).astype(np.float32))
+    out = np.zeros((Hd, Wd, 4), np.float32)
+    out[..., :3] = np.array([0.78, 0.74, 0.60])
+    out[..., 3] = paint * wear
+    Image.fromarray((np.clip(out, 0, 1) * 255).astype(np.uint8), "RGBA").save(os.path.join(UI, "door_sign.png"))
+
+
+def make_fur():
+    """The rabbit on -15: off-white fur that has not been washed in a long time, and the paler fur of its front."""
+    S = 512
+    rng = np.random.default_rng(77)
+    strands = 0.55 * noise((S, S), (11, 0.7), rng) + 0.30 * noise((S, S), (24, 1.5), rng) + 0.15 * noise((S, S), (5, 0.5), rng)
+    clump = fbm((S, S), rng, 40, 3)
+    h = np.clip(strands * (0.75 + 0.5 * clump), 0, 1)
+    grime = np.clip((fbm((S, S), rng, 70, 4) - 0.45) * 2.2, 0, 1)
+    for name, base, dirt in (("fur", (0.74, 0.71, 0.64), 0.45), ("fur_belly", (0.90, 0.88, 0.82), 0.25)):
+        col = np.array(base, np.float32) * (0.50 + 0.62 * h[..., None])
+        col = col * (1 - dirt * grime[..., None]) + np.array([0.20, 0.16, 0.11], np.float32) * dirt * grime[..., None] * 0.6
+        save(col, f"{name}_col.jpg", 92)
+    flat = np.zeros((S, S, 3), np.float32)
+    flat[..., 0] = flat[..., 1] = 0.5
+    flat[..., 2] = 1.0
+    nx, ny = height_to_normal_xy(h, 5.0)
+    save(combine_normal(flat, nx, ny), "fur_nrm.jpg", 92)
+    orm = np.zeros((S, S, 3), np.float32)
+    orm[..., 0] = 0.6 + 0.4 * h
+    orm[..., 1] = 0.92
+    save(orm, "fur_orm.jpg")
+
+
 SKETCHES = {
     "grey": sketch_grey,
     "doorway": sketch_doorway,
@@ -883,6 +1182,8 @@ SKETCHES = {
     "plan": sketch_plan,
     "sprinkler": sketch_sprinkler,
     "tally": sketch_tally,
+    "skull": sketch_skull,
+    "gavel": sketch_gavel,
 }
 
 BOOKS = [
@@ -905,6 +1206,8 @@ BOOKS = [
     ("petrov", ["J. PETROV", "", "WHAT I KNOW"], (0.10, 0.10, 0.10), "cells"),
     ("water", ["OF WATER", "AND WHERE", "IT WOULD", "RATHER GO"], (0.08, 0.16, 0.22), "sprinkler"),
     ("howls", ["HOWLS"], (0.10, 0.10, 0.10), "tally"),
+    ("dontread", ["DON'T", "READ ME"], (0.45, 0.05, 0.05), "skull"),
+    ("trial", ["THE COURT", "RECORD", "", "JUDGE RATTLES", "PRESIDING"], (0.16, 0.14, 0.26), "gavel"),
 ]
 
 
@@ -1329,6 +1632,10 @@ if __name__ == "__main__":
     if want("drawing"):
         make_drawing()
         make_arrow()
+    if want("person") or want("fur"):
+        make_fur()
+    if want("drawing") or want("odd"):
+        make_odd()
     if want("drawing") or want("funny"):
         make_funny_gun()
     if want("small"):

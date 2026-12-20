@@ -64,6 +64,8 @@ public partial class World : Node3D
         new(15, 8, 5), new(20, 14, 5), new(9, 18, 5),
         // level -14
         new(28, 16, 6), new(28, 7, 6), new(22, 12, 6), new(16, 7, 6), new(4, 7, 6), new(10, 3, 6), new(8, 12, 6), new(22, 3, 6),
+        // level -15, past the long hall
+        new(20, 2, 7), new(10, 2, 7), new(6, 6, 7), new(6, 12, 7), new(13, 14, 7),
     };
     public const int BigTurret = 8;
     /// <summary>Where somebody has scratched the tripod on a wall: the cell, and which of its sides (N E S W).</summary>
@@ -75,12 +77,22 @@ public partial class World : Node3D
         (new(6, 6, 4), 2, "arrow"),
         // on the back wall of the armoury of -14: the talk somebody gave about the rifle
         (new(21, 5, 6), 0, "funny"),
+        // -15: the number, on the wall beside the door it opens, and the three pictures in the white room
+        (new(25, 12, 7), 3, "code"), (new(11, 10, 7), 2, "chimera"), (new(15, 10, 7), 2, "ifshot"), (new(19, 10, 7), 2, "rabbit"),
+    };
+    /// <summary>How big each of those is on its wall, and how high its middle is.</summary>
+    static (float size, float height) DrawingPlace(string picture) => picture switch
+    {
+        "funny" => (2.7f, 1.55f), "arrow" => (2.4f, 2.15f), "ifshot" => (2.9f, 1.5f), "chimera" or "rabbit" => (2.6f, 1.55f), "code" => (1.9f, 1.5f),
+        _ => (1.5f, 1.45f),
     };
     /// <summary>The coded doors that have been given their numbers: the one to -14, and the one to -15.</summary>
     public readonly bool[] CodesOpen = new bool[Code.DoorCells.Length];
     public bool CodeOpen { get => CodesOpen[0]; set => CodesOpen[0] = value; }
     /// <summary>The figure has gone through the door to -15 and shut it behind itself.</summary>
     public bool Sealed;
+    /// <summary>On -15: the man has been thrown out of the DO NOT ENTER door and it has shut; and the one behind it has been shot.</summary>
+    public bool Punched, GuardDead;
     /// <summary>The three lines in the plant room of -14 (one bit each, set is open), how much of the hall is alight, and how full the room is.</summary>
     public int Lines = Deep.StartMask;
     public float Fire = 1f, Pool = 1f;
@@ -505,6 +517,7 @@ public partial class World : Node3D
         new(15, 16, 3), new(23, 13, 3), new(25, 16, 4), new(14, 11, 4), new(2, 11, 4), new(25, 2, 4), new(14, 23, 4),
         new(9, 8, 5), new(20, 8, 5), new(20, 20, 5), new(9, 20, 5), new(28, 22, 6),
         new(28, 12, 6), new(16, 3, 6), new(4, 12, 6), new(16, 12, 6),
+        new(25, 16, 7), new(25, 5, 7), new(12, 2, 7), new(6, 10, 7), new(18, 14, 7),
     };
     /// <summary>Every one of these still waiting to be picked up, anywhere.</summary>
     public List<Spawn> Lying(string item) => _spawns.Values.SelectMany(list => list).Where(s => s.Item == item && !Taken.Contains(s.Id)).ToList();
@@ -628,7 +641,10 @@ public partial class World : Node3D
             string v = r < 0.42f ? "wall_a" : r < 0.68f ? "wall_b" : r < 0.86f ? "wall_c" : l == 0 ? "wall_d" : l == 1 ? "wall_e" : "wall_b";
             if (l > 0 && v == "wall_a" && r < 0.20f) v = "wall_b";   // the lower level is in worse repair
             bool flip = Map.Rand(cx, cy, l, 15 + dir) < 0.5f;
-            Place(node, v, pos, yaw + (flip ? Mathf.Pi : 0));
+            // the room with the pictures in it is white, and so is the wall on -14 with the talk about the rifle on it
+            bool white = a == 'w' || b == 'w' || (l == Deep.Level && dir == 0 && cy == 5 && a == 'A');
+            var wall = Place(node, white ? "wall_a" : v, pos, yaw + (flip ? Mathf.Pi : 0));
+            if (white) wall.MaterialOverride = Whitewash();
             AddBox(body, new Vector3(3, 3, 0.24f), pos + Vector3.Up * 1.5f, yaw);
             if (Map.Hall(a) && !Map.Hall(b)) Place(node, "conduit", pos, yaw, false);
             return;
@@ -655,6 +671,22 @@ public partial class World : Node3D
         hinge.AddChild(gateBody);
     }
 
+    static StandardMaterial3D _whitewash;
+
+    /// <summary>Paint over the concrete: the wall keeps its shape and loses its colour.</summary>
+    static Material Whitewash()
+    {
+        if (_whitewash != null) return _whitewash;
+        _whitewash = new StandardMaterial3D { AlbedoColor = new Color(0.84f, 0.84f, 0.80f), Roughness = 0.92f };
+        if (Kit.Mesh("wall_a").SurfaceGetMaterial(0) is BaseMaterial3D m && m.NormalTexture != null)
+        {
+            _whitewash.NormalEnabled = true;
+            _whitewash.NormalTexture = m.NormalTexture;
+            _whitewash.NormalScale = 0.6f;
+        }
+        return _whitewash;
+    }
+
     // ------------------------------------------------------------------ contents
     /// <summary>0 lit, 1 failing, 2 dead, -1 no lamp in this hall cell.</summary>
     public static int HallLamp(int x, int y, int l)
@@ -663,6 +695,8 @@ public partial class World : Node3D
         // the long hall to the door of -15: one good lamp by the door, so that it can be seen from the far end
         if (l == Deep.Level && y == 20 && x >= 12) return x == 18 ? 0 : x == 14 ? 1 : -1;
         if (Deep.Burning(x, y, l)) return -1;   // the sprinkler main is where a lamp would be
+        // the first hall of -15: light where you arrive and light at the two doorways, and not much between
+        if (l == Odd.Level && x == Odd.HallX && y >= 3) return y == 19 || y == 10 ? 0 : y == 13 || y == 4 ? 1 : -1;
         if (Map.Mod3(x + 2 * y) != 0) return -1;
         if (l == Map.StartCell.Z && x == Map.StartCell.X && y == Map.StartCell.Y + 1) return 1;   // the lamp outside your cell stutters
         float r = Map.Rand(x, y, l, 3);
@@ -684,7 +718,7 @@ public partial class World : Node3D
                 AddBox(body, new Vector3(0.95f, 3, 0.24f), basis * new Vector3(sx * 1.025f, 1.5f, 0), yaw);
             int coded = Array.IndexOf(Code.DoorCells, key);
             if (coded >= 0) node.AddChild(new CodeDoor { Index = coded, Layer = layer, Rotation = new Vector3(0, yaw, 0) });
-            else node.AddChild(new Door { Key = key, Layer = layer, Rotation = new Vector3(0, yaw, 0) });
+            else if (key != Odd.Doorway) node.AddChild(new Door { Key = key, Layer = layer, Rotation = new Vector3(0, yaw, 0) });
         }
         else if (Map.Hall(c))
         {
@@ -737,11 +771,12 @@ public partial class World : Node3D
             bool interview = c == 'N' && centre;
             bool gallery = Map.Fold(c) == 'J';
             bool study = c == 'y';   // one lamp, over the desk, and it works
-            if ((study ? key == Deep.DeskCell : (cx + cy) % 2 == 0 || interview) && c != 'o')
+            bool lamp = study ? key == Deep.DeskCell : c == 'g' ? key == Odd.LampCell : c == 'w' ? Odd.WhiteLamp(cx, cy) : c != 'h' && ((cx + cy) % 2 == 0 || interview);
+            if (lamp && c != 'o')
             {
                 float r = Map.Rand(cx, cy, l, 3);
                 int state = l == 0 ? (r < 0.42f ? 0 : r < 0.60f ? 1 : 2) : (r < 0.22f ? 0 : r < 0.42f ? 1 : 2);
-                if (study) state = 0;
+                if (study || c == 'g' || c == 'w') state = 0;
                 if (interview) state = Math.Min(state, 1);   // the one lamp over the table always works, more or less
                 if (gallery) state = (cx + cy) % 4 != 0 ? 2 : c == 'J' ? 0 : 1;   // a few lamps still work in the cistern. Something wants to see.
                 node.AddChild(new Lamp { State = state, Mask = LayerOf(l), Position = new Vector3(0, 3, 0) });
@@ -794,6 +829,20 @@ public partial class World : Node3D
             Place(node, "chair", new Vector3(0.2f, 0, 0.12f), Mathf.Pi + 0.45f);
             AddBox(body, PropBox["chair"], new Vector3(0.2f, PropBox["chair"].Y / 2, 0.12f), 0.45f);
         }
+        if (key == Odd.DeskCell)
+        {
+            // behind the DO NOT ENTER door: a desk against the west wall, and a chair
+            Place(node, "desk", new Vector3(-0.98f, 0, 0), Mathf.Pi / 2);
+            AddBox(body, PropBox["desk"], new Vector3(-0.98f, PropBox["desk"].Y / 2, 0), Mathf.Pi / 2);
+            Place(node, "chair", new Vector3(-0.15f, 0, 0.2f), Mathf.Pi / 2 + 0.5f);
+            AddBox(body, PropBox["chair"], new Vector3(-0.15f, PropBox["chair"].Y / 2, 0.2f), 0.5f);
+        }
+        if (key == Odd.GuardCell) node.AddChild(new Guard { Position = new Vector3(0.9f, 0, -0.3f) });
+        if (Array.IndexOf(Odd.Tables, key) >= 0)
+        {
+            Place(node, "table", Vector3.Zero, Mathf.Pi / 2);
+            AddBox(body, PropBox["table"], new Vector3(0, PropBox["table"].Y / 2, 0), Mathf.Pi / 2);
+        }
         if (key == Deep.FireCell) node.AddChild(new Blaze { Layer = layer });
         if (key == Deep.PoolCell) node.AddChild(new Pool { Layer = layer, Position = new Vector3(Half, 0, Half) });
         if (key == Deep.ManifoldCell) node.AddChild(new Manifold { Layer = layer, Position = new Vector3(0, 0, -Half + 0.12f) });
@@ -804,11 +853,12 @@ public partial class World : Node3D
             if (cell != key) continue;
             var toWall = new Vector3(Map.Dirs[dir].X, 0, Map.Dirs[dir].Y);
             var n = -toWall;   // out of the wall, into the room
+            var (size, height) = DrawingPlace(picture);
             node.AddChild(new Decal
             {
-                Size = picture == "funny" ? new Vector3(2.7f, 0.3f, 2.7f) : picture == "arrow" ? new Vector3(2.4f, 0.3f, 2.4f) : new Vector3(1.5f, 0.3f, 1.5f), TextureAlbedo = GD.Load<Texture2D>($"res://assets/ui/drawing_{picture}.png"),
+                Size = new Vector3(size, 0.3f, size), TextureAlbedo = GD.Load<Texture2D>($"res://assets/ui/drawing_{picture}.png"),
                 CullMask = layer, NormalFade = 0.3f, DistanceFadeEnabled = true, DistanceFadeBegin = 18f, DistanceFadeLength = 6f,
-                Transform = new Transform3D(new Basis(n.Cross(Vector3.Down), n, Vector3.Down), toWall * (Half - 0.12f) + Vector3.Up * (picture == "funny" ? 1.85f : picture == "arrow" ? 2.15f : 1.45f)),
+                Transform = new Transform3D(new Basis(n.Cross(Vector3.Down), n, Vector3.Down), toWall * (Half - 0.12f) + Vector3.Up * height),
             });
         }
 
@@ -1200,6 +1250,27 @@ public partial class World : Node3D
         Put("bomb", s => Deepest(s) && s.Zone == 'P');
         for (int i = 0; i < 2; i++) Put("can", s => Deepest(s) && In(s, "IF"));
         for (int i = 0; i < 2; i++) Put("chunk", s => Deepest(s) && HallS(s));
+        // level -15: the book nobody is to read, the court record, another rifle, and what the white room has on its tables
+        AddSlots(7);
+        bool Odder(Slot s) => s.Cell.Z == 7;
+        bool Gallery(Slot s) => Odder(s) && s.Zone == 'w';
+        Fixed("book_dontread", Odd.DeskCell, new Vector3(-0.98f, 0.765f, 0.1f));
+        Fixed("book_trial", Odd.Tables[1], new Vector3(0.05f, 0.762f, 0.1f));
+        Fixed("magazine", Odd.Tables[1], new Vector3(-0.1f, 0.762f, -0.5f));
+        Fixed("rifle", Odd.Tables[2], new Vector3(0, 0.762f, 0));
+        Fixed("riflemag", Odd.Tables[2], new Vector3(0.15f, 0.762f, -0.5f));
+        Fixed("riflemag", Odd.Tables[0], new Vector3(-0.1f, 0.762f, 0.4f));
+        Fixed("ammobox", Odd.Tables[0], new Vector3(0.1f, 0.762f, -0.35f));
+        for (int i = 0; i < 2; i++) Put("riflemag", Gallery);
+        for (int i = 0; i < 2; i++) Put("ammobox", Gallery);
+        for (int i = 0; i < 2; i++) Put("magazine", Gallery);
+        for (int i = 0; i < 2; i++) Put("rounds", Gallery);
+        for (int i = 0; i < 3; i++) Put("rounds", s => Odder(s) && HallS(s) && s.Cell.X != Odd.HallX);
+        for (int i = 0; i < 2; i++) Put("magazine", s => Odder(s) && In(s, "SE"));
+        Put("ammobox", s => Odder(s) && s.Zone == 'E');
+        for (int i = 0; i < 2; i++) Put("bomb", s => Odder(s) && In(s, "SE"));
+        Put("can", s => Odder(s) && Jail(s));
+        Put("chunk", s => Odder(s) && HallS(s) && s.Cell.X != Odd.HallX);
         GD.Print($"World: {id} things to find, {Pistols()} of them pistols");
     }
 }

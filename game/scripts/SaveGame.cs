@@ -31,6 +31,8 @@ public class SaveData
     public bool Code;
     /// <summary>The door to -15: whether the figure has shut it yet, and whether it has been opened since.</summary>
     public bool Sealed, Code2;
+    /// <summary>-15: the DO NOT ENTER door has shut, has been opened, and the man behind it has been shot.</summary>
+    public bool Punched, Code3, GuardDead;
     /// <summary>The three lines in the plant room of -14, the fire in the hall, and the water in the room.</summary>
     public int Lines = Deep.StartMask;
     public float Fire = 1f, Pool = 1f;
@@ -72,7 +74,7 @@ public static class SaveGame
             ["health"] = d.Health,
             ["breakers"] = d.Breakers,
             ["valve"] = d.Valve, ["water"] = d.Water, ["code"] = d.Code,
-            ["sealed"] = d.Sealed, ["code2"] = d.Code2, ["lines"] = d.Lines, ["fire"] = d.Fire, ["pool"] = d.Pool,
+            ["sealed"] = d.Sealed, ["code2"] = d.Code2, ["punched"] = d.Punched, ["code3"] = d.Code3, ["guard"] = d.GuardDead, ["lines"] = d.Lines, ["fire"] = d.Fire, ["pool"] = d.Pool,
             ["rifle"] = d.HasRifle, ["rifleDrawn"] = d.RifleDrawn, ["rifleLoaded"] = d.RifleLoaded, ["rifleReserve"] = d.RifleReserve,
             ["seen"] = new Godot.Collections.Array(d.Seen.Select(s => (Variant)s)),
         };
@@ -120,6 +122,9 @@ public static class SaveGame
             if (r.ContainsKey("code")) d.Code = r["code"].AsBool();
             if (r.ContainsKey("sealed")) d.Sealed = r["sealed"].AsBool();
             if (r.ContainsKey("code2")) d.Code2 = r["code2"].AsBool();
+            if (r.ContainsKey("punched")) d.Punched = r["punched"].AsBool();
+            if (r.ContainsKey("code3")) d.Code3 = r["code3"].AsBool();
+            if (r.ContainsKey("guard")) d.GuardDead = r["guard"].AsBool();
             if (r.ContainsKey("lines")) d.Lines = r["lines"].AsInt32();
             if (r.ContainsKey("fire")) d.Fire = r["fire"].AsSingle();
             if (r.ContainsKey("pool")) d.Pool = r["pool"].AsSingle();
