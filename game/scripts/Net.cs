@@ -81,7 +81,8 @@ public partial class Net : Node
             doors.Add(kv.Value.open ? 1 : 0); doors.Add(kv.Value.sign);
         }
         RpcId(id, nameof(Welcome), new Godot.Collections.Array<int>(World.I.Taken), doors, SaveGame.SpawnsTo(World.I.Dropped.Values),
-            new Godot.Collections.Array<int>(World.I.TurretHp.SelectMany(kv => new[] { kv.Key, kv.Value })), World.I.BreakerMask, World.I.Valve, World.I.Water, World.I.CodeOpen);
+            new Godot.Collections.Array<int>(World.I.TurretHp.SelectMany(kv => new[] { kv.Key, kv.Value })), World.I.BreakerMask, World.I.Valve, World.I.Water,
+            (World.I.CodesOpen[0] ? 1 : 0) | (World.I.CodesOpen[1] ? 2 : 0) | (World.I.Sealed ? 4 : 0), World.I.Lines, World.I.Fire, World.I.Pool);
         Game.Hud?.Flash("Someone else is in the building now.");
     }
 
@@ -92,7 +93,7 @@ public partial class Net : Node
     }
 
     [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
-    void Welcome(Godot.Collections.Array<int> taken, Godot.Collections.Array<int> doors, Godot.Collections.Array dropped, Godot.Collections.Array<int> turrets, int breakers, int valve, float water, bool code)
+    void Welcome(Godot.Collections.Array<int> taken, Godot.Collections.Array<int> doors, Godot.Collections.Array dropped, Godot.Collections.Array<int> turrets, int breakers, int valve, float water, int codes, int lines, float fire, float pool)
     {
         var d = new SaveData();
         d.Taken.AddRange(taken);
@@ -101,7 +102,12 @@ public partial class Net : Node
         d.Breakers = breakers;
         d.Valve = valve;
         d.Water = water;
-        d.Code = code;
+        d.Code = (codes & 1) != 0;
+        d.Code2 = (codes & 2) != 0;
+        d.Sealed = (codes & 4) != 0;
+        d.Lines = lines;
+        d.Fire = fire;
+        d.Pool = pool;
         for (int i = 0; i + 4 < doors.Count; i += 5)
             d.Doors.Add((new Vector3I(doors[i], doors[i + 1], doors[i + 2]), doors[i + 3] != 0, doors[i + 4]));
         Game.Main.StartGame(d, guest: true);
@@ -154,9 +160,19 @@ public partial class Net : Node
         if (PeerCount > 0) Rpc(nameof(ValveSet), valve, water);
     }
 
-    public void SendCode()
+    public void SendCode(int door)
     {
-        if (PeerCount > 0) Rpc(nameof(CodeGiven));
+        if (PeerCount > 0) Rpc(nameof(CodeGiven), door);
+    }
+
+    public void SendSeal()
+    {
+        if (PeerCount > 0) Rpc(nameof(DoorSealed));
+    }
+
+    public void SendLines(int mask, float fire, float pool)
+    {
+        if (PeerCount > 0) Rpc(nameof(LinesSet), mask, fire, pool);
     }
 
     public void SendBreakers(int mask)
@@ -236,9 +252,26 @@ public partial class Net : Node
 
     /// <summary>The other player has opened the door to -14.</summary>
     [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
-    void CodeGiven()
+    void CodeGiven(int door)
     {
-        if (World.I != null) World.I.CodeOpen = true;
+        if (World.I != null && door >= 0 && door < World.I.CodesOpen.Length) World.I.CodesOpen[door] = true;
+    }
+
+    /// <summary>The other player watched the door to -15 being shut.</summary>
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void DoorSealed()
+    {
+        if (World.I != null) World.I.Sealed = true;
+    }
+
+    /// <summary>The other player turned one of the wheels in the plant room of -14.</summary>
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void LinesSet(int mask, float fire, float pool)
+    {
+        if (World.I == null) return;
+        World.I.Fire = fire;
+        World.I.Pool = pool;
+        World.I.SetLines(mask, true);
     }
 
     /// <summary>The other player damaged a turret.</summary>

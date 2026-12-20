@@ -100,7 +100,7 @@ void fragment() {
         _ammo.HorizontalAlignment = HorizontalAlignment.Right;
         _bars = Anchored(new Bars(), 0.022f, 0.875f, 0.27f, 0.968f);
         AddChild(_bars);
-        _hint.Text = "WASD move  \u00b7  Shift run  \u00b7  Mouse look  \u00b7  F torch  \u00b7  E use  \u00b7  Tab inventory  \u00b7  M map  \u00b7  Esc pause  \u00b7  F5 save\nQ draw pistol  \u00b7  Left mouse fire  \u00b7  R reload";
+        _hint.Text = "WASD move  \u00b7  Shift run  \u00b7  Mouse look  \u00b7  F torch  \u00b7  E use  \u00b7  Tab inventory  \u00b7  M map  \u00b7  Esc pause  \u00b7  F5 save\nQ draw or holster  \u00b7  1 pistol  \u00b7  2 rifle  \u00b7  Left mouse fire  \u00b7  R reload";
 
         _itemName = Text(0.15f, 0.72f, 0.85f, 0.79f, 30, new Color(0.88f, 0.86f, 0.78f), Serif);
         _itemDesc = Text(0.22f, 0.79f, 0.78f, 0.90f, 19, pale, Serif);
@@ -226,7 +226,11 @@ void fragment() {
         var gun = Player.I?.Gun;
         _ammo.Visible = playing && gun != null && gun.Drawn;
         _bars.Visible = playing;
-        if (_ammo.Visible) _ammo.Text = gun.Reloading ? $"\u2013  \u00b7  {Game.Reserve}" : $"{Game.Loaded}  \u00b7  {Game.Reserve}";
+        if (_ammo.Visible)
+        {
+            int loaded = gun.Rifle ? Game.RifleLoaded : Game.Loaded, reserve = gun.Rifle ? Game.RifleReserve : Game.Reserve;
+            _ammo.Text = gun.Reloading ? $"\u2013  \u00b7  {reserve}" : $"{loaded}  \u00b7  {reserve}";
+        }
     }
 
     public void SetPauseText(string text) => _paused.Text = text;
@@ -282,6 +286,8 @@ void fragment() {
         }
         else _list.Select(Mathf.Clamp(select, 0, Game.Order.Count - 1));
         _carried.Text = Game.HasPistol ? $"Rounds:  {Game.Loaded} in the pistol,  {Game.Reserve} spare" : Game.Reserve > 0 ? $"Rounds:  {Game.Reserve}, and nothing to fire them from" : "";
+        if (Game.HasRifle) _carried.Text += $"      Rifle:  {Game.RifleLoaded} in it,  {Game.RifleReserve} spare";
+        else if (Game.RifleReserve > 0) _carried.Text += $"      Rifle rounds:  {Game.RifleReserve}, and no rifle";
         _inventory.Visible = true;
         _list.GrabFocus();
     }
@@ -367,21 +373,26 @@ public partial class Bars : Control
 
         // rounds: the seven in the pistol as seven marks, then what is spare
         y = h * 0.58f;
-        DrawString(font, new Vector2(0, y + bh * 0.85f), "ROUNDS", HorizontalAlignment.Left, label, px, dim);
-        float magW = bw * 0.36f, gap = bw * 0.04f, pip = magW / Gun.MagSize;
+        // (whichever of the two was last in your hand)
+        bool rifle = Game.HasRifle && Player.I?.Gun != null && Player.I.Gun.Rifle;
+        bool armed = rifle || Game.HasPistol;
+        int mag = rifle ? Gun.RifleMag : Gun.MagSize, loaded = rifle ? Game.RifleLoaded : Game.Loaded, reserve = rifle ? Game.RifleReserve : Game.Reserve;
+        int full = rifle ? Gun.RifleMag : FullReserve;
+        DrawString(font, new Vector2(0, y + bh * 0.85f), rifle ? "RIFLE" : "ROUNDS", HorizontalAlignment.Left, label, px, dim);
+        float magW = bw * 0.36f, gap = bw * 0.04f, pip = magW / mag;
         var brass = new Color(0.78f, 0.60f, 0.26f);
-        for (int i = 0; i < Gun.MagSize; i++)
+        for (int i = 0; i < mag; i++)
         {
-            var r = new Rect2(label + i * pip + 1, y, pip - 3, bh);
+            var r = new Rect2(label + i * pip + 1, y, pip - (rifle ? 1.5f : 3f), bh);
             DrawRect(r, back);
-            if (Game.HasPistol && i < Game.Loaded) DrawRect(r, brass);
-            DrawRect(r, Game.HasPistol ? edge : new Color(edge, 0.2f), false, 1.2f);
+            if (armed && i < loaded) DrawRect(r, brass);
+            if (!rifle) DrawRect(r, armed ? edge : new Color(edge, 0.2f), false, 1.2f);
         }
         float rx = label + magW + gap, rw = bw - magW - gap - bw * 0.14f;
         var spare = new Rect2(rx, y, rw, bh);
         DrawRect(spare, back);
-        DrawRect(new Rect2(rx, y, rw * Mathf.Clamp(Game.Reserve / (float)FullReserve, 0, 1), bh), new Color(0.50f, 0.40f, 0.20f));
+        DrawRect(new Rect2(rx, y, rw * Mathf.Clamp(reserve / (float)full, 0, 1), bh), new Color(0.50f, 0.40f, 0.20f));
         DrawRect(spare, edge, false, 1.5f);
-        DrawString(font, new Vector2(rx + rw + 6, y + bh * 0.88f), Game.Reserve.ToString(), HorizontalAlignment.Left, bw * 0.14f, px, pale);
+        DrawString(font, new Vector2(rx + rw + 6, y + bh * 0.88f), reserve.ToString(), HorizontalAlignment.Left, bw * 0.14f, px, pale);
     }
 }

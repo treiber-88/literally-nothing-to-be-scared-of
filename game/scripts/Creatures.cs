@@ -110,6 +110,9 @@ public partial class Spider : Node3D
 public partial class Figure : Node3D
 {
     public Vector3 From, To;
+    /// <summary>More than one leg: it runs through each of these in turn. (Otherwise From and To.)</summary>
+    public Vector3[] Path;
+    int _leg;
     const float Speed = 6.4f;
     Node3D _chest, _hipL, _hipR, _kneeL, _kneeR, _armL, _armR, _rig;
     float _t, _length, _phase, _stepIn;
@@ -147,6 +150,12 @@ public partial class Figure : Node3D
         _kneeL = Limb(_hipL, new Vector3(0, -0.46f, 0), 0.055f, 0.54f);
         _kneeR = Limb(_hipR, new Vector3(0, -0.46f, 0), 0.055f, 0.54f);
 
+        if (Path != null) { From = Path[0]; To = Path[1]; }
+        Face();
+    }
+
+    void Face()
+    {
         var d = To - From;
         _length = d.Length();
         Position = From;
@@ -159,8 +168,15 @@ public partial class Figure : Node3D
         _t += Speed * dt / _length;
         if (_t >= 1)
         {
-            QueueFree();
-            return;
+            if (Path == null || ++_leg + 1 >= Path.Length)
+            {
+                QueueFree();
+                return;
+            }
+            From = Path[_leg];
+            To = Path[_leg + 1];
+            _t = 0;
+            Face();
         }
         _phase += dt * 21f;
         float s = Mathf.Sin(_phase), c = Mathf.Cos(_phase);

@@ -36,6 +36,10 @@ public partial class MapView : Control
             ['K'] = "Containment", ['R'] = "Observation", ['I'] = "Examination", ['E'] = "Specimens", ['L'] = "Records",
             ['Z'] = "Petrov", ['G'] = "Morgue",
         },
+        new()
+        {
+            ['I'] = "Laboratory", ['A'] = "Armoury", ['F'] = "Plant", ['P'] = "Pumps", ['y'] = "Study",
+        },
         new(),
     };
 

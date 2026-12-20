@@ -16,8 +16,10 @@ public static class Game
     public static readonly Dictionary<string, int> Counts = new();
     public static bool ForceSlam;   // test hook: every doorway slams
     public static int SlamCount;
-    public static bool HasPistol;
+    public static bool HasPistol, HasRifle;
     public static int Loaded, Reserve, ShotsFired, Deaths;
+    /// <summary>The rifle's rounds are its own: what is in it, and what is spare.</summary>
+    public static int RifleLoaded, RifleReserve;
     public static float Health = 100;
 
     /// <summary>Takes one of these out of what you carry. Returns the rounds that go with it (-1 if it holds none).</summary>
@@ -28,6 +30,16 @@ public static class Game
         {
             if (Counts[def.Id] == 1) { charge = Loaded; Loaded = 0; HasPistol = false; }
             else { charge = Mathf.Min(Gun.MagSize, Reserve); Reserve -= charge; }
+        }
+        else if (def.Id == "rifle")
+        {
+            if (Counts[def.Id] == 1) { charge = RifleLoaded; RifleLoaded = 0; HasRifle = false; }
+            else charge = 0;
+        }
+        else if (def.RifleRounds > 0)
+        {
+            charge = Mathf.Min(def.RifleRounds, RifleReserve);
+            RifleReserve -= charge;
         }
         else if (def.Rounds > 0)
         {
@@ -58,6 +70,14 @@ public static class Game
             if (!HasPistol) { HasPistol = true; Loaded = mag; }
             else Reserve += mag;
         }
+        else if (def.Id == "rifle")
+        {
+            // it is found empty; put down and taken up again, it has whatever was left in it
+            int mag = rounds >= 0 ? rounds : 0;
+            if (!HasRifle) { HasRifle = true; RifleLoaded = mag; }
+            else RifleReserve += mag;
+        }
+        else if (def.RifleRounds > 0) RifleReserve += rounds >= 0 ? rounds : def.RifleRounds;
         else Reserve += rounds >= 0 ? rounds : def.Rounds;
         // something made to be thrown goes straight into an empty hand
         var player = Player.I;
@@ -148,8 +168,9 @@ public partial class Main : Node3D
         EndSession();
         Game.Order.Clear();
         Game.Counts.Clear();
-        Game.HasPistol = false;
+        Game.HasPistol = Game.HasRifle = false;
         Game.Loaded = Game.Reserve = Game.ShotsFired = Game.Deaths = 0;
+        Game.RifleLoaded = Game.RifleReserve = 0;
         Game.Health = 100;
         _sinceHurt = 100;
         _guest = guest;
@@ -167,6 +188,11 @@ public partial class Main : Node3D
             _world.ApplyBreakers(data.Breakers, false);
             _world.Valve = data.Valve;
             _world.CodeOpen = data.Code;
+            _world.CodesOpen[Code.Last] = data.Code2;
+            _world.Sealed = data.Sealed;
+            _world.Lines = data.Lines;
+            _world.Fire = Mathf.Clamp(data.Fire, 0, 1);
+            _world.Pool = Mathf.Clamp(data.Pool, 0, 1);
             _world.Water = Mathf.Clamp(data.Water, 0, 1);
             if (!guest) Game.Health = Mathf.Clamp(data.Health, 1, 100);
             if (!guest)
@@ -191,6 +217,9 @@ public partial class Main : Node3D
             Game.HasPistol = data.HasPistol;
             Game.Loaded = data.Loaded;
             Game.Reserve = data.Reserve;
+            Game.HasRifle = data.HasRifle;
+            Game.RifleLoaded = data.RifleLoaded;
+            Game.RifleReserve = data.RifleReserve;
         }
         else
         {
@@ -204,11 +233,13 @@ public partial class Main : Node3D
         Session.AddChild(_hud);
         Session.AddChild(new Ambience());
         Session.AddChild(new Haunt());
+        Session.AddChild(new SealWatch());
         if (resume)
         {
             _hud.SkipIntro();
             _player.SetTorch(data.Torch, false);
-            if (data.Drawn) _player.Gun.SetDrawn(true);
+            if (data.Drawn && data.RifleDrawn) _player.Gun.Select(true);
+            else if (data.Drawn) _player.Gun.SetDrawn(true);
         }
 
         Game.State = GameState.Playing;
@@ -273,6 +304,10 @@ public partial class Main : Node3D
             HasPistol = Game.HasPistol,
             Loaded = Game.Loaded,
             Reserve = Game.Reserve,
+            HasRifle = Game.HasRifle,
+            RifleDrawn = _player.Gun.Drawn && _player.Gun.Rifle,
+            RifleLoaded = Game.RifleLoaded,
+            RifleReserve = Game.RifleReserve,
             When = Time.GetDatetimeStringFromSystem(false, true).Substring(0, 16),
         };
         foreach (var def in Game.Order) d.Order.Add(def.Id);
@@ -285,6 +320,11 @@ public partial class Main : Node3D
         d.Breakers = _world.BreakerMask;
         d.Valve = _world.Valve;
         d.Code = _world.CodeOpen;
+        d.Code2 = _world.CodesOpen[Code.Last];
+        d.Sealed = _world.Sealed;
+        d.Lines = _world.Lines;
+        d.Fire = _world.Fire;
+        d.Pool = _world.Pool;
         d.Water = _world.Water;
         foreach (var level in _world.Seen) d.Seen.Add(new string(level.Select(b => b ? '1' : '0').ToArray()));
         return d;
@@ -431,6 +471,7 @@ public partial class Main : Node3D
             Game.State = GameState.Playing;
             Sfx.Flat("rustle", -14f);
             if (_inspecting?.Id == "pistol" && !_player.Gun.Drawn) _hud.Flash("Q  draw the pistol");
+            else if (_inspecting?.Id == "rifle" && !_player.Gun.Drawn) _hud.Flash("2  take up the rifle   \u00b7   R  load it   \u00b7   1  the pistol");
         }
         else OpenInventory(false);
     }
@@ -521,7 +562,7 @@ public partial class Main : Node3D
         int charge = Game.Remove(def);
         // the next one of the same comes to hand, if there is one
         if (_player.InHand == def) _player.SetInHand(Game.Counts.ContainsKey(def.Id) ? def : null);
-        if (!Game.HasPistol && _player.Gun.Drawn) _player.Gun.SetDrawn(false);
+        if (_player.Gun.Drawn && !_player.Gun.Owned) _player.Gun.SetDrawn(false);
         var space = _player.GetWorld3D().DirectSpaceState;
         var eye = _player.Cam.GlobalPosition;
         var fwd = -_player.Cam.GlobalTransform.Basis.Z;
@@ -584,10 +625,10 @@ public partial class Main : Node3D
     }
 
     // ------------------------------------------------------------------ the door to -14
-    public void OpenKeypad()
+    public void OpenKeypad(int door)
     {
         Game.State = GameState.Keypad;
-        _hud.Keypad.Reset();
+        _hud.Keypad.Reset(door);
         _hud.MoveChild(_hud.Keypad, -1);
         _hud.Keypad.Visible = true;
         Input.MouseMode = Input.MouseModeEnum.Visible;
@@ -602,12 +643,38 @@ public partial class Main : Node3D
     }
 
     /// <summary>The pad took the number.</summary>
-    public void CodeAccepted()
+    public void CodeAccepted(int door)
     {
         CloseKeypad();
-        _world.CodeOpen = true;
-        Net.SendCode();
-        _hud.Flash("Seventeen, and seventeen. The bolts go back one after another.");
+        _world.CodesOpen[door] = true;
+        Net.SendCode(door);
+        _hud.Flash(door == Code.Last ? "Fourteen, and eighteen. It counted them for him. The bolts go back." : "Seventeen, and seventeen. The bolts go back one after another.");
+    }
+
+    /// <summary>Whatever it was has gone through the door to -15, and shut it.</summary>
+    public void SealDoor()
+    {
+        if (_world.Sealed) return;
+        _world.Sealed = true;
+        Net.SendSeal();
+        _hud.Flash("It did not look back. The door has a number pad on it.");
+    }
+
+    // ------------------------------------------------------------------ the three wheels on -14
+    public void TurnLine(int i)
+    {
+        bool was = _world.Spraying;
+        _world.SetLines(_world.Lines ^ (1 << i), true);
+        Net.SendLines(_world.Lines, _world.Fire, _world.Pool);
+        bool open = (_world.Lines & (1 << i)) != 0;
+        if (_world.Spraying) _hud.Flash("The pipes shudder, cough, and somewhere to the west it begins to rain indoors.");
+        else if (was) _hud.Flash("The rain over the hall stops. It will not stay out for long.");
+        else _hud.Flash(i switch
+        {
+            Deep.Feed => open ? "The line takes a long drink from the room." : "The line goes slack.",
+            Deep.Sump => open ? "Under the floor, water finds the way down and takes it." : "The way down is shut. The pipes do not like it.",
+            _ => open ? "Air sighs up the line toward the hall. Only air." : "The wheel comes back hard against its stop.",
+        });
     }
 
     // ------------------------------------------------------------------ the valve wall
@@ -714,9 +781,14 @@ public partial class Main : Node3D
                 else if (key == Key.Tab || key == Key.I) OpenInventory();
                 else if (key == Key.M) OpenMap();
                 else if (key == Key.F) _player.SetTorch(!_player.TorchOn);
-                else if (key == Key.Q || key == Key.Key1)
+                else if (key == Key.Key1 || key == Key.Key2)
                 {
-                    if (Game.HasPistol)
+                    _player.Gun.Select(key == Key.Key2);
+                    if (_player.Gun.Drawn) _player.SetInHand(null);
+                }
+                else if (key == Key.Q)
+                {
+                    if (Game.HasPistol || Game.HasRifle)
                     {
                         _player.Gun.SetDrawn(!_player.Gun.Drawn);
                         if (_player.Gun.Drawn) _player.SetInHand(null);   // one or the other
@@ -837,6 +909,12 @@ public partial class Main : Node3D
         if (dir.EndsWith("cistern"))
         {
             await RunCisternTest(dir);
+            GetTree().Quit();
+            return;
+        }
+        if (dir.EndsWith("deep"))
+        {
+            await RunDeepTest(dir);
             GetTree().Quit();
             return;
         }
@@ -1300,6 +1378,178 @@ public partial class Main : Node3D
         Input.ActionRelease("forward");
         await Frames(20);
         GD.Print($"CODE TEST: {(Map.LevelOf(_player.GlobalPosition.Y) == 6 && Snapshot().Code ? "through the door and down to -14; saved as open" : "FAILED to get to -14")}  pos={_player.GlobalPosition}");
+    }
+
+    async Task RunDeepTest(string dir)
+    {
+        Turret.Blind = true;
+        // where the stair from -13 lets you out
+        Go(27.4f * Map.Cell, 22 * Map.Cell, -90, 0, 6, true);
+        await Frames(60);
+        await Shot(dir, "a_arrival");
+
+        // the armoury: the rifle, and the twenty rounds there are for it
+        var rifle = _world.Lying("rifle").FirstOrDefault();
+        var mags = _world.Lying("riflemag");
+        bool placed = rifle != null && mags.Count == 1 && rifle.Cell.Z == 6 && Map.At(rifle.Cell.X, rifle.Cell.Y, 6) == 'A' && Map.At(mags[0].Cell.X, mags[0].Cell.Y, 6) == 'A';
+        int pistolRounds = _world.Lying("ammobox").Concat(_world.Lying("magazine")).Concat(_world.Lying("rounds")).Count(s => s.Cell.Z == 6 && Map.At(s.Cell.X, s.Cell.Y, 6) == 'A');
+        GD.Print($"DEEP TEST: {(placed && pistolRounds >= 8 ? "a rifle and one magazine of twenty in the armoury of -14, with pistol ammunition" : "FAILED")}  rifle={(rifle == null ? "none" : rifle.Cell.ToString())} mags={mags.Count} pistol lots={pistolRounds}");
+        if (rifle != null)
+        {
+            // from the middle of the room, looking at where it lies
+            var lies = Map.Center(rifle.Cell.X, rifle.Cell.Y, 6) + rifle.Pos;
+            var stand = Map.Center(21, 8, 6);
+            var back = (stand - lies).Normalized();
+            Go(lies.X + back.X * 1.3f, lies.Z + back.Z * 1.3f, 0, 0, 6, true);
+            await Frames(10);
+            AimAt(lies);
+            await Frames(50);
+            await Shot(dir, "b_armoury");
+            if (_world.Pickups.TryGetValue(rifle.Id, out var lying)) lying.Interact(_player);
+            await Frames(20);
+            await Shot(dir, "c_rifle_found");
+            EndInspect();
+            foreach (var m in mags)
+            {
+                Go(m.Cell.X * Map.Cell, m.Cell.Y * Map.Cell, 0, 0, 6, true);
+                await Frames(10);
+                if (_world.Pickups.TryGetValue(m.Id, out var mag)) mag.Interact(_player);
+                EndInspect();
+            }
+        }
+        bool empty = Game.HasRifle && Game.RifleLoaded == 0 && Game.RifleReserve == 20;
+        _player.SetInHand(null);
+        _player.Gun.Select(true);
+        await Frames(40);
+        _player.Gun.Fire();   // nothing in it yet
+        _player.Gun.Reload();
+        await Frames(130);
+        bool loaded = Game.RifleLoaded == 20 && Game.RifleReserve == 0 && Game.ShotsFired == 0;
+
+        // one round of it does for a ceiling gun; the pistol wants three
+        int id = System.Array.IndexOf(World.TurretCells, new Vector3I(22, 12, 6));
+        Go(19.2f * Map.Cell, 12 * Map.Cell, -90, 10, 6, true);
+        await Until(() => _world.Turrets.ContainsKey(id), 3);
+        var turret = _world.Turrets[id];
+        await Frames(30);
+        AimAt(turret.Eye);
+        await Frames(8);
+        await Shot(dir, "d_rifle_aimed");
+        _player.Gun.FlashHold = 0.5f;
+        _player.Gun.Fire();
+        await Frames(4);
+        await Shot(dir, "e_rifle_fired");
+        _player.Gun.FlashHold = 0.055f;
+        await Frames(30);
+        GD.Print($"DEEP TEST: {(empty && loaded && turret.Hp == 0 && Game.RifleLoaded == 19 ? "the rifle came empty, took the twenty, and one round destroyed a ceiling gun" : "FAILED")}  empty={empty} loaded={loaded} hp={turret.Hp} in rifle={Game.RifleLoaded}");
+        _player.Gun.Select(false);
+        bool none = !_player.Gun.Drawn || _player.Gun.Rifle;   // there is no pistol to change to
+        _player.Gun.SetDrawn(false);
+
+        // the laboratory, and the study
+        Go(10.5f * Map.Cell, 9.2f * Map.Cell, 35, -4, 6, true);
+        await Frames(50);
+        await Shot(dir, "f_laboratory");
+        Go(8 * Map.Cell, 6 * Map.Cell, 120, -6, 6, false);
+        await Frames(40);
+        await Shot(dir, "g_laboratory_dark");
+        Go(23.3f * Map.Cell, 14.3f * Map.Cell, -150, -22, 6, true);
+        await Frames(50);
+        await Shot(dir, "h_study");
+        var howls = _world.Lying("book_howls").FirstOrDefault();
+        var water = _world.Lying("book_water").FirstOrDefault();
+        var book = Items.Books["howls"].Spreads[0].Left;
+        bool study = howls != null && howls.Cell == Deep.DeskCell && book.Contains("14\n0600") && book.Contains("18\n") && book.Contains("I will make use of these last two for sealing the door to -15.");
+        if (howls != null && _world.Pickups.TryGetValue(howls.Id, out var open))
+        {
+            open.Interact(_player);
+            await Frames(10);
+            OpenBook();
+            await Frames(20);
+            await Shot(dir, "i_howls");
+            CloseBook();
+            _justFound = true;
+            EndInspect();
+        }
+        GD.Print($"DEEP TEST: {(study && none && water != null && water.Cell.Z == 6 ? "the open book is on the desk in the study, and the book about the water is on this level" : "FAILED")}  howls={(howls == null ? "none" : howls.Cell.ToString())} water={(water == null ? "none" : water.Cell.ToString())}");
+
+        // the hall that burns
+        Go(12 * Map.Cell, 13.2f * Map.Cell, 180, -4, 6, false);
+        await Frames(90);
+        await Shot(dir, "j_fire");
+        Game.Health = 100;
+        Input.ActionPress("forward");
+        await Frames(150);
+        Input.ActionRelease("forward");
+        bool stopped = _player.GlobalPosition.Z < 14.6f * Map.Cell && _world.Fire > 0.9f;
+        GD.Print($"DEEP TEST: {(stopped ? "the burning hall cannot be walked into" : "FAILED: walked into the fire")}  z={_player.GlobalPosition.Z / Map.Cell:0.00} fire={_world.Fire:0.00} health={Game.Health:0}");
+
+        // the plant room, and its three wheels
+        Go(19 * Map.Cell, 15.1f * Map.Cell, 0, 2, 6, true);
+        await Frames(60);
+        await Shot(dir, "k_plant");
+        bool start = _world.Lines == Deep.StartMask && !_world.Spraying;
+        TurnLine(Deep.Feed);
+        TurnLine(Deep.Main);
+        bool lazy = !_world.Spraying;   // the way down is still open
+        TurnLine(Deep.Sump);
+        bool spraying = _world.Spraying;
+        Go(12 * Map.Cell, 13.2f * Map.Cell, 180, -4, 6, false);
+        await Frames(120);
+        await Shot(dir, "l_sprinklers");
+        await Until(() => _world.Fire <= 0, 16);
+        await Frames(30);
+        await Shot(dir, "m_out");
+        Game.Health = 100;
+        Input.ActionPress("forward");
+        await Until(() => _player.GlobalPosition.Z > 19.6f * Map.Cell, 12);
+        Input.ActionRelease("forward");
+        bool through = _player.GlobalPosition.Z > 19.6f * Map.Cell && Game.Health >= 100;
+        GD.Print($"DEEP TEST: {(start && lazy && spraying && _world.Fire <= 0 && _world.Pool < 0.9f && through ? "blue and yellow open, red shut: the sprinklers put the hall out and it can be walked" : "FAILED")}  start={start} lazy={lazy} spraying={spraying} fire={_world.Fire:0.00} pool={_world.Pool:0.00} through={through}");
+
+        // the long hall: the door stands open, until it is seen
+        bool open0 = !_world.Sealed;
+        int figures = Haunt.I.FiguresSeen, slams = Game.SlamCount;
+        _player.Teleport(_player.GlobalPosition, -90, -2);
+        _player.SetTorch(true, false);
+        await Frames(4);
+        await Shot(dir, "n_door_open");
+        await Frames(45);
+        await Shot(dir, "o_figure");
+        await Until(() => _world.Sealed && Game.SlamCount > slams, 8);
+        await Frames(30);
+        await Shot(dir, "p_door_shut");
+        GD.Print($"DEEP TEST: {(open0 && _world.Sealed && Haunt.I.FiguresSeen == figures + 1 && Game.SlamCount == slams + 1 ? "the figure ran through the door to -15 and slammed it" : "FAILED")}  open={open0} sealed={_world.Sealed} figures={Haunt.I.FiguresSeen - figures} slams={Game.SlamCount - slams}");
+
+        // 14-18
+        var doorCell = Code.DoorCells[Code.Last];
+        Go(doorCell.X * Map.Cell - 1.4f, doorCell.Y * Map.Cell, -90, -4, 6, true);
+        await Frames(40);
+        await Shot(dir, "q_last_door");
+        bool aimed = _player.Target is CodeDoor;
+        _player.Target?.Interact(_player);
+        await Frames(10);
+        foreach (char ch in "1717") _hud.Keypad.Press(ch.ToString());
+        _hud.Keypad.Press("enter");
+        await Frames(10);
+        bool refused = !_world.CodesOpen[Code.Last] && Game.State == GameState.Keypad;
+        foreach (char ch in "1418") _hud.Keypad.Press(ch.ToString());
+        _hud.Keypad.Press("enter");
+        await Until(() => _world.CodesOpen[Code.Last], 4);
+        await Frames(200);
+        Input.ActionPress("forward");
+        await Until(() => _player.GlobalPosition.X > 24.2f * Map.Cell, 16);
+        Input.ActionRelease("forward");
+        await Frames(20);
+        await Shot(dir, "r_below");
+        GD.Print($"DEEP TEST: {(aimed && refused && _world.CodesOpen[Code.Last] && Map.LevelOf(_player.GlobalPosition.Y) == 7 ? "17-17 refused, 14-18 opens the door, and the stair goes down to -15" : "FAILED")}  aimed={aimed} refused={refused} open={_world.CodesOpen[Code.Last]} pos={_player.GlobalPosition}");
+
+        // leave the wheels wrong and the hall takes light again; and all of it is saved
+        TurnLine(Deep.Sump);
+        await Until(() => _world.Fire > 0.35f, 14);
+        var saved = Snapshot();
+        bool kept = saved.Sealed && saved.Code2 && saved.Code == _world.CodeOpen && saved.Lines == 7 && saved.Fire > 0.35f && saved.HasRifle && saved.RifleLoaded == 19;
+        GD.Print($"DEEP TEST: {(_world.Fire > 0.35f && kept ? "with the way down open again the hall relights; doors, wheels, fire and rifle are saved" : "FAILED")}  fire={_world.Fire:0.00} lines={saved.Lines} rifle={saved.RifleLoaded}");
     }
 
     async Task RunCisternTest(string dir)

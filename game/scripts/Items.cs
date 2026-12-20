@@ -13,6 +13,8 @@ public class ItemDef
     public bool Explosive;
     /// <summary>Cartridges this adds to what the player is carrying.</summary>
     public int Rounds;
+    /// <summary>The same, for the rifle. The two do not share.</summary>
+    public int RifleRounds;
     /// <summary>How it rests in the world: euler degrees and height above the surface.</summary>
     public Vector3 RestRot;
     public float RestLift;
@@ -86,6 +88,19 @@ public static class Items
             HeldRot = new Vector3(15, 30, 0), HeldScale = 1.2f,
         });
 
+        Add(new ItemDef
+        {
+            Id = "rifle", Name = "AR-15 rifle", Mesh = "rifle", Metal = true,
+            Description = "Black, heavier than it looks, and cleaner than anything else down here. Somebody kept it ready for one particular thing. The magazine in it is empty.",
+            RestRot = new Vector3(90, 0, 0), RestLift = 0.02f, HeldRot = new Vector3(0, 25, 0), HeldScale = 0.42f,
+        });
+        Add(new ItemDef
+        {
+            Id = "riflemag", Name = "AR-15 magazine", Mesh = "riflemag", Metal = true, RifleRounds = 20,
+            Description = "Twenty rounds, counted and counted again: there are tally marks scratched down the side. Twenty is all there are.",
+            RestRot = new Vector3(90, 0, 0), RestLift = 0.012f, HeldRot = new Vector3(0, 30, 0), HeldScale = 1.4f,
+        });
+
         void BookItem(string tag, string name, string desc)
         {
             Add(new ItemDef
@@ -113,6 +128,48 @@ public static class Items
         BookItem("containment", "\u201cContainment Register, Wing C\u201d", "A blue register, one line to an enclosure. The lines for number seven are in a different hand each day.");
         BookItem("incident", "\u201cIncident Summary\u201d", "Typed in a hurry and never filed. Somebody has corrected it in pencil, and then corrected the corrections.");
         BookItem("petrov", "\u201cWhat I Know\u201d", "A black notebook with J. PETROV on the cover. Most of the pages have been torn out, carefully, by their owner.");
+
+        BookItem("water", "\u201cOf Water and Where It Would Rather Go\u201d", "The plumber's second daybook, drier than the first and angrier. The same hand, pressing harder.");
+        BookItem("howls", "\u201cHowls\u201d", "A black notebook, left open on the desk with the pencil still on it. Columns of tally marks. The same J. PETROV inside the cover.");
+        All["book_howls"].Mesh = "openbook";
+        All["book_howls"].HeldRot = new Vector3(60, 0, 0);
+        All["book_howls"].HeldScale = 0.7f;
+
+        Books["water"] = new Book
+        {
+            Title = "Of Water and Where It Would Rather Go",
+            Spreads = new[]
+            {
+                new BookSpread
+                {
+                    Left = "LEVEL \u221214. THE SOUTH HALL.\n\nIt burns. I have put it out four times this month and it has lit itself four times. There is nothing in it to burn. I have stopped asking what it burns.\n\nThere are heads over that hall, good brass ones, and they have never once opened on their own. The glass in them is supposed to break in a fire. The glass is fine. It likes the fire.\n\nSo it must be done by hand, from the plant room.",
+                    Sketch = "sprinkler",
+                },
+                new BookSpread
+                {
+                    Left = "THE PLANT ROOM.\n\nThe main cracked in the winter and the room has stood knee deep since. Good. That is all the water the hall will ever need, and it is already down here.\n\nThree lines come off the wall, and a wheel on each.\n\nBLUE drinks from the room.\n\nRED goes down to the sump.\n\nYELLOW climbs to the heads over the south hall.",
+                    Right = "Now understand water. Water is lazy. It will always go down before it will go up, and it will go nowhere at all if it is not let in.\n\nWhoever was here before me left the red wheel open, and so every drop that came into those pipes went straight down the sump, and the hall burned.\n\nLet it in. Take away the way down. Leave it only the way up, and it will go up, complaining.\n\n[i]And leave the wheels alone afterwards. The hall remembers how to burn.[/i]",
+                },
+            },
+        };
+
+        Books["howls"] = new Book
+        {
+            Title = "Howls",
+            Spreads = new[]
+            {
+                new BookSpread
+                {
+                    Left = "HOW MANY TIMES IT HOWLS IN THIRTY MINUTES.\n\nBy my watch, from this chair, one line to each half hour.\n\n0100   \u2013   3\n0130   \u2013   3\n0200   \u2013   5\n0230   \u2013   4\n0300   \u2013   7\n0330   \u2013   9\n0400   \u2013   8\n0430   \u2013   11\n0500   \u2013   12\n0530   \u2013   14\n0600   \u2013   18\n\nI will make use of these last two for sealing the door to -15.\n\n\u2013 Petrov",
+                    Sketch = "tally",
+                },
+                new BookSpread
+                {
+                    Left = "It is not howling at anything. I thought at first that it was calling, and then that it was hurt. It is neither. It is counting, the way I am counting, and it is ahead of me.\n\nThe numbers go up. They do not go up evenly, and I have stopped looking for the rule. There is a rule. I would rather not have it in my head.",
+                    Right = "I stopped at 0600. Not because it stopped.\n\nThe door at the end of the long hall is the last one before the way the specimens came in. It only takes a number. The thing that got out has never worked a lock, and the one that runs does not seem to need to.\n\n[i]If the door is standing open when you find it, do not be glad. Something will be along to shut it.[/i]",
+                },
+            },
+        };
 
         Books["seventeen"] = new Book
         {

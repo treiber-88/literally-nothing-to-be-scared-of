@@ -29,6 +29,13 @@ public class SaveData
     public float Water = 1f;
     /// <summary>The door to -14 has been opened.</summary>
     public bool Code;
+    /// <summary>The door to -15: whether the figure has shut it yet, and whether it has been opened since.</summary>
+    public bool Sealed, Code2;
+    /// <summary>The three lines in the plant room of -14, the fire in the hall, and the water in the room.</summary>
+    public int Lines = Deep.StartMask;
+    public float Fire = 1f, Pool = 1f;
+    public bool HasRifle, RifleDrawn;
+    public int RifleLoaded, RifleReserve;
 }
 
 /// <summary>Three save slots, each a small JSON file in the user data folder.</summary>
@@ -65,6 +72,8 @@ public static class SaveGame
             ["health"] = d.Health,
             ["breakers"] = d.Breakers,
             ["valve"] = d.Valve, ["water"] = d.Water, ["code"] = d.Code,
+            ["sealed"] = d.Sealed, ["code2"] = d.Code2, ["lines"] = d.Lines, ["fire"] = d.Fire, ["pool"] = d.Pool,
+            ["rifle"] = d.HasRifle, ["rifleDrawn"] = d.RifleDrawn, ["rifleLoaded"] = d.RifleLoaded, ["rifleReserve"] = d.RifleReserve,
             ["seen"] = new Godot.Collections.Array(d.Seen.Select(s => (Variant)s)),
         };
         using var f = FileAccess.Open(Path(slot), FileAccess.ModeFlags.Write);
@@ -109,6 +118,15 @@ public static class SaveGame
             if (r.ContainsKey("valve")) d.Valve = r["valve"].AsInt32();
             if (r.ContainsKey("water")) d.Water = r["water"].AsSingle();
             if (r.ContainsKey("code")) d.Code = r["code"].AsBool();
+            if (r.ContainsKey("sealed")) d.Sealed = r["sealed"].AsBool();
+            if (r.ContainsKey("code2")) d.Code2 = r["code2"].AsBool();
+            if (r.ContainsKey("lines")) d.Lines = r["lines"].AsInt32();
+            if (r.ContainsKey("fire")) d.Fire = r["fire"].AsSingle();
+            if (r.ContainsKey("pool")) d.Pool = r["pool"].AsSingle();
+            if (r.ContainsKey("rifle")) d.HasRifle = r["rifle"].AsBool();
+            if (r.ContainsKey("rifleDrawn")) d.RifleDrawn = r["rifleDrawn"].AsBool();
+            if (r.ContainsKey("rifleLoaded")) d.RifleLoaded = r["rifleLoaded"].AsInt32();
+            if (r.ContainsKey("rifleReserve")) d.RifleReserve = r["rifleReserve"].AsInt32();
             if (r.ContainsKey("turrets"))
             {
                 var t = r["turrets"].AsGodotArray();

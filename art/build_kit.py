@@ -71,7 +71,7 @@ for v in "abcde":
     tex_mat(f"wall_{v}", f"wall_{v}_col.jpg", f"wall_{v}_nrm.jpg", f"wall_{v}_orm.jpg")
 for n in ("floor", "ceiling", "door", "bars", "steel", "locker", "plate", "mattress", "grip", "can"):
     tex_mat(n, f"{n}_col.jpg", f"{n}_nrm.jpg", f"{n}_orm.jpg")
-BOOK_TAGS = ["liar", "door", "catalogue", "zeno", "visitors", "kennel", "minutes", "stairs", "ship", "round", "pipes", "seventeen", "orientation", "containment", "incident", "petrov"]
+BOOK_TAGS = ["liar", "door", "catalogue", "zeno", "visitors", "kennel", "minutes", "stairs", "ship", "round", "pipes", "seventeen", "orientation", "containment", "incident", "petrov", "water"]
 for b in BOOK_TAGS:
     tex_mat(f"cover_{b}", f"book_{b}_col.jpg", "book_nrm.jpg", "book_orm.jpg")
 tex_mat("pages", "pages_col.jpg")
@@ -1264,6 +1264,86 @@ def cistern():
     finish("drain_grate", mb, bevel=0.002)
 
 
+def deep():
+    # The rifle from the armoury of -14. Barrel along +X; its grip is where the pistol's is, so the same hand holds it.
+    mb = MB()
+    grip_rot = R(0, 14, 0)
+    mb.box((0.040, 0.028, 0.100), (-0.058, 0, -0.040), "grip", rot=grip_rot)
+    mb.box((0.200, 0.032, 0.050), (0.020, 0, 0.030), "gunmetal")                 # lower receiver
+    mb.box((0.225, 0.036, 0.046), (0.035, 0, 0.076), "gunmetal")                 # upper receiver
+    mb.box((0.052, 0.004, 0.016), (0.050, 0.019, 0.074), "black")                # ejection port
+    mb.cyl(0.008, 0.012, (-0.010, 0.022, 0.070), "gunmetal", axis="y", n=8)      # forward assist
+    mb.cyl(0.005, 0.040, (0.020, 0, 0.046), "steel", axis="y", n=8)              # pins
+    mb.cyl(0.005, 0.040, (0.100, 0, 0.040), "steel", axis="y", n=8)
+    mb.box((0.004, 0.010, 0.040), (0.012, 0, -0.012), "gunmetal")                # trigger guard
+    mb.box((0.052, 0.010, 0.004), (-0.012, 0, -0.031), "gunmetal")
+    mb.box((0.005, 0.006, 0.020), (-0.020, 0, -0.008), "gunmetal", rot=R(0, -18, 0))
+    mag_rot = R(0, -7, 0)
+    mb.box((0.062, 0.026, 0.060), (0.075, 0, -0.010), "gunmetal")                # magazine well
+    mb.box((0.056, 0.020, 0.130), (0.084, 0, -0.085), "gunmetal", rot=mag_rot)   # the magazine
+    mb.box((0.060, 0.023, 0.008), Vector((0.084, 0, -0.085)) + mag_rot @ Vector((0, 0, -0.066)), "gunmetal", rot=mag_rot)
+    for i in range(3):
+        mb.box((0.058, 0.0215, 0.004), Vector((0.084, 0, -0.085)) + mag_rot @ Vector((0, 0, -0.035 + i * 0.03)), "gunmetal", rot=mag_rot)
+    for x in (-0.050, 0.070):                                                    # carry handle
+        mb.box((0.014, 0.020, 0.044), (x, 0, 0.118), "gunmetal")
+    mb.box((0.150, 0.020, 0.012), (0.010, 0, 0.142), "gunmetal")
+    mb.box((0.022, 0.028, 0.018), (-0.058, 0, 0.152), "gunmetal")                # rear sight
+    mb.box((0.004, 0.030, 0.008), (-0.058, 0, 0.165), "black")
+    mb.box((0.030, 0.014, 0.010), (-0.088, 0, 0.100), "gunmetal")                # charging handle
+    mb.cyl(0.016, 0.200, (-0.170, 0, 0.068), "gunmetal", axis="x", n=12)         # buffer tube
+    mb.box((0.150, 0.036, 0.052), (-0.215, 0, 0.062), "black")                   # stock
+    mb.box((0.110, 0.034, 0.060), (-0.245, 0, 0.022), "black", rot=R(0, 20, 0))
+    mb.box((0.012, 0.040, 0.128), (-0.296, 0, 0.032), "grip")                    # butt plate
+    mb.cyl(0.028, 0.270, (0.283, 0, 0.076), "black", axis="x", n=14)             # handguard
+    for i in range(7):
+        mb.cyl(0.0298, 0.009, (0.170 + i * 0.038, 0, 0.076), "black", axis="x", n=14)
+    mb.cyl(0.031, 0.014, (0.150, 0, 0.076), "gunmetal", axis="x", n=14)          # delta ring
+    mb.cyl(0.030, 0.008, (0.421, 0, 0.076), "gunmetal", axis="x", n=14)
+    mb.cyl(0.0095, 0.230, (0.535, 0, 0.076), "gunmetal", axis="x", n=12)         # barrel
+    mb.cyl(0.006, 0.300, (0.300, 0, 0.100), "steel", axis="x", n=8)              # gas tube
+    mb.box((0.030, 0.014, 0.058), (0.462, 0, 0.104), "gunmetal")                 # front sight tower
+    mb.box((0.044, 0.014, 0.010), (0.462, 0, 0.128), "gunmetal")
+    mb.box((0.004, 0.004, 0.018), (0.462, 0, 0.142), "gunmetal")
+    mb.cyl(0.012, 0.044, (0.662, 0, 0.076), "gunmetal", axis="x", n=10)          # flash hider
+    mb.cyl(0.0056, 0.045, (0.6625, 0, 0.076), "black", axis="x", n=8)
+    finish("rifle", mb, bevel=0.0016, default_scale=8.0)
+
+    mb = MB()   # its magazine, on its own: twenty rounds, the top one showing
+    rot = R(0, -7, 0)
+    mb.box((0.056, 0.020, 0.130), (0, 0, 0), "gunmetal", rot=rot)
+    mb.box((0.060, 0.023, 0.008), rot @ Vector((0, 0, -0.066)), "gunmetal", rot=rot)
+    for i in range(3):
+        mb.box((0.058, 0.0215, 0.004), rot @ Vector((0, 0, -0.035 + i * 0.03)), "gunmetal", rot=rot)
+    cartridge(mb, rot @ Vector((-0.004, 0, 0.066)), rot)
+    finish("riflemag", mb, bevel=0.0012, smooth=50)
+
+    # A book left open on a desk, face up. Spine along Y, origin on the desk under the gutter.
+    mb = MB()
+    w, h = 0.150, 0.220
+    mb.box((2 * w + 0.014, h + 0.010, 0.003), (0, 0, 0.0015), "cover_petrov")
+    for s in (-1, 1):
+        for i, (t, inset) in enumerate(((0.007, 0.0), (0.005, 0.004), (0.003, 0.010))):
+            z = 0.003 + sum(q[0] for q in ((0.007, 0), (0.005, 0), (0.003, 0))[:i]) + t / 2
+            mb.box((w - 0.006 - inset, h - 0.012 - inset, t), (s * (w / 2 + 0.001 - inset / 2), 0, z), "pages", rot=R(0, s * 2.5, 0))
+    mb.box((0.006, h - 0.02, 0.004), (0, 0, 0.006), "pages")
+    mb.seg((0.05, -0.02, 0.022), (0.13, 0.07, 0.026), 0.0038, 0.0034, "black", n=6)   # the pencil he counted with
+    mb.seg((0.13, 0.07, 0.026), (0.139, 0.080, 0.0265), 0.0034, 0.0006, "brass", n=6)
+    finish("openbook", mb, bevel=0.0008, smooth=50, default_scale=6.0)
+
+    # One length of sprinkler main with a head on it. Origin on the ceiling over the middle of the cell; it runs along Y.
+    mb = MB()
+    mb.cyl(0.024, 3.0, (0, 0, -0.11), "door", axis="y", n=10, caps=False)
+    for y in (-1.1, 1.1):
+        mb.cyl(0.006, 0.10, (0, y, -0.05), "bars", n=6)
+        mb.box((0.06, 0.02, 0.012), (0, y, -0.094), "bars")
+    mb.cyl(0.030, 0.05, (0, 0, -0.11), "steel", axis="y", n=10)
+    mb.cyl(0.013, 0.07, (0, 0, -0.165), "brass", n=8)
+    mb.box((0.004, 0.034, 0.040), (0, 0, -0.215), "brass")
+    mb.cyl(0.032, 0.005, (0, 0, -0.237), "brass", n=12)
+    mb.cyl(0.004, 0.016, (0, 0, -0.205), "lens", n=6)                              # the glass bulb that is supposed to burst
+    finish("sprinkler", mb, smooth=60)
+
+
 arch()
 props()
 pickups()
@@ -1272,6 +1352,7 @@ person()
 combat()
 power()
 cistern()
+deep()
 
 names = sorted(o.name for o in bpy.context.scene.objects)
 tris = sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in bpy.context.scene.objects)

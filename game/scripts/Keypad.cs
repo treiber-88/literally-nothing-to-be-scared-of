@@ -2,23 +2,36 @@ using Godot;
 
 namespace Nothing;
 
-/// <summary>The door on -13 that keeps -14 shut: two numbers of two figures each, and it opens once.</summary>
+/// <summary>
+/// The doors that want a number: the one on -13 that keeps -14 shut, and the one on -14 that keeps -15 shut.
+/// Two numbers of two figures each, and each opens once.
+/// </summary>
 public static class Code
 {
-    public static readonly Vector3I DoorCell = new(24, 21, 5);
-    public const string First = "17", Second = "17";
+    public static readonly Vector3I[] DoorCells = { new(24, 21, 5), new(20, 20, 6) };
+    public static readonly string[] First = { "17", "14" }, Second = { "17", "18" };
+    public static Vector3I DoorCell => DoorCells[0];
+    /// <summary>The door that stands open until something goes through it and shuts it.</summary>
+    public const int Last = 1;
+    /// <summary>Where that something waits: a recess off the long hall.</summary>
+    public static readonly Vector3I Alcove = new(16, 19, 6);
 }
 
 /// <summary>The door itself. It does not swing for anybody, and it does not slam: it stays where it is put.</summary>
 public partial class CodeDoor : Node3D, IInteractable
 {
     public uint Layer = 128;
+    public int Index;
     Node3D _pivot;
     CollisionShape3D _shape;
     float _angle;
-    bool _wasOpen;
+    bool _wasOpen, _wasAjar, _slam;
 
-    public string Prompt => World.I != null && World.I.CodeOpen ? "" : "Use the keypad";
+    bool Open => World.I.CodesOpen[Index];
+    /// <summary>Not yet shut by whoever went through it.</summary>
+    bool Ajar => Index == Code.Last && !World.I.Sealed;
+
+    public string Prompt => World.I != null && (Open || Ajar) ? "" : "Use the keypad";
 
     public override void _Ready()
     {
@@ -45,8 +58,9 @@ public partial class CodeDoor : Node3D, IInteractable
         _shape = new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(1.0f, 2.1f, 0.09f) }, Position = new Vector3(0.5f, 1.05f, 0) };
         body.AddChild(_shape);
         _pivot.AddChild(body);
-        _wasOpen = World.I.CodeOpen;
-        _angle = _wasOpen ? 1.7f : 0;
+        _wasOpen = Open;
+        _wasAjar = Ajar;
+        _angle = _wasOpen || _wasAjar ? 1.7f : 0;
         _pivot.Rotation = new Vector3(0, _angle, 0);
     }
 
@@ -54,20 +68,66 @@ public partial class CodeDoor : Node3D, IInteractable
     {
         var world = World.I;
         if (world == null) return;
-        if (world.CodeOpen && !_wasOpen)
-        {
-            _wasOpen = true;
-            Sfx.At(GlobalPosition + Vector3.Up * 1.2f, "key_open", 2f, 1f, 12f);
-        }
-        float to = world.CodeOpen ? 1.7f : 0;
+        bool open = Open, ajar = Ajar;
+        if (open && !_wasOpen) Sfx.At(GlobalPosition + Vector3.Up * 1.2f, "key_open", 2f, 1f, 12f);
+        if (_wasAjar && !ajar && !open) _slam = true;   // it is pulled shut from the other side, hard
+        _wasOpen = open;
+        _wasAjar = ajar;
+        float to = open || ajar ? 1.7f : 0;
         if (_angle == to) return;
-        _angle = Mathf.MoveToward(_angle, to, (float)delta * 0.7f);
+        _angle = Mathf.MoveToward(_angle, to, (float)delta * (_slam ? 7f : 0.7f));
         _pivot.Rotation = new Vector3(0, _angle, 0);
+        if (_angle != to || !_slam) return;
+        _slam = false;
+        Sfx.At(GlobalPosition + Vector3.Up * 1.1f, Sfx.Pick("slam_near", 3), 5f, 0.92f, 22f, 9000f);
+        if (Player.I != null) Player.I.Shake(Mathf.Clamp(2.2f / (1 + Player.I.GlobalPosition.DistanceTo(GlobalPosition) * 0.25f), 0, 0.9f));
+        Game.SlamCount++;
     }
 
     public void Interact(Player player)
     {
-        if (!World.I.CodeOpen) Game.Main.OpenKeypad();
+        if (!Open && !Ajar) Game.Main.OpenKeypad(Index);
+    }
+}
+
+/// <summary>
+/// The way out of -14 is a long hall with a door standing open at the end of it. The first time you look
+/// down that hall at the door, the thing that runs comes out of the recess, goes through, and shuts it.
+/// </summary>
+public partial class SealWatch : Node
+{
+    Figure _runner;
+
+    public override void _Process(double delta)
+    {
+        var world = World.I;
+        var player = Player.I;
+        if (world == null || player == null || world.Sealed) return;
+        var door = Code.DoorCells[Code.Last];
+        float doorX = door.X * Map.Cell;
+        if (_runner != null)
+        {
+            if (!IsInstanceValid(_runner) || _runner.GlobalPosition.X > doorX + 0.6f) Game.Main.SealDoor();
+            return;
+        }
+        if (Game.State != GameState.Playing || Map.LevelOf(player.GlobalPosition.Y) != door.Z) return;
+        var cell = Map.CellOf(player.GlobalPosition);
+        if (cell.Y != door.Y || cell.X < 12 || cell.X > door.X) return;
+        // looking along the hall at it, or simply too close for it not to have been seen
+        bool looking = (-player.Cam.GlobalBasis.Z).Dot(Vector3.Right) > 0.5f;
+        if (!looking && cell.X < 15) return;
+        float y = Map.FloorY(door.Z);
+        var from = Map.Center(Code.Alcove.X, Code.Alcove.Y, Code.Alcove.Z) + new Vector3(0, 0, -0.9f);
+        if (player.GlobalPosition.X > from.X - 2f)
+        {
+            // they are already past where it waits: the door simply goes
+            Game.Main.SealDoor();
+            return;
+        }
+        _runner = new Figure { Path = new[] { from, new Vector3(from.X + 0.6f, y, door.Y * Map.Cell), new Vector3(doorX + 3.4f, y, door.Y * Map.Cell) } };
+        GetParent().AddChild(_runner);
+        if (Haunt.I != null) Haunt.I.FiguresSeen++;
+        Ambience.I?.Startle();
     }
 }
 
@@ -81,8 +141,11 @@ public partial class KeypadView : Control
     readonly Rect2[] _rects = new Rect2[12];
     int _hover = -1;
 
-    public void Reset()
+    int _door;
+
+    public void Reset(int door)
     {
+        _door = door;
         _entry[0] = _entry[1] = "";
         _wrong = _right = 0;
     }
@@ -107,7 +170,7 @@ public partial class KeypadView : Control
 
     void Try()
     {
-        if (_entry[0] == Code.First && _entry[1] == Code.Second)
+        if (_entry[0] == Code.First[_door] && _entry[1] == Code.Second[_door])
         {
             _right = 1.1f;
             Sfx.Flat("key_beep", -8f, 1.5f);
@@ -123,7 +186,7 @@ public partial class KeypadView : Control
     {
         if (!Visible) return;
         if (_wrong > 0) _wrong -= (float)delta;
-        if (_right > 0 && (_right -= (float)delta) <= 0) Game.Main.CodeAccepted();
+        if (_right > 0 && (_right -= (float)delta) <= 0) Game.Main.CodeAccepted(_door);
         QueueRedraw();
     }
 

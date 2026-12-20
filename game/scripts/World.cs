@@ -34,7 +34,7 @@ public partial class World : Node3D
     public static World I;
     public const int Radius = 12;
     /// <summary>Every level's layer at once (the name is from when there were two).</summary>
-    public const uint BothLayers = 501;
+    public const uint BothLayers = 1013;
     /// <summary>What the player holds draws on its own layer: every lamp lights it, the torch beside it does not.</summary>
     public const uint HandLayer = 8;
     const float Half = Map.Cell / 2;
@@ -62,6 +62,8 @@ public partial class World : Node3D
         new(20, 21, 4), new(8, 2, 4), new(20, 2, 4), new(29, 12, 4), new(8, 23, 4), new(22, 23, 4), new(20, 11, 4),
         // the laboratory
         new(15, 8, 5), new(20, 14, 5), new(9, 18, 5),
+        // level -14
+        new(28, 16, 6), new(28, 7, 6), new(22, 12, 6), new(16, 7, 6), new(4, 7, 6), new(10, 3, 6), new(8, 12, 6), new(22, 3, 6),
     };
     public const int BigTurret = 8;
     /// <summary>Where somebody has scratched the tripod on a wall: the cell, and which of its sides (N E S W).</summary>
@@ -72,8 +74,25 @@ public partial class World : Node3D
         // in the armoury of -12, facing you as you come in: an arrow toward the evidence room
         (new(6, 6, 4), 2, "arrow"),
     };
-    /// <summary>The door to -14 has been given its number.</summary>
-    public bool CodeOpen;
+    /// <summary>The coded doors that have been given their numbers: the one to -14, and the one to -15.</summary>
+    public readonly bool[] CodesOpen = new bool[Code.DoorCells.Length];
+    public bool CodeOpen { get => CodesOpen[0]; set => CodesOpen[0] = value; }
+    /// <summary>The figure has gone through the door to -15 and shut it behind itself.</summary>
+    public bool Sealed;
+    /// <summary>The three lines in the plant room of -14 (one bit each, set is open), how much of the hall is alight, and how full the room is.</summary>
+    public int Lines = Deep.StartMask;
+    public float Fire = 1f, Pool = 1f;
+    public bool Spraying => Lines == Deep.SprayMask;
+
+    public void SetLines(int mask, bool effects)
+    {
+        if (Lines == mask) return;
+        Lines = mask;
+        if (!effects || Player.I == null) return;
+        var at = Map.Center(Deep.ManifoldCell.X, Deep.ManifoldCell.Y, Deep.ManifoldCell.Z) + new Vector3(0, 1.2f, -0.9f);
+        Sfx.At(at, "valve_turn", 0f, (float)GD.RandRange(0.92, 1.06), 6f);
+        if (Spraying) Sfx.At(at, "pipe_knock", 2f, 1f, 10f);
+    }
     /// <summary>Which line of the valve wall is open (-1: none), and how full the cistern is (1 full, 0 empty).</summary>
     public int Valve = -1;
     public float Water = 1f;
@@ -315,7 +334,7 @@ public partial class World : Node3D
         }
     }
 
-    public static uint LayerOf(int level) => level == 0 ? 1u : level == 1 ? 4u : level == 2 ? 16u : level == 3 ? 32u : level == 4 ? 64u : level == 5 ? 128u : 256u;
+    public static uint LayerOf(int level) => level == 0 ? 1u : level == 1 ? 4u : level == 2 ? 16u : level == 3 ? 32u : level == 4 ? 64u : level == 5 ? 128u : level == 6 ? 256u : 512u;
 
     /// <summary>A stair cell is lit from the two levels it joins; anything else gives 0.</summary>
     public static uint StairMask(int x, int y, int l)
@@ -403,6 +422,9 @@ public partial class World : Node3D
         float step = (float)delta / Cistern.DrainTime;
         if (Valve == Cistern.Drain) Water = Mathf.Max(0, Water - step);
         else if (Valve == Cistern.Fill) Water = Mathf.Min(1, Water + step);
+        // the hall on -14 goes out under the sprinklers, and takes light again without them
+        Fire = Mathf.MoveToward(Fire, Spraying ? 0 : 1, (float)delta / (Spraying ? 12f : 30f));
+        Pool = Mathf.MoveToward(Pool, Spraying ? 0 : 1, (float)delta / 35f);
     }
 
     void BuildPending(int max)
@@ -480,6 +502,7 @@ public partial class World : Node3D
         new(18, 16, 0), new(11, 7, 0), new(20, 13, 0), new(20, 23, 1), new(14, 12, 1), new(23, 12, 1), new(10, 15, 2), new(28, 14, 2), new(15, 6, 2),
         new(15, 16, 3), new(23, 13, 3), new(25, 16, 4), new(14, 11, 4), new(2, 11, 4), new(25, 2, 4), new(14, 23, 4),
         new(9, 8, 5), new(20, 8, 5), new(20, 20, 5), new(9, 20, 5), new(28, 22, 6),
+        new(28, 12, 6), new(16, 3, 6), new(4, 12, 6), new(16, 12, 6),
     };
     /// <summary>Every one of these still waiting to be picked up, anywhere.</summary>
     public List<Spawn> Lying(string item) => _spawns.Values.SelectMany(list => list).Where(s => s.Item == item && !Taken.Contains(s.Id)).ToList();
@@ -634,7 +657,11 @@ public partial class World : Node3D
     /// <summary>0 lit, 1 failing, 2 dead, -1 no lamp in this hall cell.</summary>
     public static int HallLamp(int x, int y, int l)
     {
-        if (!Map.Hall(Map.At(x, y, l)) || Map.Mod3(x + 2 * y) != 0) return -1;
+        if (!Map.Hall(Map.At(x, y, l))) return -1;
+        // the long hall to the door of -15: one good lamp by the door, so that it can be seen from the far end
+        if (l == Deep.Level && y == 20 && x >= 12) return x == 18 ? 0 : x == 14 ? 1 : -1;
+        if (Deep.Burning(x, y, l)) return -1;   // the sprinkler main is where a lamp would be
+        if (Map.Mod3(x + 2 * y) != 0) return -1;
         if (l == Map.StartCell.Z && x == Map.StartCell.X && y == Map.StartCell.Y + 1) return 1;   // the lamp outside your cell stutters
         float r = Map.Rand(x, y, l, 3);
         return l == 0 ? (r < 0.55f ? 0 : r < 0.70f ? 1 : 2) : (r < 0.30f ? 0 : r < 0.50f ? 1 : 2);
@@ -653,7 +680,8 @@ public partial class World : Node3D
             var basis = new Basis(Vector3.Up, yaw);
             foreach (float sx in new[] { -1f, 1f })
                 AddBox(body, new Vector3(0.95f, 3, 0.24f), basis * new Vector3(sx * 1.025f, 1.5f, 0), yaw);
-            if (key == Code.DoorCell) node.AddChild(new CodeDoor { Layer = layer, Rotation = new Vector3(0, yaw, 0) });
+            int coded = Array.IndexOf(Code.DoorCells, key);
+            if (coded >= 0) node.AddChild(new CodeDoor { Index = coded, Layer = layer, Rotation = new Vector3(0, yaw, 0) });
             else node.AddChild(new Door { Key = key, Layer = layer, Rotation = new Vector3(0, yaw, 0) });
         }
         else if (Map.Hall(c))
@@ -706,10 +734,12 @@ public partial class World : Node3D
             bool centre = IsCentre(cx, cy, l);
             bool interview = c == 'N' && centre;
             bool gallery = Map.Fold(c) == 'J';
-            if (((cx + cy) % 2 == 0 || interview) && c != 'o')
+            bool study = c == 'y';   // one lamp, over the desk, and it works
+            if ((study ? key == Deep.DeskCell : (cx + cy) % 2 == 0 || interview) && c != 'o')
             {
                 float r = Map.Rand(cx, cy, l, 3);
                 int state = l == 0 ? (r < 0.42f ? 0 : r < 0.60f ? 1 : 2) : (r < 0.22f ? 0 : r < 0.42f ? 1 : 2);
+                if (study) state = 0;
                 if (interview) state = Math.Min(state, 1);   // the one lamp over the table always works, more or less
                 if (gallery) state = (cx + cy) % 4 != 0 ? 2 : c == 'J' ? 0 : 1;   // a few lamps still work in the cistern. Something wants to see.
                 node.AddChild(new Lamp { State = state, Mask = LayerOf(l), Position = new Vector3(0, 3, 0) });
@@ -720,7 +750,7 @@ public partial class World : Node3D
                 Place(node, "pillar", Vector3.Zero);
                 AddBox(body, new Vector3(0.38f, 3, 0.38f), new Vector3(0, 1.5f, 0));
             }
-            bool valves = l == Cistern.ValveCell.Z && c == 'U';   // the valve room is kept clear
+            bool valves = (l == Cistern.ValveCell.Z && c == 'U') || key == Deep.ManifoldCell;   // the valve room is kept clear
             foreach (var p in valves ? new List<Prop>() : PropsFor(cx, cy, l))
             {
                 Place(node, p.Name, p.Pos, p.Yaw);
@@ -754,6 +784,19 @@ public partial class World : Node3D
             AddBox(body, PropBox["table"], new Vector3(0.85f, PropBox["table"].Y / 2, 0), Mathf.Pi / 2);
         }
 
+        if (key == Deep.DeskCell)
+        {
+            // the study: a desk against the south wall, and the chair he pushed back from it
+            Place(node, "desk", new Vector3(0, 0, 0.98f), Mathf.Pi);
+            AddBox(body, PropBox["desk"], new Vector3(0, PropBox["desk"].Y / 2, 0.98f), Mathf.Pi);
+            Place(node, "chair", new Vector3(0.2f, 0, 0.12f), Mathf.Pi + 0.45f);
+            AddBox(body, PropBox["chair"], new Vector3(0.2f, PropBox["chair"].Y / 2, 0.12f), 0.45f);
+        }
+        if (key == Deep.FireCell) node.AddChild(new Blaze { Layer = layer });
+        if (key == Deep.PoolCell) node.AddChild(new Pool { Layer = layer, Position = new Vector3(Half, 0, Half) });
+        if (key == Deep.ManifoldCell) node.AddChild(new Manifold { Layer = layer, Position = new Vector3(0, 0, -Half + 0.12f) });
+        if (l == Deep.Level && c == 'I') Scorch(node, cx, cy, l, layer);
+
         foreach (var (cell, dir, picture) in Drawings)
         {
             if (cell != key) continue;
@@ -777,6 +820,55 @@ public partial class World : Node3D
             foreach (var s in list)
                 if (!Taken.Contains(s.Id))
                     node.AddChild(new Pickup { Spawn = s, Layer = layer });
+    }
+
+    /// <summary>The laboratory of -14: whatever was done in here was done with fire first, and then with guns.</summary>
+    void Scorch(Node3D node, int cx, int cy, int l, uint layer)
+    {
+        var burn = GD.Load<Texture2D>("res://assets/ui/burn.png");
+        var hole = GD.Load<Texture2D>("res://assets/ui/bullet_hole.png");
+        int salt = 70;
+        float R() => Map.Rand(cx, cy, l, salt++);
+        for (int d = 0; d < 4; d++)
+        {
+            if (Map.EdgeBetween(cx, cy, l, d) != Map.Edge.Wall) continue;
+            var toWall = new Vector3(Map.Dirs[d].X, 0, Map.Dirs[d].Y);
+            var along = new Vector3(-toWall.Z, 0, toWall.X);
+            var n = -toWall;
+            var basis = new Basis(n.Cross(Vector3.Down), n, Vector3.Down);
+            if (R() < 0.7f)
+            {
+                float s = 1.5f + 1.3f * R();
+                node.AddChild(new Decal
+                {
+                    Size = new Vector3(s, 0.3f, s * 1.25f), TextureAlbedo = burn, CullMask = layer, NormalFade = 0.3f,
+                    DistanceFadeEnabled = true, DistanceFadeBegin = 22f, DistanceFadeLength = 6f,
+                    Transform = new Transform3D(basis, toWall * (Half - 0.12f) + along * (R() - 0.5f) * 1.4f + Vector3.Up * (0.6f + 1.2f * R())),
+                });
+            }
+            int holes = (int)(R() * 7);
+            var centre = along * (R() - 0.5f) * 1.6f + Vector3.Up * (1.0f + 0.8f * R());
+            for (int i = 0; i < holes; i++)
+            {
+                float hs = 0.11f + 0.06f * R();
+                node.AddChild(new Decal
+                {
+                    Size = new Vector3(hs, 0.16f, hs), TextureAlbedo = hole, CullMask = layer, NormalFade = 0.4f,
+                    DistanceFadeEnabled = true, DistanceFadeBegin = 30f, DistanceFadeLength = 8f,
+                    Transform = new Transform3D(basis.Rotated(n, R() * Mathf.Tau), toWall * (Half - 0.12f) + centre + along * (R() - 0.5f) * 0.9f + Vector3.Up * (R() - 0.5f) * 0.7f),
+                });
+            }
+        }
+        if (R() < 0.6f)
+        {
+            float s = 1.6f + 1.2f * R();
+            node.AddChild(new Decal
+            {
+                Size = new Vector3(s, 0.4f, s), TextureAlbedo = burn, CullMask = layer, NormalFade = 0.3f,
+                DistanceFadeEnabled = true, DistanceFadeBegin = 22f, DistanceFadeLength = 6f,
+                Transform = new Transform3D(new Basis(Vector3.Up, R() * Mathf.Tau), new Vector3((R() - 0.5f) * 1.6f, 0.05f, (R() - 0.5f) * 1.6f)),
+            });
+        }
     }
 
     /// <summary>Rotation of a jail cell's furniture frame: local -Z points at the bars.</summary>
@@ -1087,6 +1179,25 @@ public partial class World : Node3D
         for (int i = 0; i < 6; i++) Put("rounds", s => Lab(s) && (HallS(s) || s.Zone == 'K'));
         for (int i = 0; i < 2; i++) Put("bomb", s => Lab(s) && In(s, "EK"));
         for (int i = 0; i < 2; i++) Put("can", s => Lab(s) && In(s, "IG"));
+        // level -14: the armoury with the rifle in it, the study, and the book about the water
+        AddSlots(6);
+        bool Deepest(Slot s) => s.Cell.Z == 6 && !Nothing.Deep.Burning(s.Cell.X, s.Cell.Y, 6);
+        bool Bench(Slot s) => Deepest(s) && s.Zone == 'A' && s.Kind == "top";
+        bool Racks(Slot s) => Deepest(s) && s.Zone == 'A';
+        bool any = slots.Any(s => !s.Used && Bench(s));
+        Put("rifle", any ? (Func<Slot, bool>)Bench : Racks);
+        Put("riflemag", slots.Any(s => !s.Used && Bench(s)) ? (Func<Slot, bool>)Bench : Racks);
+        Put("book_water", s => Deepest(s) && s.Zone == 'P');
+        Fixed("book_howls", Nothing.Deep.DeskCell, new Vector3(-0.12f, 0.765f, 0.98f));
+        for (int i = 0; i < 3; i++) Put("ammobox", Racks);
+        for (int i = 0; i < 4; i++) Put("magazine", Racks);
+        for (int i = 0; i < 3; i++) Put("rounds", Racks);
+        for (int i = 0; i < 2; i++) Put("magazine", s => Deepest(s) && Jail(s));
+        for (int i = 0; i < 4; i++) Put("rounds", s => Deepest(s) && (HallS(s) || s.Zone == 'I'));
+        for (int i = 0; i < 2; i++) Put("bomb", s => Deepest(s) && In(s, "AI"));
+        Put("bomb", s => Deepest(s) && s.Zone == 'P');
+        for (int i = 0; i < 2; i++) Put("can", s => Deepest(s) && In(s, "IF"));
+        for (int i = 0; i < 2; i++) Put("chunk", s => Deepest(s) && HallS(s));
         GD.Print($"World: {id} things to find, {Pistols()} of them pistols");
     }
 }

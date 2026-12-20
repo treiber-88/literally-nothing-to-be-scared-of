@@ -707,6 +707,51 @@ def make_water():
     write("key_open", wet(np.tanh(x * 1.4), IR_HALL, 0.3, 2.8), 0.9)
 
 
+def make_deep():
+    r = np.random.default_rng(171)
+    # a hall on fire: the roar under it, and things in it giving way one at a time
+    dur = 4.0
+    n = int(dur * SR)
+    tt = np.arange(n) / SR
+    roar = shaped_noise(n, lambda f: 1 / (1 + (f / 180) ** 2) * (f > 30), 51) * 1.1
+    flutter = shaped_noise(n, lambda f: np.exp(-((np.log(f / 600)) ** 2) / 1.2), 52) * (0.6 + 0.4 * np.sin(2 * np.pi * 9 / dur * tt) * np.sin(2 * np.pi * 31 / dur * tt + 1.1))
+    x = roar + flutter * 0.45
+    for _ in range(150):
+        m = int(r.uniform(0.002, 0.012) * SR)
+        c = bp(r.standard_normal(m + 400), 900, 8000)[200:200 + m] * np.exp(-np.arange(m) / (m / 4))
+        at = r.uniform(0, dur - 0.05)
+        place(x, c * r.uniform(0.3, 1.6) * (r.random() ** 2 * 2 + 0.3), at)
+    write("fire_loop", circular_wet(np.tanh(x * 0.9), IR_ROOM, 0.25), 0.75)
+
+    # the sprinklers: a hiss from the heads and the rain of it on the floor
+    dur = 3.0
+    n = int(dur * SR)
+    tt = np.arange(n) / SR
+    hiss = shaped_noise(n, lambda f: np.exp(-((np.log(f / 5200)) ** 2) / 0.9), 53)
+    rain = shaped_noise(n, lambda f: np.exp(-((np.log(f / 1700)) ** 2) / 1.6), 54) * (0.8 + 0.2 * np.sin(2 * np.pi * 5 / dur * tt))
+    write("spray_loop", circular_wet(hiss * 0.5 + rain * 0.8, IR_ROOM, 0.3), 0.6)
+
+    # water on something very hot
+    n = int(2.2 * SR)
+    tt = np.arange(n) / SR
+    x = bp(r.standard_normal(n), 1800, 9500) * np.minimum(tt / 0.04, 1) * np.exp(-tt / 0.7) + bp(r.standard_normal(n), 300, 1500) * np.exp(-tt / 0.25) * 0.4
+    write("steam", wet(x, IR_HALL, 0.3, 2.4), 0.8)
+
+    # the rifle: a harder crack than the pistol, more behind it, and the spring in the stock
+    for i in range(2):
+        n = int(0.9 * SR)
+        tt = np.arange(n) / SR
+        crack = bp(r.standard_normal(n), 700, 9500) * env(n, 0.00015, 0.009) * 1.9
+        body = bp(r.standard_normal(n), 120, 1300) * env(n, 0.0004, 0.055) * 2.6
+        boom = np.sin(2 * np.pi * (54 + 3 * i + 90 * np.exp(-tt / 0.010)) * tt) * np.exp(-tt / 0.09) * 0.5
+        spring = modes([410 + 25 * i, 880, 1330], [0.14, 0.09, 0.05], [0.10, 0.07, 0.04], 0.9)
+        bolt = np.zeros(n)
+        place(bolt, bp(r.standard_normal(1500), 1800, 7000) * env(1500, 0.0003, 0.005) * 0.3, 0.038)
+        place(bolt, bp(r.standard_normal(1500), 1300, 5500) * env(1500, 0.0003, 0.006) * 0.3, 0.070)
+        x = lp(np.tanh((crack + body + boom + spring + bolt) * 2.3), 8500, 1)
+        write(f"rifle_{i + 1}", wet(x, IR_HALL, 0.34, 3.6), 0.97)
+
+
 if __name__ == "__main__":
     make_doors()
     make_steps()
@@ -717,4 +762,5 @@ if __name__ == "__main__":
     make_voices()
     make_combat()
     make_water()
+    make_deep()
     print("done ->", os.path.abspath(OUT), len(os.listdir(OUT)), "files")

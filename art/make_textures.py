@@ -671,6 +671,58 @@ def sketch_plan():
     return k.mask()
 
 
+def sketch_sprinkler():
+    k = Sketch(seed=37)
+    # the main along the bottom, three lines up from it, a wheel on each
+    k.line([(60, 450), (540, 450)], w=3.0)
+    k.line([(60, 470), (540, 470)], w=3.0)
+    for i, x in enumerate((150, 300, 450)):
+        k.line([(x - 9, 450), (x - 9, 250)], w=2.0)
+        k.line([(x + 9, 450), (x + 9, 250)], w=2.0)
+        k.ellipse(x, 350, 26, 26, w=2.2)
+        k.line([(x - 18, 332), (x + 18, 368)], w=1.3, passes=1)
+        k.line([(x - 18, 368), (x + 18, 332)], w=1.3, passes=1)
+        k.text((x - 7, 480), str(i + 1), 22)
+    # the middle one is the way down, and somebody has crossed it out hard
+    k.line([(258, 308), (342, 392)], w=3.4, passes=3)
+    k.line([(258, 392), (342, 308)], w=3.4, passes=3)
+    k.arrow((300, 510), (300, 580))
+    k.text((316, 540), "down. always.", 20)
+    # the third goes up, to the heads over the hall
+    k.line([(441, 250), (441, 150)], w=2.0)
+    k.line([(459, 250), (459, 168)], w=2.0)
+    k.line([(441, 150), (570, 150)], w=2.0)
+    k.line([(459, 168), (570, 168)], w=2.0)
+    for hx in (490, 540):
+        k.line([(hx, 168), (hx, 186)], w=2.2)
+        for d in (-12, 0, 12):
+            k.line([(hx + d * 0.5, 196), (hx + d * 1.5, 232)], w=1.2, passes=1)
+    k.arrow((120, 250), (120, 180))
+    k.text((40, 150), "from the room", 20)
+    k.text((36, 24), "water is lazy.", 24)
+    k.text((36, 54), "leave it a way down and it will never go up.", 20)
+    return k.mask()
+
+
+def sketch_tally():
+    k = Sketch(seed=41)
+    counts = [3, 3, 5, 4, 7, 9, 8, 11, 12, 14, 18]
+    for row, c in enumerate(counts):
+        y = 70 + row * 44
+        x = 60
+        for g in range(c // 5):
+            for j in range(4):
+                k.line([(x + j * 11, y), (x + j * 11 + 2, y + 30)], w=2.0)
+            k.line([(x - 6, y + 24), (x + 40, y + 6)], w=2.0)
+            x += 62
+        for j in range(c % 5):
+            k.line([(x + j * 11, y), (x + j * 11 + 2, y + 30)], w=2.0)
+        if row >= 9:
+            k.text((470, y - 2), str(c), 30)
+            k.ellipse(490, y + 16, 36, 22, w=2.2)
+    return k.mask()
+
+
 def make_arrow():
     """Scratched on a wall of -12 in the same hand as the tripod: this way. It is in evidence."""
     k = Sketch(seed=31)
@@ -706,6 +758,8 @@ SKETCHES = {
     "cells": sketch_cells,
     "seventeen": sketch_seventeen,
     "plan": sketch_plan,
+    "sprinkler": sketch_sprinkler,
+    "tally": sketch_tally,
 }
 
 BOOKS = [
@@ -726,6 +780,8 @@ BOOKS = [
     ("containment", ["CONTAINMENT", "REGISTER", "", "WING C"], (0.12, 0.16, 0.24), "cells"),
     ("incident", ["INCIDENT", "SUMMARY"], (0.40, 0.26, 0.08), "plan"),
     ("petrov", ["J. PETROV", "", "WHAT I KNOW"], (0.10, 0.10, 0.10), "cells"),
+    ("water", ["OF WATER", "AND WHERE", "IT WOULD", "RATHER GO"], (0.08, 0.16, 0.22), "sprinkler"),
+    ("howls", ["HOWLS"], (0.10, 0.10, 0.10), "tally"),
 ]
 
 
@@ -1050,6 +1106,33 @@ def make_fx():
     Image.fromarray((np.clip(rgb, 0, 1) * 255).astype(np.uint8)).save(os.path.join(UI, "muzzle.png"))
 
 
+def make_fire():
+    """What the burning hall is made of: one tongue of flame (additive), and soot for the walls (RGBA)."""
+    rng = np.random.default_rng(53)
+    S = 128
+    yy, xx = np.mgrid[0:S, 0:S].astype(np.float32)
+    u = (xx - S / 2) / (S / 2)
+    v = (S - 1 - yy) / (S - 1)
+    width = 0.62 * (1 - v) ** 0.75 + 0.03
+    lean = 0.10 * np.sin(v * 5.0)
+    body = np.clip(1 - np.abs(u - lean) / width, 0, 1) * np.clip(v / 0.10, 0, 1) * np.clip((1 - v) / 0.55, 0, 1) ** 0.8
+    body = np.clip(body * (0.55 + 0.9 * noise((S, S), 5, rng)), 0, 1)
+    body = gaussian_filter(body, 1.6)
+    rgb = np.stack([body, body ** 1.7 * 0.78, body ** 3.2 * 0.45], -1)
+    Image.fromarray((np.clip(rgb, 0, 1) * 255).astype(np.uint8)).save(os.path.join(UI, "flame.png"))
+
+    S = 256
+    yy, xx = np.mgrid[0:S, 0:S].astype(np.float32)
+    r = np.sqrt((xx - S / 2) ** 2 + (yy - S / 2) ** 2) / (S / 2)
+    f = fbm((S, S), rng, 48, 4)
+    a = np.clip(1.05 - r - 0.9 * (f - 0.5), 0, 1) ** 1.2 * np.clip((1 - r) / 0.12, 0, 1)
+    a = np.clip(a * 1.5, 0, 1) * (0.78 + 0.22 * noise((S, S), 1.5, rng))
+    ash = np.clip(1 - r / 0.32, 0, 1) * (0.5 + 0.5 * f)
+    rgb = np.array([0.020, 0.018, 0.016], np.float32)[None, None, :] + ash[..., None] * np.array([0.10, 0.095, 0.09], np.float32)
+    img = np.concatenate([rgb, (a * 0.93)[..., None]], -1)
+    Image.fromarray((np.clip(img, 0, 1) * 255).astype(np.uint8), "RGBA").save(os.path.join(UI, "burn.png"))
+
+
 # ---------------------------------------------------------------- the other prisoner: jumpsuit cloth and skin
 def make_person():
     rng = np.random.default_rng(51)
@@ -1130,6 +1213,8 @@ if __name__ == "__main__":
     if want("fx"):
         make_spider()
         make_fx()
+    if want("fire"):
+        make_fire()
     if want("person"):
         make_person()
     print("done ->", OUT)
