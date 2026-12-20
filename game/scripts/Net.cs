@@ -14,7 +14,8 @@ public partial class Net : Node
 {
     public const int Port = 24565;
     public Mate Mate;
-    public int PosesReceived, DoorEvents, ShotsHeard, TakesReceived;   // counters for the self-test
+    public int PosesReceived, DoorEvents, ShotsHeard, TakesReceived, DropsReceived, ThrowsSeen, HitsTaken, TurretEvents, BreakerEvents, ValveEvents;   // counters for the self-test
+    readonly Dictionary<int, Thrown> _flying = new();
 
     float _sendIn;
 
@@ -79,7 +80,8 @@ public partial class Net : Node
             doors.Add(kv.Key.X); doors.Add(kv.Key.Y); doors.Add(kv.Key.Z);
             doors.Add(kv.Value.open ? 1 : 0); doors.Add(kv.Value.sign);
         }
-        RpcId(id, nameof(Welcome), new Godot.Collections.Array<int>(World.I.Taken), doors);
+        RpcId(id, nameof(Welcome), new Godot.Collections.Array<int>(World.I.Taken), doors, SaveGame.SpawnsTo(World.I.Dropped.Values),
+            new Godot.Collections.Array<int>(World.I.TurretHp.SelectMany(kv => new[] { kv.Key, kv.Value })), World.I.BreakerMask, World.I.Valve, World.I.Water);
         Game.Hud?.Flash("Someone else is in the building now.");
     }
 
@@ -90,10 +92,15 @@ public partial class Net : Node
     }
 
     [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
-    void Welcome(Godot.Collections.Array<int> taken, Godot.Collections.Array<int> doors)
+    void Welcome(Godot.Collections.Array<int> taken, Godot.Collections.Array<int> doors, Godot.Collections.Array dropped, Godot.Collections.Array<int> turrets, int breakers, int valve, float water)
     {
         var d = new SaveData();
         d.Taken.AddRange(taken);
+        d.Dropped.AddRange(SaveGame.SpawnsFrom(dropped));
+        for (int i = 0; i + 1 < turrets.Count; i += 2) d.Turrets[turrets[i]] = turrets[i + 1];
+        d.Breakers = breakers;
+        d.Valve = valve;
+        d.Water = water;
         for (int i = 0; i + 4 < doors.Count; i += 5)
             d.Doors.Add((new Vector3I(doors[i], doors[i + 1], doors[i + 2]), doors[i + 3] != 0, doors[i + 4]));
         Game.Main.StartGame(d, guest: true);
@@ -119,6 +126,36 @@ public partial class Net : Node
     public void SendTook(int id)
     {
         if (PeerCount > 0) Rpc(nameof(Took), id);
+    }
+
+    public void SendDropped(Spawn s)
+    {
+        if (PeerCount > 0) Rpc(nameof(DroppedItem), s.Id, s.Item, s.Cell, s.Pos, s.Yaw, s.Charge);
+    }
+
+    public void SendThrew(int id, string item, Vector3 from, Vector3 push, Vector3 spin)
+    {
+        if (PeerCount > 0) Rpc(nameof(Threw), id, item, from, push, spin);
+    }
+
+    public void SendHit(int amount, Vector3 from)
+    {
+        if (PeerCount > 0) Rpc(nameof(Hit), amount, from);
+    }
+
+    public void SendTurret(int id, int hp)
+    {
+        if (PeerCount > 0) Rpc(nameof(TurretState), id, hp);
+    }
+
+    public void SendValve(int valve, float water)
+    {
+        if (PeerCount > 0) Rpc(nameof(ValveSet), valve, water);
+    }
+
+    public void SendBreakers(int mask)
+    {
+        if (PeerCount > 0) Rpc(nameof(BreakersSet), mask);
     }
 
     public void SendShot(Vector3 from, Vector3 dir)
@@ -155,12 +192,72 @@ public partial class Net : Node
     {
         if (World.I == null) return;
         TakesReceived++;
-        World.I.Taken.Add(id);
+        World.I.MarkTaken(id);
         if (World.I.Pickups.TryGetValue(id, out var p) && IsInstanceValid(p))
         {
             Sfx.At(p.GlobalPosition, "pickup", -10f);
             p.QueueFree();
         }
+    }
+
+    /// <summary>The other player shot you.</summary>
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void Hit(int amount, Vector3 from)
+    {
+        if (World.I == null || Player.I == null) return;
+        HitsTaken++;
+        Game.Main.Hurt(Mathf.Clamp(amount, 0, 50), from);
+    }
+
+    /// <summary>The other player has been at the breaker box.</summary>
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void BreakersSet(int mask)
+    {
+        if (World.I == null) return;
+        BreakerEvents++;
+        World.I.ApplyBreakers(mask, true);
+    }
+
+    /// <summary>The other player has turned a wheel on the valve wall.</summary>
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void ValveSet(int valve, float water)
+    {
+        if (World.I == null) return;
+        ValveEvents++;
+        World.I.Water = water;
+        World.I.SetValve(valve, true);
+    }
+
+    /// <summary>The other player damaged a turret.</summary>
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void TurretState(int id, int hp)
+    {
+        if (World.I == null) return;
+        TurretEvents++;
+        if (World.I.Turrets.TryGetValue(id, out var t) && IsInstanceValid(t)) t.SetHp(hp);
+        else World.I.TurretHp[id] = hp;
+    }
+
+    /// <summary>The other player put something down, or something they threw has come to rest.</summary>
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void DroppedItem(int id, string item, Vector3I cell, Vector3 pos, float yaw, int charge)
+    {
+        if (World.I == null || !Items.All.ContainsKey(item)) return;
+        DropsReceived++;
+        if (_flying.Remove(id, out var t) && IsInstanceValid(t)) t.QueueFree();
+        else Sfx.At(Map.Center(cell.X, cell.Y, cell.Z) + pos, Items.All[item].Metal ? "pickup_metal" : "pickup", -12f, 0.75f);
+        World.I.AddDropped(new Spawn { Id = id, Item = item, Cell = cell, Pos = pos, Yaw = yaw, Charge = charge });
+    }
+
+    /// <summary>The other player threw something: show it flying. Where it ends up is theirs to say.</summary>
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void Threw(int id, string item, Vector3 from, Vector3 push, Vector3 spin)
+    {
+        if (World.I == null || Game.Main.Session == null || !Items.All.ContainsKey(item)) return;
+        ThrowsSeen++;
+        var t = new Thrown { Id = id, Def = Items.All[item], Mine = false, Push = push, Spin = spin, Position = from, Layer = World.LayerOf(Map.LevelOf(from.Y)) };
+        Game.Main.Session.AddChild(t);
+        _flying[id] = t;
     }
 
     [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]

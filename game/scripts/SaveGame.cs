@@ -16,6 +16,17 @@ public class SaveData
     public List<int> Taken = new();
     public List<(Vector3I key, bool open, int sign)> Doors = new();
     public string When = "";
+    public List<Spawn> Dropped = new();
+    /// <summary>The map so far: for each level, a string of 0s and 1s, one per cell.</summary>
+    public List<string> Seen = new();
+    /// <summary>Turrets that have been damaged: number and what is left of them.</summary>
+    public Dictionary<int, int> Turrets = new();
+    public float Health = 100;
+    /// <summary>The breaker box: one bit per circuit, set is on.</summary>
+    public int Breakers = 63;
+    /// <summary>The valve wall: which line is open (-1 none), and how full the cistern is.</summary>
+    public int Valve = -1;
+    public float Water = 1f;
 }
 
 /// <summary>Three save slots, each a small JSON file in the user data folder.</summary>
@@ -32,6 +43,9 @@ public static class SaveGame
             doors.Add(new Godot.Collections.Array { key.X, key.Y, key.Z, open ? 1 : 0, sign });
         var counts = new Godot.Collections.Dictionary();
         foreach (var kv in d.Counts) counts[kv.Key] = kv.Value;
+        var dropped = new Godot.Collections.Array();
+        foreach (var s in d.Dropped)
+            dropped.Add(new Godot.Collections.Array { s.Id, s.Item, s.Cell.X, s.Cell.Y, s.Cell.Z, s.Pos.X, s.Pos.Y, s.Pos.Z, s.Yaw, s.Charge });
         var root = new Godot.Collections.Dictionary
         {
             ["version"] = 1,
@@ -44,6 +58,12 @@ public static class SaveGame
             ["counts"] = counts,
             ["taken"] = new Godot.Collections.Array(d.Taken.Select(i => (Variant)i)),
             ["doors"] = doors,
+            ["dropped"] = dropped,
+            ["turrets"] = new Godot.Collections.Array(d.Turrets.SelectMany(kv => new Variant[] { kv.Key, kv.Value })),
+            ["health"] = d.Health,
+            ["breakers"] = d.Breakers,
+            ["valve"] = d.Valve, ["water"] = d.Water,
+            ["seen"] = new Godot.Collections.Array(d.Seen.Select(s => (Variant)s)),
         };
         using var f = FileAccess.Open(Path(slot), FileAccess.ModeFlags.Write);
         if (f == null) return false;
@@ -80,6 +100,19 @@ public static class SaveGame
                 var a = e.AsGodotArray();
                 d.Doors.Add((new Vector3I(a[0].AsInt32(), a[1].AsInt32(), a[2].AsInt32()), a[3].AsInt32() != 0, a[4].AsInt32()));
             }
+            // saves from before there was a map, or anything could be put down, have neither of these
+            if (r.ContainsKey("dropped")) d.Dropped.AddRange(SpawnsFrom(r["dropped"].AsGodotArray()));
+            if (r.ContainsKey("health")) d.Health = r["health"].AsSingle();
+            if (r.ContainsKey("breakers")) d.Breakers = r["breakers"].AsInt32();
+            if (r.ContainsKey("valve")) d.Valve = r["valve"].AsInt32();
+            if (r.ContainsKey("water")) d.Water = r["water"].AsSingle();
+            if (r.ContainsKey("turrets"))
+            {
+                var t = r["turrets"].AsGodotArray();
+                for (int i = 0; i + 1 < t.Count; i += 2) d.Turrets[t[i].AsInt32()] = t[i + 1].AsInt32();
+            }
+            if (r.ContainsKey("seen"))
+                foreach (var s in r["seen"].AsGodotArray()) d.Seen.Add(s.AsString());
             return d;
         }
         catch (System.Exception ex)
@@ -87,6 +120,29 @@ public static class SaveGame
             GD.PushWarning($"Save slot {slot} could not be read: {ex.Message}");
             return null;
         }
+    }
+
+    /// <summary>Dropped things as they are stored and sent: id, item, cell, place in the cell, turn, rounds.</summary>
+    public static IEnumerable<Spawn> SpawnsFrom(Godot.Collections.Array list)
+    {
+        foreach (var e in list)
+        {
+            var a = e.AsGodotArray();
+            if (a.Count < 10 || !Items.All.ContainsKey(a[1].AsString())) continue;
+            yield return new Spawn
+            {
+                Id = a[0].AsInt32(), Item = a[1].AsString(), Cell = new Vector3I(a[2].AsInt32(), a[3].AsInt32(), a[4].AsInt32()),
+                Pos = new Vector3(a[5].AsSingle(), a[6].AsSingle(), a[7].AsSingle()), Yaw = a[8].AsSingle(), Charge = a[9].AsInt32(),
+            };
+        }
+    }
+
+    public static Godot.Collections.Array SpawnsTo(IEnumerable<Spawn> spawns)
+    {
+        var list = new Godot.Collections.Array();
+        foreach (var s in spawns)
+            list.Add(new Godot.Collections.Array { s.Id, s.Item, s.Cell.X, s.Cell.Y, s.Cell.Z, s.Pos.X, s.Pos.Y, s.Pos.Z, s.Yaw, s.Charge });
+        return list;
     }
 
     /// <summary>One line for a menu: when it was saved, where, and with how much.</summary>

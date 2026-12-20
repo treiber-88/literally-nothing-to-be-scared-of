@@ -5,7 +5,7 @@ using Godot;
 
 namespace Nothing;
 
-public enum GameState { Menu, Playing, Inspecting, Inventory, Reading, Paused }
+public enum GameState { Menu, Playing, Inspecting, Inventory, Reading, Paused, Map, Panel }
 
 public static class Game
 {
@@ -17,9 +17,33 @@ public static class Game
     public static bool ForceSlam;   // test hook: every doorway slams
     public static int SlamCount;
     public static bool HasPistol;
-    public static int Loaded, Reserve, ShotsFired;
+    public static int Loaded, Reserve, ShotsFired, Deaths;
+    public static float Health = 100;
 
-    public static void Take(ItemDef def)
+    /// <summary>Takes one of these out of what you carry. Returns the rounds that go with it (-1 if it holds none).</summary>
+    public static int Remove(ItemDef def)
+    {
+        int charge = -1;
+        if (def.Id == "pistol")
+        {
+            if (Counts[def.Id] == 1) { charge = Loaded; Loaded = 0; HasPistol = false; }
+            else { charge = Mathf.Min(Gun.MagSize, Reserve); Reserve -= charge; }
+        }
+        else if (def.Rounds > 0)
+        {
+            charge = Mathf.Min(def.Rounds, Reserve);
+            Reserve -= charge;
+        }
+        if (--Counts[def.Id] <= 0)
+        {
+            Counts.Remove(def.Id);
+            Order.Remove(def);
+        }
+        return charge;
+    }
+
+    /// <summary>rounds: what it holds if it has been carried before and put down; -1 for as found.</summary>
+    public static void Take(ItemDef def, int rounds = -1)
     {
         if (!Counts.ContainsKey(def.Id))
         {
@@ -30,10 +54,14 @@ public static class Game
         if (def.Id == "pistol")
         {
             // the first one is the one you carry; any other is good for its magazine
-            if (!HasPistol) { HasPistol = true; Loaded = Gun.MagSize; }
-            else Reserve += Gun.MagSize;
+            int mag = rounds >= 0 ? rounds : Gun.MagSize;
+            if (!HasPistol) { HasPistol = true; Loaded = mag; }
+            else Reserve += mag;
         }
-        Reserve += def.Rounds;
+        else Reserve += rounds >= 0 ? rounds : def.Rounds;
+        // something made to be thrown goes straight into an empty hand
+        var player = Player.I;
+        if ((def.Explosive || def.Heavy) && player != null && player.InHand == null && !player.Gun.Drawn) player.SetInHand(def);
         Main.BeginInspect(def, true);
     }
 }
@@ -57,6 +85,7 @@ public partial class Main : Node3D
     int _slot = 1;      // the slot F5 writes to
     Environment _env;
     int _level;
+    float _sinceHurt = 100;
 
     public override void _Ready()
     {
@@ -120,7 +149,9 @@ public partial class Main : Node3D
         Game.Order.Clear();
         Game.Counts.Clear();
         Game.HasPistol = false;
-        Game.Loaded = Game.Reserve = Game.ShotsFired = 0;
+        Game.Loaded = Game.Reserve = Game.ShotsFired = Game.Deaths = 0;
+        Game.Health = 100;
+        _sinceHurt = 100;
         _guest = guest;
 
         Session = new Node3D { Name = "Session" };
@@ -131,6 +162,16 @@ public partial class Main : Node3D
         {
             foreach (int id in data.Taken) _world.Taken.Add(id);
             foreach (var (key, open, sign) in data.Doors) _world.DoorStates[key] = (open, sign);
+            foreach (var s in data.Dropped) _world.AddDropped(s);
+            foreach (var kv in data.Turrets) _world.TurretHp[kv.Key] = kv.Value;
+            _world.ApplyBreakers(data.Breakers, false);
+            _world.Valve = data.Valve;
+            _world.Water = Mathf.Clamp(data.Water, 0, 1);
+            if (!guest) Game.Health = Mathf.Clamp(data.Health, 1, 100);
+            if (!guest)
+                for (int l = 0; l < data.Seen.Count && l < Map.LevelCount; l++)
+                    for (int i = 0; i < data.Seen[l].Length && i < Map.W * Map.H; i++)
+                        _world.Seen[l][i] = data.Seen[l][i] == '1';
         }
         if (_testing && data == null) _world.DoorStates[new Vector3I(17, 6, 0)] = (true, 1);
 
@@ -237,6 +278,13 @@ public partial class Main : Node3D
         foreach (var kv in Game.Counts) d.Counts[kv.Key] = kv.Value;
         d.Taken.AddRange(_world.Taken);
         foreach (var kv in _world.DoorStates) d.Doors.Add((kv.Key, kv.Value.open, kv.Value.sign));
+        d.Dropped.AddRange(_world.Dropped.Values);
+        foreach (var kv in _world.TurretHp) d.Turrets[kv.Key] = kv.Value;
+        d.Health = Game.Health;
+        d.Breakers = _world.BreakerMask;
+        d.Valve = _world.Valve;
+        d.Water = _world.Water;
+        foreach (var level in _world.Seen) d.Seen.Add(new string(level.Select(b => b ? '1' : '0').ToArray()));
         return d;
     }
 
@@ -342,8 +390,12 @@ public partial class Main : Node3D
     public override void _Process(double delta)
     {
         if (_player == null) return;
+        _world.See(_player.GlobalPosition);
+        // left alone for a while, you get your breath back
+        _sinceHurt += (float)delta;
+        if (_sinceHurt > 6f && Game.Health < 100) Game.Health = Mathf.Min(100, Game.Health + 7f * (float)delta);
         // the lower level is darker and the air is thicker
-        float depth = Mathf.Clamp(-_player.GlobalPosition.Y / Map.Drop, 0, 1);
+        float depth = Mathf.Clamp(-_player.GlobalPosition.Y / Map.Drop, 0, 2.3f);   // past 1 the lerps run on: darker and thicker again
         _env.AmbientLightEnergy = Mathf.Lerp(0.085f, 0.055f, depth);
         _env.FogDensity = Mathf.Lerp(0.020f, 0.030f, depth);
         _env.VolumetricFogDensity = Mathf.Lerp(0.024f, 0.036f, depth);
@@ -396,6 +448,176 @@ public partial class Main : Node3D
         Input.MouseMode = Input.MouseModeEnum.Captured;
     }
 
+    // ------------------------------------------------------------------ being shot
+    public void Hurt(float amount, Vector3 from)
+    {
+        if (_player == null || Game.Health <= 0) return;
+        Game.Health -= amount;
+        _sinceHurt = 0;
+        _hud.Hurt();
+        _player.Shake(0.5f);
+        Sfx.Flat(Sfx.Pick("hurt", 2), -3f, (float)GD.RandRange(0.92, 1.08));
+        if (Game.Health <= 0) Die();
+    }
+
+    /// <summary>Nobody dies down here. You wake up in the cell again, with whatever you were carrying.</summary>
+    void Die()
+    {
+        Game.Deaths++;
+        if (Game.State == GameState.Inventory) CloseInventory();
+        else if (Game.State == GameState.Map) CloseMap();
+        else if (Game.State == GameState.Panel) ClosePanel();
+        else if (Game.State == GameState.Reading) { CloseBook(); _justFound = true; EndInspect(); }
+        else if (Game.State == GameState.Inspecting) { _justFound = true; EndInspect(); }
+        if (_player.Gun.Drawn) _player.Gun.SetDrawn(false);
+        _player.Teleport(Map.Center(Map.StartCell.X, Map.StartCell.Y, Map.StartCell.Z) + new Vector3(-0.2f, 0, 0.5f), 180);
+        _world.UpdateAround(_player.GlobalPosition, true);
+        Game.Health = 100;
+        _sinceHurt = 100;
+        _hud.Blackout("You wake up again.");
+    }
+
+    // ------------------------------------------------------------------ putting things down, and throwing them
+    /// <summary>Drops the chosen thing at your feet, or throws it where you are looking.</summary>
+    void DropSelected(bool thrown)
+    {
+        int i = _hud.SelectedIndex;
+        if (i < 0 || i >= Game.Order.Count) return;
+        Discard(Game.Order[i], thrown);
+        if (thrown) CloseInventory();
+        else _hud.ShowInventory(i);
+    }
+
+    /// <summary>Takes the chosen thing into the free hand and goes back to the game, to throw it when ready.</summary>
+    void HoldSelected()
+    {
+        int i = _hud.SelectedIndex;
+        if (i < 0 || i >= Game.Order.Count) return;
+        var def = Game.Order[i];
+        CloseInventory();
+        Hold(def);
+    }
+
+    void Hold(ItemDef def)
+    {
+        if (_player.Gun.Drawn) _player.Gun.SetDrawn(false);
+        _player.SetInHand(def);
+        Sfx.Flat("rustle", -13f, 1.15f);
+        _hud.Flash($"{def.Name} in hand.   Click or T  throw   \u00b7   G  put down");
+    }
+
+    void ThrowHeld()
+    {
+        if (_player.InHand == null) { _hud.Flash("Your hand is empty.   Tab, then H to hold something"); return; }
+        if (_player.Gun.Drawn) { _hud.Flash("Put the pistol away first.   Q"); return; }
+        Discard(_player.InHand, true);
+    }
+
+    void Discard(ItemDef def, bool thrown)
+    {
+        int charge = Game.Remove(def);
+        // the next one of the same comes to hand, if there is one
+        if (_player.InHand == def) _player.SetInHand(Game.Counts.ContainsKey(def.Id) ? def : null);
+        if (!Game.HasPistol && _player.Gun.Drawn) _player.Gun.SetDrawn(false);
+        var space = _player.GetWorld3D().DirectSpaceState;
+        var eye = _player.Cam.GlobalPosition;
+        var fwd = -_player.Cam.GlobalTransform.Basis.Z;
+        if (thrown)
+        {
+            // start it just in front of the face, unless a wall is closer than that
+            var from = eye + fwd * 0.45f + Vector3.Down * 0.10f;
+            var wall = space.IntersectRay(PhysicsRayQueryParameters3D.Create(eye, eye + fwd * 0.65f, 1));
+            if (wall.Count > 0) from = eye + fwd * 0.05f + Vector3.Down * 0.10f;
+            var push = fwd * (def.Explosive ? 17f : def.Heavy ? 8.5f : 9.5f) + Vector3.Up * (def.Explosive ? 2.6f : 2.0f) + _player.Velocity * 0.6f;   // a bomb is thrown as if you meant it
+            var spin = new Vector3((float)GD.RandRange(-7, 7), (float)GD.RandRange(-7, 7), (float)GD.RandRange(-7, 7));
+            int id = _world.NextDropId();
+            Session.AddChild(new Thrown { Id = id, Def = def, Charge = charge, Push = push, Spin = spin, Position = from, Layer = World.LayerOf(Map.LevelOf(from.Y)) });
+            Net.SendThrew(id, def.Id, from, push, spin);
+            Sfx.Flat("rustle", -9f, 1.5f);
+            return;
+        }
+        var flat = new Vector3(fwd.X, 0, fwd.Z).Normalized();
+        var chest = _player.GlobalPosition + Vector3.Up * 0.9f;
+        var over = chest + flat * 0.65f;
+        if (space.IntersectRay(PhysicsRayQueryParameters3D.Create(chest, over, 1)).Count > 0) over = chest;
+        var floor = space.IntersectRay(PhysicsRayQueryParameters3D.Create(over, over + Vector3.Down * 2.5f, 1));
+        var at = floor.Count > 0 ? floor["position"].AsVector3() : _player.GlobalPosition;
+        var spawn = _world.DropAt(def.Id, at, (float)GD.RandRange(0, Mathf.Tau), charge);
+        Net.SendDropped(spawn);
+        Sfx.At(at, def.Heavy ? Sfx.Pick("thud", 2) : def.Metal ? "pickup_metal" : "pickup", -8f, 0.72f, 6f);
+    }
+
+    // ------------------------------------------------------------------ the breaker box
+    public void OpenPanel()
+    {
+        Game.State = GameState.Panel;
+        _hud.ShowPanel(true);
+        Sfx.Flat("latch", -10f, 1.2f);
+    }
+
+    void ClosePanel()
+    {
+        _hud.ShowPanel(false);
+        Game.State = GameState.Playing;
+    }
+
+    /// <summary>Throws breaker number `slot` (0 to 5, left to right) and says what, if anything, could be noticed.</summary>
+    void ThrowBreaker(int slot)
+    {
+        int circuit = Power.BoxOrder[slot];
+        bool on = !_world.Breakers[circuit];
+        _world.SetBreaker(circuit, on, true);
+        Net.SendBreakers(_world.BreakerMask);
+        Sfx.Flat("breaker", -3f, on ? 1.06f : 0.96f, "World");
+        bool lasers = _world.Breakers[Power.LaserA] || _world.Breakers[Power.LaserB];
+        _hud.Flash(circuit switch
+        {
+            Power.Lights => on ? "The lights come back. Most of them." : "The lights go out.",
+            Power.Pumps => on ? "The pumps start again, unwillingly." : "The pumps wind down. You had stopped hearing them.",
+            Power.Turrets => on ? "Something on the ceiling wakes up." : "Something on the ceiling lets go.",
+            Power.Kennels => on ? "The latches close again. Mostly." : "In the kennels, every latch opens at once.",
+            _ => on ? "Far off, a hum starts up." : lasers ? "Far off, a hum drops in pitch." : "Far off, a hum stops.",
+        });
+    }
+
+    // ------------------------------------------------------------------ the valve wall
+    /// <summary>Opens line number `i` of the valve wall, or closes it if it is the open one.</summary>
+    public void TurnValve(int i)
+    {
+        if (_world.Valve >= 0 && _world.Valve != i)
+        {
+            Sfx.Flat("latch", -8f, 0.7f);
+            _hud.Flash("It will not turn. Another one is open.");
+            return;
+        }
+        bool open = _world.Valve != i;
+        _world.SetValve(open ? i : -1, true);
+        Net.SendValve(_world.Valve, _world.Water);
+        if (!open) { _hud.Flash("The wheel comes back hard against its stop."); return; }
+        _hud.Flash(i switch
+        {
+            Cistern.Drain => _world.Water > 0 ? "Far below, a great deal of water begins to move." : "Air sighs down the pipe. Whatever it emptied is empty.",
+            Cistern.Fill => "The pipe goes cold under your hand. Water is going down it.",
+            2 => "The pipe knocks three times, and is quiet.",
+            4 => "A smell comes up out of the pipe. Nothing else does.",
+            _ => "Nothing. The wheel turns too easily.",
+        });
+    }
+
+    void OpenMap()
+    {
+        Game.State = GameState.Map;
+        _hud.ShowMap(Map.LevelOf(_player.GlobalPosition.Y));
+        Sfx.Flat("page", -10f, 0.85f);
+    }
+
+    void CloseMap()
+    {
+        _hud.HideMap();
+        Game.State = GameState.Playing;
+        Sfx.Flat("page", -12f, 1.1f);
+    }
+
     public void InspectSelected()
     {
         if (Game.State != GameState.Inventory) return;
@@ -443,7 +665,10 @@ public partial class Main : Node3D
         if (ev is InputEventMouseButton click)
         {
             if (click.Pressed && click.ButtonIndex == MouseButton.Left && Game.State == GameState.Playing && Input.MouseMode == Input.MouseModeEnum.Captured)
-                _player.Gun.Fire();
+            {
+                if (_player.InHand != null && !_player.Gun.Drawn) ThrowHeld();
+                else _player.Gun.Fire();
+            }
             return;
         }
         if (ev is not InputEventKey k || !k.Pressed || k.Echo) return;
@@ -457,13 +682,24 @@ public partial class Main : Node3D
                 else if (key == Key.F5) Save(_slot);
                 else if (key == Key.E) _player.Target?.Interact(_player);
                 else if (key == Key.Tab || key == Key.I) OpenInventory();
+                else if (key == Key.M) OpenMap();
                 else if (key == Key.F) _player.SetTorch(!_player.TorchOn);
                 else if (key == Key.Q || key == Key.Key1)
                 {
-                    if (Game.HasPistol) _player.Gun.SetDrawn(!_player.Gun.Drawn);
+                    if (Game.HasPistol)
+                    {
+                        _player.Gun.SetDrawn(!_player.Gun.Drawn);
+                        if (_player.Gun.Drawn) _player.SetInHand(null);   // one or the other
+                    }
                     else _hud.Flash("You have nothing to draw.");
                 }
                 else if (key == Key.R) _player.Gun.Reload();
+                else if (key == Key.T) ThrowHeld();
+                else if (key == Key.G)
+                {
+                    if (_player.InHand != null) Discard(_player.InHand, false);
+                    else _hud.Flash("Your hand is empty.");
+                }
                 else handled = false;
                 break;
             case GameState.Paused:
@@ -487,6 +723,24 @@ public partial class Main : Node3D
             case GameState.Inventory:
                 if (key == Key.Tab || key == Key.Escape || key == Key.I) CloseInventory();
                 else if (key == Key.E || key == Key.Enter) InspectSelected();
+                else if (key == Key.H) HoldSelected();
+                else if (key == Key.G) DropSelected(false);
+                else if (key == Key.T) DropSelected(true);
+                else handled = false;
+                break;
+            case GameState.Panel:
+                if (key == Key.E || key == Key.Escape || key == Key.Tab) ClosePanel();
+                else if (key >= Key.Key1 && key <= Key.Key6) ThrowBreaker((int)(key - Key.Key1));
+                else handled = false;
+                break;
+            case GameState.Map:
+                if (key == Key.M || key == Key.Escape || key == Key.Tab) CloseMap();
+                else if (key == Key.Pageup || key == Key.Pagedown || key == Key.Up || key == Key.Down)
+                {
+                    bool down = key == Key.Pagedown || key == Key.Down;
+                    _hud.ShowMap(Mathf.Clamp(_hud.MapLevel + (down ? 1 : -1), 0, Map.LevelCount - 1));
+                    Sfx.Flat("page", -10f);
+                }
                 else handled = false;
                 break;
             case GameState.Reading:
@@ -534,6 +788,30 @@ public partial class Main : Node3D
         if (dir.EndsWith("save"))
         {
             await RunSaveTest();
+            GetTree().Quit();
+            return;
+        }
+        if (dir.EndsWith("drop"))
+        {
+            await RunDropTest(dir);
+            GetTree().Quit();
+            return;
+        }
+        if (dir.EndsWith("cistern"))
+        {
+            await RunCisternTest(dir);
+            GetTree().Quit();
+            return;
+        }
+        if (dir.EndsWith("laser"))
+        {
+            await RunLaserTest(dir);
+            GetTree().Quit();
+            return;
+        }
+        if (dir.EndsWith("turret"))
+        {
+            await RunTurretTest(dir);
             GetTree().Quit();
             return;
         }
@@ -764,6 +1042,404 @@ public partial class Main : Node3D
     }
 
     /// <summary>Save, change everything, load, and check that what comes back is what was saved.</summary>
+    /// <summary>Turns the player to look straight at a point.</summary>
+    void AimAt(Vector3 target)
+    {
+        var d = target - _player.Cam.GlobalPosition;
+        _player.Teleport(_player.GlobalPosition, Mathf.RadToDeg(Mathf.Atan2(-d.X, -d.Z)), Mathf.RadToDeg(Mathf.Atan2(d.Y, new Vector2(d.X, d.Z).Length())));
+    }
+
+    async Task RunDropTest(string dir)
+    {
+        // put a book down and pick it up again
+        var book = _world.Pickups.Values.First(p => p.Spawn.Cell == Map.StartCell);
+        book.Interact(_player);
+        EndInspect();
+        var def = Game.Order[0];
+        Discard(def, false);
+        await Frames(10);
+        var lying = _world.Pickups.Values.FirstOrDefault(p => p.Spawn.Id >= 1000);
+        bool dropped = Game.Order.Count == 0 && _world.Dropped.Count == 1 && lying != null;
+        _player.Teleport(_player.GlobalPosition, 180, -55);
+        await Frames(30);
+        await Shot(dir, "a_dropped");
+        lying?.Interact(_player);
+        EndInspect();
+        await Frames(5);
+        bool back = Game.Order.Count == 1 && _world.Dropped.Count == 0;
+        GD.Print($"DROP TEST: {(dropped && back ? "put a book down and picked it up again" : "FAILED")}  dropped={dropped} back={back}");
+
+        // a pistol keeps what was in it
+        Game.Take(Items.All["pistol"]);
+        EndInspect();
+        _player.Teleport(_player.GlobalPosition, 180, 0);
+        _player.Gun.SetDrawn(true);
+        await Frames(50);
+        for (int i = 0; i < 2; i++) { _player.Gun.Fire(); await Frames(30); }
+        Discard(Items.All["pistol"], false);
+        await Frames(10);
+        bool gone = !Game.HasPistol && !_player.Gun.Drawn;
+        _world.Pickups.Values.FirstOrDefault(p => p.Spawn.Id >= 1000 && p.Spawn.Item == "pistol")?.Interact(_player);
+        EndInspect();
+        GD.Print($"DROP TEST: {(gone && Game.HasPistol && Game.Loaded == 5 ? "the pistol came back with the 5 rounds it had" : "FAILED")}  gone={gone} loaded={Game.Loaded}");
+
+        // throw a can down the hall
+        Game.Take(Items.All["can"]);
+        EndInspect();
+        Go(15.6f, 21.2f, -90, 4, 0, false);
+        await Frames(30);
+        var stood = _player.GlobalPosition;
+        Discard(Items.All["can"], true);
+        await Frames(14);
+        await Shot(dir, "b_in_the_air");
+        await Until(() => _world.Dropped.Count == 1, 12);
+        var can = _world.Dropped.Values.FirstOrDefault();
+        float far = can == null ? 0 : (Map.Center(can.Cell.X, can.Cell.Y, can.Cell.Z) + can.Pos).DistanceTo(stood);
+        GD.Print($"THROW TEST: {(can != null && far > 3 ? "the can landed down the hall and can be picked up" : "FAILED")}  distance={far:0.0} m");
+        await Frames(20);
+        await Shot(dir, "c_landed");
+
+        // the map, after walking about a little
+        foreach (var (x, z) in new[] { (18f, 21f), (33f, 21f), (33f, 30f), (45f, 30f), (60f, 21f), (60f, 12f), (33f, 39f), (9f, 12f) })
+        {
+            Go(x, z, 0);
+            await Frames(3);
+        }
+        Go(15.6f, 21.2f, -90);
+        await Frames(10);
+        OpenMap();
+        await Frames(10);
+        await Shot(dir, "d_map");
+        int seen = _world.Seen[0].Count(b => b);
+        _hud.ShowMap(1);
+        await Frames(10);
+        await Shot(dir, "e_map_lower");
+        CloseMap();
+        GD.Print($"MAP TEST: {(seen > 40 && seen < Map.W * Map.H / 2 ? "the map shows where the player has been and nowhere else" : "FAILED")}  cells seen={seen}");
+
+        // all of it survives a save
+        const int slot = 3;
+        string keep = SaveGame.Exists(slot) ? FileAccess.GetFileAsString(SaveGame.Path(slot)) : null;
+        var before = Snapshot();
+        SaveGame.Write(slot, before);
+        var after = SaveGame.Read(slot);
+        bool same = after != null && after.Dropped.Count == before.Dropped.Count && after.Dropped[0].Item == "can"
+            && after.Dropped[0].Pos.DistanceTo(before.Dropped[0].Pos) < 0.01f && after.Seen.SequenceEqual(before.Seen);
+        if (keep != null) { using var f = FileAccess.Open(SaveGame.Path(slot), FileAccess.ModeFlags.Write); f.StoreString(keep); }
+        else SaveGame.Delete(slot);
+        GD.Print($"SAVE TEST: {(same ? "dropped things and the map are saved and read back" : "FAILED")}");
+    }
+
+    async Task RunLaserTest(string dir)
+    {
+        float gateX = Power.GateCell.X * Map.Cell + 1.42f, gateZ = Power.GateCell.Y * Map.Cell;
+        // the glow from the south hall, then the gate itself
+        Go(54f, 66f, -90, 0, 1, false);
+        await Frames(40);
+        await Shot(dir, "a_from_the_hall");
+        Go(gateX - 2.6f, gateZ, -90, -4, 1, false);
+        await Frames(40);
+        await Shot(dir, "b_gate");
+        Input.ActionPress("forward");
+        await Frames(110);
+        Input.ActionRelease("forward");
+        bool blocked = _player.GlobalPosition.X < gateX && Game.Health < 100 && Map.LevelOf(_player.GlobalPosition.Y) == 1;
+        GD.Print($"LASER TEST: {(blocked ? "the lasers stop the player and burn" : "FAILED")}  x={_player.GlobalPosition.X:0.00} gate={gateX:0.00} health={Game.Health:0}");
+        Game.Health = 100;
+
+        // the cables overhead, and the box they come from
+        Go(63f, 36f, 90, 32, 1, true);
+        await Frames(40);
+        await Shot(dir, "c_cables");
+        Go(Power.BoxCell.X * Map.Cell, Power.BoxCell.Y * Map.Cell + 0.3f, 0, 4, 1, true);
+        await Frames(40);
+        await Shot(dir, "d_box");
+        bool aimed = _player.Target is BreakerBox;
+        _player.Target?.Interact(_player);
+        await Frames(10);
+        await Shot(dir, "e_panel");
+        GD.Print($"LASER TEST: {(aimed && Game.State == GameState.Panel ? "the breaker box opens when used" : "FAILED to open the box")}");
+
+        // one of the two circuits: some beams go, the gate still holds
+        ThrowBreaker(System.Array.IndexOf(Power.BoxOrder, Power.LaserA));
+        if (Game.State == GameState.Panel) ClosePanel();
+        Go(gateX - 2.6f, gateZ, -90, -4, 1, false);
+        await Frames(40);
+        await Shot(dir, "f_half_off");
+        Input.ActionPress("forward");
+        await Frames(80);
+        Input.ActionRelease("forward");
+        bool still = _player.GlobalPosition.X < gateX;
+        Game.Health = 100;
+
+        // both: the way down is open
+        ThrowBreaker(System.Array.IndexOf(Power.BoxOrder, Power.LaserB));
+        Go(gateX - 2.6f, gateZ, -90, -4, 1, false);
+        await Frames(40);
+        await Shot(dir, "g_off");
+        Input.ActionPress("forward");
+        await Until(() => _player.GlobalPosition.Y < Map.FloorY(2) + 0.3f && _player.GlobalPosition.X > gateX + 6.5f, 12);
+        Input.ActionRelease("forward");
+        await Frames(30);
+        bool down = Map.LevelOf(_player.GlobalPosition.Y) == 2 && _player.IsOnFloor();
+        GD.Print($"LASER TEST: {(still && down ? "one breaker is not enough; with both off the player walked down to level -11" : "FAILED")}  still={still} down={down} pos={_player.GlobalPosition}");
+        await Shot(dir, "h_level_11");
+        Go(84f, 54f, 0, 0, 2, true);
+        await Frames(60);
+        await Shot(dir, "i_level_11_hall");
+
+        // the other breakers do other things
+        ThrowBreaker(System.Array.IndexOf(Power.BoxOrder, Power.Lights));
+        ThrowBreaker(System.Array.IndexOf(Power.BoxOrder, Power.Turrets));
+        Go(45f, 36f, -90, 0, 1, false);
+        await Frames(60);
+        await Shot(dir, "j_lights_out");
+        bool dark = Lamp.All.Count > 0;
+        var before = Snapshot();
+        GD.Print($"LASER TEST: breakers saved as {before.Breakers} (lights, turrets and both laser circuits off = {63 - 1 - 2 - 8 - 16})  {(before.Breakers == 36 && dark ? "ok" : "FAILED")}");
+    }
+
+    async Task RunCisternTest(string dir)
+    {
+        // the valve wall on -9
+        Go(Cistern.ValveCell.X * Map.Cell + 1.5f, Cistern.ValveCell.Y * Map.Cell + 0.9f, 0, 2, 0, true);
+        await Frames(40);
+        await Shot(dir, "a_valve_wall");
+        Go(Cistern.ValveCell.X * Map.Cell + Cistern.ValveX[Cistern.Drain], Cistern.ValveCell.Y * Map.Cell - 0.1f, 0, -18, 0, true);
+        await Frames(20);
+        await Shot(dir, "b_wheel");
+        bool aimed = _player.Target is ValveWheel w && w.Index == Cistern.Drain;
+        TurnValve(0);
+        TurnValve(Cistern.Drain);
+        bool refused = _world.Valve == 0;
+        TurnValve(0);
+        bool closed = _world.Valve == -1;
+        _player.Target?.Interact(_player);
+        await Frames(120);
+        GD.Print($"CISTERN TEST: {(aimed && refused && closed && _world.Valve == Cistern.Drain && _world.Water < 1 ? "one valve at a time; the right one starts the water going" : "FAILED")}  aimed={aimed} refused={refused} closed={closed} valve={_world.Valve} water={_world.Water:0.000}");
+        TurnValve(Cistern.Drain);
+        _world.Water = 1;
+
+        // the gallery, flooded
+        Turret.Blind = true;   // look first, be shot at afterwards
+        Go(17 * Map.Cell, 16 * Map.Cell, -90, -12, Cistern.Top, false);
+        await Frames(60);
+        await Shot(dir, "c_gallery_flooded");
+        Go(17 * Map.Cell, 17.2f * Map.Cell, -70, -30, Cistern.Top, true);
+        await Frames(30);
+        await Shot(dir, "d_water_and_riser");
+        Go(22.4f * Map.Cell, 16 * Map.Cell, -90, -25, Cistern.Top, true);
+        await Frames(30);
+        await Shot(dir, "e_table_and_book");
+        bool book = _world.Pickups.Values.Any(p => p.Spawn.Item == "book_pipes");
+
+        // the stair is shut by the water
+        Go(17 * Map.Cell, 14 * Map.Cell, -90, -10, Cistern.Top, false);
+        await Frames(10);
+        Input.ActionPress("forward");
+        await Frames(240);
+        Input.ActionRelease("forward");
+        float held = _player.GlobalPosition.Y - Map.FloorY(Cistern.Bottom);
+        GD.Print($"CISTERN TEST: {(book && held > 1.2f && held < 3.9f ? "the book is on the table; the water stops you part way down the stair" : "FAILED")}  book={book} height above the floor={held:0.00}");
+        await Shot(dir, "f_stopped_on_the_stair");
+
+        // drain it
+        TurnValve(Cistern.Drain);
+        _world.Water = 0.5f;
+        await Frames(30);
+        Go(17 * Map.Cell, 16 * Map.Cell, -90, -20, Cistern.Top, false);
+        await Frames(30);
+        await Shot(dir, "g_half_drained");
+        _world.Water = 0.02f;
+        await Until(() => _world.Water <= 0, 5);
+        await Frames(20);
+        await Shot(dir, "h_drained");
+        Go(17 * Map.Cell, 14 * Map.Cell, -90, -10, Cistern.Top, false);
+        await Frames(10);
+        Input.ActionPress("forward");
+        await Until(() => _player.GlobalPosition.X > 20.2f * Map.Cell, 12);
+        Input.ActionRelease("forward");
+        await Frames(20);
+        bool down = Map.LevelOf(_player.GlobalPosition.Y) == Cistern.Bottom && _player.IsOnFloor();
+        GD.Print($"CISTERN TEST: {(_world.Water <= 0 && down ? "drained, and the player walked down to the floor of -12" : "FAILED")}  water={_world.Water:0.000} y={_player.GlobalPosition.Y:0.00}");
+        // and back up, and off the top of the flight
+        _player.Teleport(_player.GlobalPosition, 90, 10);
+        Input.ActionPress("forward");
+        await Until(() => _player.GlobalPosition.X < 16.9f * Map.Cell, 14);
+        Input.ActionRelease("forward");
+        bool up = _player.GlobalPosition.X < 16.9f * Map.Cell && Map.LevelOf(_player.GlobalPosition.Y) == Cistern.Top;
+        GD.Print($"CISTERN TEST: {(up ? "walked back up the flight and off it onto the gallery" : "FAILED: stuck on the stair")}  pos={_player.GlobalPosition}");
+        Go(19 * Map.Cell, 16 * Map.Cell, -90, 8, Cistern.Bottom, true);
+        await Frames(30);
+        await Shot(dir, "i_tripod_and_door");
+
+        // the tripod
+        Turret.Blind = false;
+        Go(17 * Map.Cell, 16 * Map.Cell, -90, -8, Cistern.Top, false);
+        await Frames(5);
+        var big = _world.Turrets.TryGetValue(World.BigTurret, out var tb) ? tb : null;
+        if (big == null) { GD.Print("CISTERN TEST: FAILED, no tripod"); return; }
+        Game.Health = 100;
+        await Until(() => big.ShotsFired >= 2, 8);
+        await Shot(dir, "j_tripod_firing");
+        await Until(() => Game.Health < 100 || big.ShotsFired >= 16, 8);
+        float after = Game.Health;
+        GD.Print($"CISTERN TEST: {(big.ShotsFired > 0 && after < 100 ? "the tripod saw the player across the cistern, fired and hit" : "FAILED")}  shots={big.ShotsFired} health={after:0} hp={big.Hp}");
+        Game.Health = 100;
+
+        // a bomb goes a good way: from the gallery rail to the far wall
+        Turret.Blind = true;
+        Go(17.3f * Map.Cell, 13 * Map.Cell, -90, 12, Cistern.Top, false);
+        await Frames(10);
+        Game.Take(Items.All["bomb"]);
+        EndInspect();
+        Hold(Items.All["bomb"]);
+        float far = 0;
+        var seenAt = _player.GlobalPosition;
+        ThrowHeld();
+        for (int f = 0; f < 240; f++)
+        {
+            await Frames(1);
+            var flying = Session.GetChildren().OfType<Thrown>().FirstOrDefault();
+            if (flying == null) break;
+            far = Mathf.Max(far, new Vector2(flying.GlobalPosition.X - seenAt.X, flying.GlobalPosition.Z - seenAt.Z).Length());
+        }
+        GD.Print($"CISTERN TEST: {(far > 14 ? "a thrown bomb carries a good distance" : "FAILED: short throw")}  {far:0.0} m");
+        await Frames(30);
+        Game.Health = 100;
+
+        // two tin bombs do for it
+        Go(19.2f * Map.Cell, 16 * Map.Cell, -90, 0, Cistern.Bottom, true);
+        await Frames(10);
+        for (int i = 0; i < 3 && big.Hp > 0; i++)
+        {
+            Game.Health = 100;
+            Game.Take(Items.All["bomb"]);
+            EndInspect();
+            Hold(Items.All["bomb"]);
+            AimAt(big.Eye + Vector3.Down * 0.45f);
+            await Frames(i == 0 ? 25 : 5);
+            if (i == 0) await Shot(dir, "j2_bomb_in_hand");
+            int before = big.Hp;
+            ThrowHeld();
+            await Until(() => big.Hp < before, 3);
+            if (i == 0) { await Frames(3); await Shot(dir, "j3_explosion"); }
+            await Frames(30);
+        }
+        GD.Print($"CISTERN TEST: {(big.Hp == 0 ? "tin bombs destroyed the tripod" : "FAILED to bomb it")}  hp={big.Hp} health={Game.Health:0} dropped={_world.Dropped.Count}");
+        Turret.Blind = false;
+        Game.Health = 100;
+        Go(13 * Map.Cell, 16 * Map.Cell - 0.2f, 180, 2, Cistern.Top, true);
+        await Frames(30);
+        await Shot(dir, "j4_drawing");
+
+        // the rest of -12: more guns
+        int guns = World.TurretCells.Count(c => c.Z == Cistern.Bottom) - 1;
+        Go(25 * Map.Cell, 14 * Map.Cell, 0, 6, Cistern.Bottom, true);
+        await Frames(40);
+        await Shot(dir, "k_level_12_hall");
+        GD.Print($"CISTERN TEST: level -12 has {guns} ceiling guns; {_world.Turrets.Count} are awake near here");
+        // out of bombs with none lying about: one is left at a cache
+        while (Game.Counts.ContainsKey("bomb")) Game.Remove(Items.All["bomb"]);
+        foreach (var s in _world.Lying("bomb")) _world.MarkTaken(s.Id);
+        int lying = _world.Dropped.Count;
+        bool left = _world.Resupply(0, true);
+        bool again = _world.Resupply(0, true);
+        GD.Print($"CISTERN TEST: {(left && !again && _world.Dropped.Count == lying + 1 ? "with no bombs to be had, one was left at a cache, and only one" : "FAILED to resupply")}  left={left} again={again}");
+        var snap = Snapshot();
+        GD.Print($"CISTERN TEST: {(snap.Valve == Cistern.Drain && snap.Water <= 0 ? "valve and water level saved" : "FAILED to save")}  valve={snap.Valve} water={snap.Water:0.00}");
+    }
+
+    async Task RunTurretTest(string dir)
+    {
+        // walk into view of the turret in the long hall and let it shoot
+        Go(69f, 21f, -90, 8, 0, false);
+        await Frames(20);
+        var turret = _world.Turrets.TryGetValue(0, out var t0) ? t0 : null;
+        if (turret == null) { GD.Print("TURRET TEST: FAILED, no turret in the long hall"); return; }
+        await Until(() => turret.ShotsFired >= 2, 8);
+        await Shot(dir, "a_firing");
+        Go(74.6f, 21f, -90, 30, 0, true);
+        await Frames(25);
+        await Shot(dir, "a_close");
+        Game.Health = 100;
+        Go(69f, 21f, -90, 8, 0, false);
+        await Until(() => Game.Health < 100 || turret.ShotsFired >= 12, 10);
+        GD.Print($"TURRET TEST: {(turret.ShotsFired > 0 && Game.Health < 100 ? "the turret saw the player, fired and hit" : "FAILED")}  shots={turret.ShotsFired} health={Game.Health:0}");
+        await Shot(dir, "b_hit");
+
+        // shoot it dead
+        Game.Take(Items.All["pistol"]);
+        EndInspect();
+        _player.Gun.SetDrawn(true);
+        await Frames(50);
+        for (int i = 0; i < 7 && turret.Hp > 0; i++)
+        {
+            Game.Health = 100;
+            AimAt(turret.Eye);
+            await Frames(6);
+            _player.Gun.Fire();
+            if (i == 0) { await Frames(5); await Shot(dir, "b2_sparks"); }
+            await Frames(24);
+        }
+        // two pulls of the trigger a twelfth of a second apart are two shots
+        int rounds = Game.ShotsFired;
+        _player.Gun.Fire();
+        await Frames(5);
+        _player.Gun.Fire();
+        GD.Print($"TURRET TEST: {(Game.ShotsFired == rounds + 2 ? "the pistol fires as fast as it is clicked" : "FAILED rapid fire")}  {Game.ShotsFired - rounds} of 2");
+        int fired = turret.ShotsFired;
+        await Frames(90);
+        GD.Print($"TURRET TEST: {(turret.Hp == 0 && turret.ShotsFired == fired ? "three pistol rounds killed it, and it stopped firing" : "FAILED")}  hp={turret.Hp} rounds used={Game.ShotsFired}");
+        await Shot(dir, "c_dead");
+        Go(74.6f, 21f, -90, 30, 0, true);
+        await Frames(20);
+        turret.Sparks(34);
+        await Frames(6);
+        await Shot(dir, "c2_sparks_close");
+        await Frames(8);
+        await Shot(dir, "c3_sparks_later");
+
+        // a lump of concrete does for the next one in a single throw
+        _player.Gun.SetDrawn(false);
+        Go(33f, 42.5f, 180, 0, 0, false);
+        await Frames(20);
+        var second = _world.Turrets.TryGetValue(1, out var t1) ? t1 : null;
+        if (second == null) { GD.Print("TURRET TEST: FAILED, no second turret"); return; }
+        for (int i = 0; i < 4 && second.Hp > 0; i++)
+        {
+            Game.Health = 100;
+            Game.Take(Items.All["chunk"]);
+            EndInspect();
+            AimAt(second.Eye + Vector3.Up * (0.75f + 0.25f * i));
+            await Frames(i == 0 ? 25 : 4);
+            if (i == 0)
+            {
+                await Shot(dir, "d0_concrete_in_hand");
+                GD.Print($"TURRET TEST: {(_player.InHand?.Id == "chunk" && Game.State == GameState.Playing ? "concrete went into the hand when picked up, and is carried while aiming" : "FAILED to hold")}");
+                // a real left click throws it
+                int had = Game.Counts.TryGetValue("chunk", out int nn) ? nn : 0;
+                Input.MouseMode = Input.MouseModeEnum.Captured;
+                _Input(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true });
+                int has = Game.Counts.TryGetValue("chunk", out int mm) ? mm : 0;
+                GD.Print($"TURRET TEST: {(has == had - 1 ? "left click throws what is in the hand" : "FAILED: click did not throw")}  {had} -> {has}");
+            }
+            else ThrowHeld();
+            if (i == 0) { await Frames(10); await Shot(dir, "d_concrete_thrown"); }
+            await Until(() => second.Hp == 0, 2.5);
+        }
+        GD.Print($"TURRET TEST: {(second.Hp == 0 ? "a thrown lump of concrete destroyed a turret" : "FAILED")}  hp={second.Hp}");
+        await Frames(30);
+        await Shot(dir, "e_smashed");
+
+        // and being shot to nothing puts you back in the cell
+        Game.Health = 100;
+        Hurt(500, Vector3.Zero);
+        await Frames(10);
+        var home = Map.Center(Map.StartCell.X, Map.StartCell.Y, Map.StartCell.Z);
+        GD.Print($"DEATH TEST: {(Game.Deaths == 1 && Game.Health == 100 && _player.GlobalPosition.DistanceTo(home) < 2 ? "woke up in the cell again, still carrying everything" : "FAILED")}  carried={Game.Counts.Values.Sum()}");
+    }
+
     async Task RunSaveTest()
     {
         const int slot = 3;
@@ -851,6 +1527,17 @@ public partial class Main : Node3D
             await Frames(70);
             Input.ActionRelease("forward");
             _player.Teleport(new Vector3(18.4f, 0, 21), 90, 0);
+            // shoot the other player once, and throw a can past them
+            await Until(() => Net.Mate != null && Net.Mate.GlobalPosition.DistanceTo(_player.GlobalPosition) < 6, 20);
+            await Frames(40);
+            if (Net.Mate != null) AimAt(Net.Mate.GlobalPosition + Vector3.Up * 1.2f);
+            await Frames(6);
+            _player.Gun.Fire();
+            await Frames(30);
+            Game.Take(Items.All["can"]);
+            EndInspect();
+            Discard(Items.All["can"], true);
+            ThrowBreaker(System.Array.IndexOf(Power.BoxOrder, Power.LaserA));
             GD.Print($"NET TEST HOST: acted (took item {id}), guest poses received={Net.PosesReceived} mate={(Net.Mate != null)}");
             // wait for the guest's pickup itself, not for a number of frames: the two instances run at different rates
             await Until(() => Net.TakesReceived >= 1, 90);
@@ -867,9 +1554,12 @@ public partial class Main : Node3D
                 await Frames(55);
                 await Shot(dir, $"guest_{i}");
             }
-            await Until(() => Net.TakesReceived >= 1 && Net.DoorEvents >= 1 && Net.ShotsHeard >= 1 && Net.PosesReceived > 20, 60);
+            await Until(() => Net.TakesReceived >= 1 && Net.DoorEvents >= 1 && Net.ShotsHeard >= 2 && Net.PosesReceived > 20 && Net.HitsTaken >= 1 && _world.Dropped.Count >= 1 && Net.BreakerEvents >= 1, 60);
             bool sawBook = !_world.Pickups.Values.Any(p => p.Spawn.Cell == Map.StartCell) && Net.TakesReceived == 1;
-            bool ok = Net.PosesReceived > 20 && Net.Mate != null && sawBook && Net.DoorEvents >= 1 && Net.ShotsHeard == 1;
+            bool ok = Net.PosesReceived > 20 && Net.Mate != null && sawBook && Net.DoorEvents >= 1 && Net.ShotsHeard >= 1;
+            bool fought = Net.HitsTaken >= 1 && Game.Health < 100 && Net.ThrowsSeen >= 1 && _world.Dropped.Count >= 1;
+            GD.Print($"NET TEST GUEST: {(Net.BreakerEvents >= 1 && !_world.Breakers[Power.LaserA] ? "saw the host throw a breaker" : "FAILED to see the breaker thrown")}");
+            GD.Print($"NET TEST GUEST: {(fought ? "was shot by the host, and saw the can they threw land" : "FAILED the shooting and throwing part")}  hits={Net.HitsTaken} health={Game.Health:0} throws={Net.ThrowsSeen} lying about={_world.Dropped.Count}");
             GD.Print($"NET TEST GUEST: {(ok ? "saw the host move, take the book, work a door and fire" : "FAILED")}  poses={Net.PosesReceived} takes={Net.TakesReceived} doors={Net.DoorEvents} shots={Net.ShotsHeard} mate={(Net.Mate != null)}");
             // and the other direction: the guest takes something, the host should lose it too
             var mine = _world.Pickups.Values.FirstOrDefault();

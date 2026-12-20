@@ -12,6 +12,8 @@ public class Spawn
     public Vector3 Pos;     // relative to the cell centre
     public float Yaw;
     public string Item;
+    /// <summary>Rounds in it, for something that was dropped; -1 means as found.</summary>
+    public int Charge = -1;
 }
 
 public struct Prop
@@ -31,7 +33,8 @@ public partial class World : Node3D
 {
     public static World I;
     public const int Radius = 12;
-    public const uint BothLayers = 5;
+    /// <summary>Every level's layer at once (the name is from when there were two).</summary>
+    public const uint BothLayers = 117;
     /// <summary>What the player holds draws on its own layer: every lamp lights it, the torch beside it does not.</summary>
     public const uint HandLayer = 8;
     const float Half = Map.Cell / 2;
@@ -47,20 +50,290 @@ public partial class World : Node3D
     public readonly Dictionary<Vector3I, Door> Doors = new();
     public readonly Dictionary<int, Pickup> Pickups = new();
     readonly Dictionary<Vector3I, List<Spawn>> _spawns = new();
+    /// <summary>Things the players have put down or thrown, by id (1000 and up).</summary>
+    public readonly Dictionary<int, Spawn> Dropped = new();
+    /// <summary>Where the ceiling guns are: x, y, level. The number of each is its place in this list.</summary>
+    public static readonly Vector3I[] TurretCells =
+    {
+        new(26, 7, 0), new(11, 16, 0), new(20, 21, 0), new(14, 7, 1), new(23, 18, 1), new(9, 12, 1), new(20, 3, 1), new(22, 14, 2),
+        // the tripod in the cistern, then the ceiling guns of level -12
+        new(21, 16, 4),
+        new(25, 8, 4), new(25, 20, 4), new(14, 11, 4), new(8, 11, 4), new(2, 6, 4), new(2, 17, 4), new(14, 5, 4), new(14, 18, 4),
+        new(20, 21, 4), new(8, 2, 4), new(20, 2, 4), new(29, 12, 4), new(8, 23, 4), new(22, 23, 4), new(20, 11, 4),
+    };
+    public const int BigTurret = 8;
+    /// <summary>Where somebody has scratched the tripod on a wall: the cell, and which of its sides (N E S W).</summary>
+    public static readonly (Vector3I cell, int dir)[] Drawings =
+    {
+        (new(18, 16, 0), 2), (new(20, 23, 1), 3), (new(10, 15, 2), 3), (new(14, 15, 3), 1), (new(13, 16, 3), 2), (new(24, 16, 4), 0),
+    };
+    /// <summary>Which line of the valve wall is open (-1: none), and how full the cistern is (1 full, 0 empty).</summary>
+    public int Valve = -1;
+    public float Water = 1f;
+    public bool WaterMoving => (Valve == Cistern.Drain && Water > 0) || (Valve == Cistern.Fill && Water < 1);
 
-    public static uint LayerOf(int level) => level == 0 ? 1u : 4u;
+    public void SetValve(int valve, bool effects)
+    {
+        if (Valve == valve) return;
+        Valve = valve;
+        if (!effects || Player.I == null) return;
+        var at = Map.Center(Cistern.ValveCell.X, Cistern.ValveCell.Y, Cistern.ValveCell.Z) + new Vector3(1.5f, 1.2f, -0.9f);
+        Sfx.At(at, "valve_turn", 0f, (float)GD.RandRange(0.92, 1.06), 6f);
+        if (valve == 2) Sfx.At(at, "pipe_knock", 2f, 1f, 10f);
+    }
+    /// <summary>Turrets that have been hit: how much is left of them. Missing means untouched.</summary>
+    public readonly Dictionary<int, int> TurretHp = new();
+    public readonly Dictionary<int, Turret> Turrets = new();
+    /// <summary>The six circuits of the breaker box (see Power): true is on.</summary>
+    public readonly bool[] Breakers = { true, true, true, true, true, true };
+    public BreakerBox Box;
+    public LaserGate Gate;
+    /// <summary>For each cell a cable passes through: which circuit, and the sides it comes in and leaves by (-1: it starts or ends here).</summary>
+    readonly Dictionary<Vector3I, List<(int circuit, int from, int to)>> _cables = new();
+
+    public int BreakerMask
+    {
+        get
+        {
+            int m = 0;
+            for (int i = 0; i < Power.Count; i++) if (Breakers[i]) m |= 1 << i;
+            return m;
+        }
+    }
+
+    /// <summary>Sets every circuit at once (a saved game, or what the other player did).</summary>
+    public void ApplyBreakers(int mask, bool effects)
+    {
+        for (int i = 0; i < Power.Count; i++) SetBreaker(i, (mask & (1 << i)) != 0, effects);
+    }
+
+    public void SetBreaker(int circuit, bool on, bool effects)
+    {
+        if (Breakers[circuit] == on) return;
+        Breakers[circuit] = on;
+        if (Box != null && IsInstanceValid(Box)) Box.Refresh();
+        if (Gate != null && IsInstanceValid(Gate)) Gate.Refresh();
+        if (circuit == Power.Lights)
+            foreach (var lamp in Lamp.All) lamp.Power();
+        if (!effects || Player.I == null || Map.LevelOf(Player.I.GlobalPosition.Y) != Power.BoxCell.Z) return;
+        var end = Power.Ends[circuit];
+        var at = Map.Center(end.X, end.Y, end.Z) + Vector3.Up * 1.5f;
+        if (circuit == Power.Lights && !on) Sfx.Flat("powerdown", -8f);
+        else if (circuit == Power.Pumps || ((circuit == Power.LaserA || circuit == Power.LaserB) && !on)) Sfx.At(at, "powerdown", 2f, on ? 1.5f : 1f, 20f, 3000f);
+        else if (circuit == Power.Kennels)
+        {
+            Sfx.At(at, "gate_rattle", 4f, 0.9f, 22f, 4000f);
+            if (!on) Sfx.At(at, Sfx.Pick("howl", 2), 6f, 1f, 30f, 3000f);
+        }
+    }
+
+    /// <summary>Lays the six cables: shortest way through the halls from the box to whatever each one feeds.</summary>
+    void RouteCables()
+    {
+        var from = new Dictionary<Vector3I, int>();
+        var queue = new Queue<Vector3I>();
+        from[Power.BoxCell] = -1;
+        queue.Enqueue(Power.BoxCell);
+        while (queue.Count > 0)
+        {
+            var k = queue.Dequeue();
+            for (int d = 0; d < 4; d++)
+            {
+                var n = new Vector3I(k.X + Map.Dirs[d].X, k.Y + Map.Dirs[d].Y, k.Z);
+                char c = Map.At(n.X, n.Y, n.Z);
+                if (from.ContainsKey(n) || Map.Solid(c) || Map.Stair(c) || c == 'c' || Map.EdgeBetween(k.X, k.Y, k.Z, d) != Map.Edge.None) continue;
+                from[n] = (d + 2) % 4;   // the side of n that faces back toward the box
+                queue.Enqueue(n);
+            }
+        }
+        for (int circuit = 0; circuit < Power.Count; circuit++)
+        {
+            var k = Power.Ends[circuit];
+            if (!from.ContainsKey(k)) continue;
+            int leave = -1;
+            while (true)
+            {
+                int back = from[k];
+                if (!_cables.TryGetValue(k, out var list)) _cables[k] = list = new List<(int, int, int)>();
+                list.Add((circuit, back, leave));
+                if (back < 0) break;
+                k = new Vector3I(k.X + Map.Dirs[back].X, k.Y + Map.Dirs[back].Y, k.Z);
+                leave = (back + 2) % 4;
+            }
+        }
+    }
+
+    void BuildCables(Node3D node, Vector3I key, List<(int circuit, int from, int to)> runs, uint layer)
+    {
+        const float y = Power.CableY;
+        Vector3 Edge(int dir, float o) => dir switch
+        {
+            0 => new Vector3(o, y, -Half), 2 => new Vector3(o, y, Half), 1 => new Vector3(Half, y, o), _ => new Vector3(-Half, y, o),
+        };
+        // a hanger for the bundle
+        Power.Wire(node, Power.Count, new Vector3(-0.19f, y + 0.024f, -0.19f), new Vector3(0.19f, y + 0.024f, 0.19f), layer, 0.012f);
+        Power.Wire(node, Power.Count, new Vector3(0, y + 0.024f, 0), new Vector3(0, 3, 0), layer, 0.007f);
+        foreach (var (circuit, from, to) in runs)
+        {
+            float o = Power.Lane(circuit);
+            var mid = new Vector3(o, y, o);
+            if (from >= 0) Power.Wire(node, circuit, mid, Edge(from, o), layer);
+            else
+            {
+                // out of the top of the box on the north wall, and up
+                var gland = new Vector3(-o * 0.5f, 1.92f, -1.30f);
+                Power.Wire(node, circuit, gland, new Vector3(gland.X, y, gland.Z), layer);
+                Power.Wire(node, circuit, new Vector3(gland.X, y, gland.Z), mid, layer);
+            }
+            if (to >= 0)
+            {
+                Power.Wire(node, circuit, mid, Edge(to, o), layer);
+                if (circuit == Power.Lights && HallLamp(key.X, key.Y, key.Z) >= 0) Power.Wire(node, circuit, mid, new Vector3(0, 2.96f, 0), layer);
+                continue;
+            }
+            // where it ends
+            if (circuit == Power.LaserA || circuit == Power.LaserB)
+                Power.Wire(node, circuit, mid, new Vector3(1.42f, 2.70f, circuit == Power.LaserA ? -1.33f : 1.33f), layer);
+            else if (circuit == Power.Lights) Power.Wire(node, circuit, mid, new Vector3(0, 2.96f, 0), layer);
+            else if (circuit == Power.Turrets) Power.Wire(node, circuit, mid, new Vector3(0.1f, 2.96f, HallLamp(key.X, key.Y, key.Z) >= 0 ? 0.95f : 0.1f), layer);
+            else
+            {
+                var corner = new Vector3(1.28f, y, 1.28f);
+                Power.Wire(node, circuit, mid, corner, layer);
+                Power.Wire(node, circuit, corner, new Vector3(corner.X, 0.02f, corner.Z), layer);
+            }
+        }
+    }
+    /// <summary>What the player has seen of each level, for the map: one flag per cell.</summary>
+    public readonly bool[][] Seen = Enumerable.Range(0, Map.LevelCount).Select(_ => new bool[Map.W * Map.H]).ToArray();
+    Vector3I _sawFrom = new(int.MinValue, 0, 0);
+    int _dropCount;
+
+    // ------------------------------------------------------------------ things put down again
+    /// <summary>Host and guest number their own, so the two never collide.</summary>
+    public int NextDropId() => 1000 + 2 * _dropCount++ + (Game.Main.Net.Joined ? 1 : 0);
+
+    public static Vector3I KeyOf(Vector3 pos)
+    {
+        var c = Map.CellOf(pos);
+        return new Vector3I(c.X, c.Y, Map.LevelOf(pos.Y));
+    }
+
+    public void AddDropped(Spawn s)
+    {
+        Dropped[s.Id] = s;
+        _dropCount = Math.Max(_dropCount, (s.Id - 1000) / 2 + 1);
+        if (!_spawns.TryGetValue(s.Cell, out var list)) _spawns[s.Cell] = list = new List<Spawn>();
+        list.Add(s);
+        if (_cells.TryGetValue(s.Cell, out var node) && IsInstanceValid(node))
+        {
+            uint layer = MaskOr(StairMask(s.Cell.X, s.Cell.Y, s.Cell.Z), s.Cell.Z);
+            node.AddChild(new Pickup { Spawn = s, Layer = layer });
+        }
+    }
+
+    /// <summary>Puts an item down at a place in the world, where it stays until someone takes it.</summary>
+    public Spawn DropAt(string item, Vector3 at, float yaw, int charge, int id = -1)
+    {
+        var key = KeyOf(at);
+        if (Map.Solid(Map.At(key.X, key.Y, key.Z)) && Player.I != null)
+        {
+            at = Player.I.GlobalPosition;
+            key = KeyOf(at);
+        }
+        var s = new Spawn { Id = id >= 0 ? id : NextDropId(), Cell = key, Pos = at - Map.Center(key.X, key.Y, key.Z), Yaw = yaw, Item = item, Charge = charge };
+        AddDropped(s);
+        return s;
+    }
+
+    /// <summary>Someone picked it up: an original is remembered as gone, a dropped thing simply stops being there.</summary>
+    public void MarkTaken(int id)
+    {
+        if (Dropped.Remove(id, out var s))
+        {
+            if (_spawns.TryGetValue(s.Cell, out var list)) list.Remove(s);
+        }
+        else Taken.Add(id);
+    }
+
+    // ------------------------------------------------------------------ what has been seen, for the map
+    void Mark(int x, int y, int l)
+    {
+        if (Map.InBounds(x, y)) Seen[l][y * Map.W + x] = true;
+    }
+
+    /// <summary>Call as the player moves: where they stand, the room they are in, and a little way down each open hall.</summary>
+    public void See(Vector3 pos)
+    {
+        var key = KeyOf(pos);
+        if (key == _sawFrom) return;
+        _sawFrom = key;
+        int l = key.Z;
+        char here = Map.At(key.X, key.Y, l);
+        if (Map.Solid(here)) return;
+        var queue = new Queue<Vector2I>();
+        queue.Enqueue(new Vector2I(key.X, key.Y));
+        Mark(key.X, key.Y, l);
+        // the whole of a room is taken in at a glance
+        while (Map.Room(here) && queue.Count > 0)
+        {
+            var q = queue.Dequeue();
+            foreach (var d in Map.Dirs)
+            {
+                int nx = q.X + d.X, ny = q.Y + d.Y;
+                if (!Map.InBounds(nx, ny) || Seen[l][ny * Map.W + nx] || Map.Fold(Map.At(nx, ny, l)) != Map.Fold(here)) continue;
+                Mark(nx, ny, l);
+                queue.Enqueue(new Vector2I(nx, ny));
+            }
+        }
+        // and three cells along anything open (or barred: you can see through bars)
+        for (int d = 0; d < 4; d++)
+        {
+            int x = key.X, y = key.Y;
+            for (int step = 0; step < 3; step++)
+            {
+                if (Map.EdgeBetween(x, y, l, d) == Map.Edge.Wall) break;
+                x += Map.Dirs[d].X;
+                y += Map.Dirs[d].Y;
+                if (Map.Solid(Map.At(x, y, l))) break;
+                Mark(x, y, l);
+                // the cells either side of a hall show their bars as you pass
+                for (int side = 1; side < 4; side += 2)
+                {
+                    int sd = (d + side) % 4;
+                    if (Map.EdgeBetween(x, y, l, sd) == Map.Edge.Bars) Mark(x + Map.Dirs[sd].X, y + Map.Dirs[sd].Y, l);
+                }
+                if (Map.At(x, y, l) == 'c') break;
+            }
+        }
+    }
+
+    public static uint LayerOf(int level) => level == 0 ? 1u : level == 1 ? 4u : level == 2 ? 16u : level == 3 ? 32u : 64u;
+
+    /// <summary>A stair cell is lit from the two levels it joins; anything else gives 0.</summary>
+    public static uint StairMask(int x, int y, int l)
+    {
+        char c = Map.At(x, y, l);
+        // the cistern is lit from the gallery, so its two halves share their light as a stairwell does
+        return c == 'v' || c == 'j' ? LayerOf(l) | LayerOf(l + 1) : c == '^' || c == 'o' ? LayerOf(l - 1) | LayerOf(l) : 0;
+    }
+
+    static uint MaskOr(uint stair, int l) => stair != 0 ? stair : LayerOf(l);
 
     public override void _Ready()
     {
         I = this;
         BuildSpawns();
+        RouteCables();
     }
 
     // ------------------------------------------------------------------ streaming
-    static bool NearStair(Vector3I k, Vector2I player, int reach)
+    /// <summary>Is cell k part of the far end of a staircase the player (on `level`) is close to?</summary>
+    static bool NearStair(Vector3I k, Vector2I player, int level, int reach)
     {
         foreach (var s in Map.StairTops)
         {
+            if (!((k.Z == s.Z && level == s.Z + 1) || (k.Z == s.Z + 1 && level == s.Z))) continue;
             if (Math.Max(Math.Abs(player.X - s.X), Math.Abs(player.Y - s.Y)) > reach) continue;
             if (k.X >= s.X - 3 && k.X <= s.X + 5 && Math.Abs(k.Y - s.Y) <= 3) return true;
         }
@@ -82,19 +355,30 @@ public partial class World : Node3D
                 if (Map.InBounds(key.X, key.Y) && !_cells.ContainsKey(key)) _pending.Add(key);
             }
         // the other level exists only around a staircase the player is near
-        for (int other = 0; other < Map.LevelCount; other++)
+        foreach (var s in Map.StairTops)
         {
-            if (other == level) continue;
-            foreach (var s in Map.StairTops)
-                for (int dy = -3; dy <= 3; dy++)
-                    for (int dx = -3; dx <= 5; dx++)
-                    {
-                        var key = new Vector3I(s.X + dx, s.Y + dy, other);
-                        if (Map.InBounds(key.X, key.Y) && NearStair(key, c2, 9) && !_cells.ContainsKey(key)) _pending.Add(key);
-                    }
+            int other = level == s.Z ? s.Z + 1 : level == s.Z + 1 ? s.Z : -1;
+            if (other < 0) continue;
+            for (int dy = -3; dy <= 3; dy++)
+                for (int dx = -3; dx <= 5; dx++)
+                {
+                    var key = new Vector3I(s.X + dx, s.Y + dy, other);
+                    if (Map.InBounds(key.X, key.Y) && NearStair(key, c2, level, 9) && !_cells.ContainsKey(key) && !_pending.Contains(key)) _pending.Add(key);
+                }
+        }
+        // and the other half of the cistern
+        if (level == Cistern.Top || level == Cistern.Bottom)
+        {
+            int other = level == Cistern.Top ? Cistern.Bottom : Cistern.Top;
+            for (int y = 12; y <= 20; y++)
+                for (int x = 16; x <= 24; x++)
+                {
+                    var key = new Vector3I(x, y, other);
+                    if (Cistern.Near(key, c2, level, 12) && !_cells.ContainsKey(key) && !_pending.Contains(key)) _pending.Add(key);
+                }
         }
         _pending.Sort((a, b) => Dist(b, c).CompareTo(Dist(a, c)));   // nearest last
-        foreach (var key in _cells.Keys.Where(k => k.Z == level ? Dist(k, c) > Radius + 2 : !NearStair(k, c2, 11)).ToList())
+        foreach (var key in _cells.Keys.Where(k => k.Z == level ? Dist(k, c) > Radius + 2 : !(NearStair(k, c2, level, 11) || Cistern.Near(k, c2, level, 14))).ToList())
         {
             _cells[key].QueueFree();
             _cells.Remove(key);
@@ -104,7 +388,15 @@ public partial class World : Node3D
 
     static int Dist(Vector3I a, Vector3I b) => Math.Max(Math.Abs(a.X - b.X), Math.Abs(a.Y - b.Y)) + (a.Z == b.Z ? 0 : 2);
 
-    public override void _Process(double delta) => BuildPending(6);
+    public override void _Process(double delta)
+    {
+        BuildPending(6);
+        if (Game.State == GameState.Paused && Game.Main.Net.PeerCount == 0) return;
+        Resupply((float)delta);
+        float step = (float)delta / Cistern.DrainTime;
+        if (Valve == Cistern.Drain) Water = Mathf.Max(0, Water - step);
+        else if (Valve == Cistern.Fill) Water = Mathf.Min(1, Water + step);
+    }
 
     void BuildPending(int max)
     {
@@ -146,15 +438,17 @@ public partial class World : Node3D
         var node = new Node3D { Position = Map.Center(cx, cy, l) };
         var body = new StaticBody3D();
         node.AddChild(body);
-        uint own = Map.Stair(c) ? BothLayers : LayerOf(l);
+        uint own = MaskOr(StairMask(cx, cy, l), l);
         _layer = own;
 
+        bool pit = c == 'j';   // the air over the cistern: no floor here, the one 4 m down belongs to the level below
         if (!Map.Solid(c))
         {
-            if (!Map.Stair(c)) Place(node, "floor", Vector3.Zero, (Map.Hash(cx, cy, l, 1) % 4) * Mathf.Pi / 2, false);
-            if (c != 'v') AddBox(body, new Vector3(3, 0.5f, 3), new Vector3(0, -0.25f, 0));
-            if (c != '^') Place(node, "ceiling", Vector3.Zero, 0, false);
+            if (!Map.Stair(c) && !pit) Place(node, "floor", Vector3.Zero, (Map.Hash(cx, cy, l, 1) % 4) * Mathf.Pi / 2, false);
+            if (c != 'v' && !pit) AddBox(body, new Vector3(3, 0.5f, 3), new Vector3(0, -0.25f, 0));
+            if (c != '^' && c != 'o') Place(node, "ceiling", Vector3.Zero, 0, false);
         }
+        if (pit) BuildPit(node, body, cx, cy, l);
         if (c == 'v' && Map.At(cx - 1, cy, l) != 'v') BuildStairs(node, body);
 
         BuildEdge(node, body, cx, cy, l, 0);
@@ -163,8 +457,7 @@ public partial class World : Node3D
         if (Map.EdgeBetween(cx, cy, l, 0) != Map.Edge.None || Map.EdgeBetween(cx - 1, cy, l, 0) != Map.Edge.None ||
             Map.EdgeBetween(cx, cy, l, 3) != Map.Edge.None || Map.EdgeBetween(cx, cy - 1, l, 3) != Map.Edge.None)
         {
-            bool nearStair = Map.Stair(c) || Map.Stair(Map.At(cx - 1, cy, l)) || Map.Stair(Map.At(cx, cy - 1, l)) || Map.Stair(Map.At(cx - 1, cy - 1, l));
-            _layer = nearStair ? BothLayers : LayerOf(l);
+            _layer = MaskOr(StairMask(cx, cy, l) | StairMask(cx - 1, cy, l) | StairMask(cx, cy - 1, l) | StairMask(cx - 1, cy - 1, l), l);
             Place(node, "pillar", new Vector3(-Half, 0, -Half));
             AddBox(body, new Vector3(0.38f, 3, 0.38f), new Vector3(-Half, 1.5f, -Half));
         }
@@ -172,6 +465,92 @@ public partial class World : Node3D
         _layer = own;
         if (!Map.Solid(c) && !Map.Stair(c)) Furnish(node, body, cx, cy, l, c);
         return node;
+    }
+
+    /// <summary>Where a tin bomb may turn up when you have run out: a few places on every level.</summary>
+    static readonly Vector3I[] Caches =
+    {
+        new(18, 16, 0), new(11, 7, 0), new(20, 13, 0), new(20, 23, 1), new(14, 12, 1), new(23, 12, 1), new(10, 15, 2), new(28, 14, 2), new(15, 6, 2),
+        new(15, 16, 3), new(23, 13, 3), new(25, 16, 4), new(14, 11, 4), new(2, 11, 4), new(25, 2, 4), new(14, 23, 4),
+    };
+    /// <summary>Every one of these still waiting to be picked up, anywhere.</summary>
+    public List<Spawn> Lying(string item) => _spawns.Values.SelectMany(list => list).Where(s => s.Item == item && !Taken.Contains(s.Id)).ToList();
+    public const float ResupplyEvery = 100f;
+    float _bombClock;
+
+    /// <summary>
+    /// Nobody is left stuck for want of a bomb: every so often, if you carry none and none is lying
+    /// anywhere on your level, one is left at the nearest cache you are not standing at.
+    /// In a two-player game the host does this for both.
+    /// </summary>
+    public bool Resupply(float dt, bool now = false)
+    {
+        var player = Player.I;
+        if (player == null || Game.Main.Net.Joined) return false;
+        _bombClock += dt;
+        if (!now && _bombClock < ResupplyEvery) return false;
+        _bombClock = 0;
+        if (Game.Counts.ContainsKey("bomb")) return false;
+        static int Group(int level) => level == Cistern.Bottom ? Cistern.Top : level;   // the cistern's two halves count as one
+        int here = Group(Map.LevelOf(player.GlobalPosition.Y));
+        if (_spawns.Values.Any(list => list.Any(s => s.Item == "bomb" && Group(s.Cell.Z) == here && !Taken.Contains(s.Id)))) return false;
+        Vector3I best = default;
+        float nearest = float.MaxValue;
+        foreach (var c in Caches)
+        {
+            if (Group(c.Z) != here) continue;
+            float d = Map.Center(c.X, c.Y, c.Z).DistanceTo(player.GlobalPosition);
+            if (d < 7f || d >= nearest) continue;   // never where you could watch it arrive
+            nearest = d;
+            best = c;
+        }
+        if (nearest == float.MaxValue) return false;
+        var at = Map.Center(best.X, best.Y, best.Z) + new Vector3((float)GD.RandRange(-0.7, 0.7), 0, (float)GD.RandRange(-0.7, 0.7));
+        var spawn = DropAt("bomb", at, (float)GD.RandRange(0, Mathf.Tau), -1);
+        Game.Main.Net.SendDropped(spawn);
+        Game.Hud?.Flash("Something has been set down for you. Not far.");
+        return true;
+    }
+
+    /// <summary>The edge of the gallery: the metre of slab under it, the railing on it, and the one flight down.</summary>
+    void BuildPit(Node3D node, StaticBody3D body, int cx, int cy, int l)
+    {
+        var key = new Vector3I(cx, cy, l);
+        var rails = new StaticBody3D { CollisionLayer = 16, CollisionMask = 0 };   // they stop people, not bullets
+        node.AddChild(rails);
+        for (int d = 0; d < 4; d++)
+        {
+            if (Map.At(cx + Map.Dirs[d].X, cy + Map.Dirs[d].Y, l) != 'J') continue;
+            var pos = new Vector3(Map.Dirs[d].X, 0, Map.Dirs[d].Y) * Half;
+            float yaw = d % 2 == 0 ? 0 : Mathf.Pi / 2;
+            bool head = key == Cistern.StairTop && d == 3;   // where the flight leaves the gallery
+            Place(node, "wall_low", pos + Vector3.Down * (head ? 1.12f : 1f), yaw);
+            // (no slab to walk into at the head of the stair: its top edge stood 8 cm proud of the first step)
+            if (!head) AddBox(body, new Vector3(3, 1, 0.24f), pos + Vector3.Down * 0.5f, yaw);
+            if (head) continue;
+            Place(node, "rail", pos, yaw);
+            AddBox(rails, new Vector3(3, 1.15f, 0.10f), pos + Vector3.Up * 0.575f, yaw);
+        }
+        if (key != Cistern.StairTop) return;
+        Place(node, "stairs", Vector3.Zero);
+        float slope = Mathf.Atan2(Map.Drop, 2 * Map.Cell);
+        float length = Mathf.Sqrt(Map.Drop * Map.Drop + 4 * Map.Cell * Map.Cell);
+        var normal = new Vector3(Mathf.Sin(slope), Mathf.Cos(slope), 0);
+        body.AddChild(new CollisionShape3D
+        {
+            Shape = new BoxShape3D { Size = new Vector3(length, 0.3f, 2.76f) },
+            Position = new Vector3(Half, -Map.Drop / 2, 0) - normal * 0.15f,
+            Rotation = new Vector3(0, 0, -slope),
+        });
+        // nobody walks in under it, and nobody steps off its open side
+        AddBox(body, new Vector3(2, 2.4f, 2.76f), new Vector3(-0.5f, -2.8f, 0));
+        AddBox(body, new Vector3(2, 1.1f, 2.76f), new Vector3(1.5f, -3.45f, 0));
+        rails.AddChild(new CollisionShape3D
+        {
+            Shape = new BoxShape3D { Size = new Vector3(length, 1.2f, 0.10f) },
+            Position = new Vector3(Half, -Map.Drop / 2 + 0.6f, 1.33f),
+            Rotation = new Vector3(0, 0, -slope),
+        });
     }
 
     /// <summary>The flight itself, built once from the upper of its two cells.</summary>
@@ -196,7 +575,7 @@ public partial class World : Node3D
                 AddBox(body, new Vector3(3, 1, 0.24f), p + Vector3.Up * 0.5f);
             }
         Place(node, "wall_low", new Vector3(Half + Map.Cell, -1, 0), Mathf.Pi / 2);
-        node.AddChild(new Lamp { State = 1, Mask = BothLayers, Position = new Vector3(0.4f, 3, 0) });
+        node.AddChild(new Lamp { State = 1, Mask = _layer, Position = new Vector3(0.4f, 3, 0) });
     }
 
     /// <summary>dir 0 = this cell's north edge, dir 3 = its west edge.</summary>
@@ -208,12 +587,12 @@ public partial class World : Node3D
         float yaw = dir == 0 ? 0 : Mathf.Pi / 2;
         char a = Map.At(cx, cy, l);
         char b = Map.At(cx + Map.Dirs[dir].X, cy + Map.Dirs[dir].Y, l);
-        _layer = Map.Stair(a) || Map.Stair(b) ? BothLayers : LayerOf(l);
+        _layer = MaskOr(StairMask(cx, cy, l) | StairMask(cx + Map.Dirs[dir].X, cy + Map.Dirs[dir].Y, l), l);
 
         if (kind == Map.Edge.Wall)
         {
             float r = Map.Rand(cx, cy, l, 11 + dir);
-            string v = r < 0.42f ? "wall_a" : r < 0.68f ? "wall_b" : r < 0.86f ? "wall_c" : l == 0 ? "wall_d" : "wall_e";
+            string v = r < 0.42f ? "wall_a" : r < 0.68f ? "wall_b" : r < 0.86f ? "wall_c" : l == 0 ? "wall_d" : l == 1 ? "wall_e" : "wall_b";
             if (l > 0 && v == "wall_a" && r < 0.20f) v = "wall_b";   // the lower level is in worse repair
             bool flip = Map.Rand(cx, cy, l, 15 + dir) < 0.5f;
             Place(node, v, pos, yaw + (flip ? Mathf.Pi : 0));
@@ -256,7 +635,7 @@ public partial class World : Node3D
     void Furnish(Node3D node, StaticBody3D body, int cx, int cy, int l, char c)
     {
         var key = new Vector3I(cx, cy, l);
-        uint layer = LayerOf(l);
+        uint layer = MaskOr(StairMask(cx, cy, l), l);
 
         if (c == 'D')
         {
@@ -317,20 +696,73 @@ public partial class World : Node3D
         {
             bool centre = IsCentre(cx, cy, l);
             bool interview = c == 'N' && centre;
-            if ((cx + cy) % 2 == 0 || interview)
+            bool gallery = Map.Fold(c) == 'J';
+            if (((cx + cy) % 2 == 0 || interview) && c != 'o')
             {
                 float r = Map.Rand(cx, cy, l, 3);
                 int state = l == 0 ? (r < 0.42f ? 0 : r < 0.60f ? 1 : 2) : (r < 0.22f ? 0 : r < 0.42f ? 1 : 2);
                 if (interview) state = Math.Min(state, 1);   // the one lamp over the table always works, more or less
-                node.AddChild(new Lamp { State = state, Mask = layer, Position = new Vector3(0, 3, 0) });
+                if (gallery) state = (cx + cy) % 4 != 0 ? 2 : c == 'J' ? 0 : 1;   // a few lamps still work in the cistern. Something wants to see.
+                node.AddChild(new Lamp { State = state, Mask = LayerOf(l), Position = new Vector3(0, 3, 0) });
             }
-            foreach (var p in PropsFor(cx, cy, l))
+            if (c == 'J' && (cx == 17 || cx == 23) && (cy == 13 || cy == 19))
+            {
+                // a column at each corner of the gallery: the only cover there is
+                Place(node, "pillar", Vector3.Zero);
+                AddBox(body, new Vector3(0.38f, 3, 0.38f), new Vector3(0, 1.5f, 0));
+            }
+            bool valves = l == Cistern.ValveCell.Z && c == 'U';   // the valve room is kept clear
+            foreach (var p in valves ? new List<Prop>() : PropsFor(cx, cy, l))
             {
                 Place(node, p.Name, p.Pos, p.Yaw);
                 if (p.Box != Vector3.Zero) AddBox(body, p.Box, p.Pos + Vector3.Up * (p.Box.Y / 2), p.Yaw);
             }
-            if (Map.Rand(cx, cy, l, 36) < 0.12f) Place(node, "papers", new Vector3(0.9f, 0, -0.9f), cx + cy, false);
+            if (Map.Rand(cx, cy, l, 36) < 0.12f && c != 'j') Place(node, "papers", new Vector3(0.9f, 0, -0.9f), cx + cy, false);
         }
+
+        if (_cables.TryGetValue(key, out var runs)) BuildCables(node, key, runs, layer);
+        if (key == Power.BoxCell)
+            node.AddChild(new BreakerBox { Layer = layer, Position = new Vector3(0, 1.45f, -1.38f), Rotation = new Vector3(0, Mathf.Pi, 0) });
+        if (key == Power.GateCell)
+            node.AddChild(new LaserGate { Layer = layer | LayerOf(l + 1), Position = new Vector3(1.42f, 0, 0) });
+
+        if (key == Cistern.ValveCell)
+            node.AddChild(new ValveWall { Layer = layer, Position = new Vector3(0, 0, -Half + 0.12f) });
+        if (key == Cistern.Centre) node.AddChild(new Water { Layer = layer });
+        if (key == Cistern.GrateCell) Place(node, "drain_grate", Vector3.Zero, 0, false);
+        if (key == Cistern.PipeCell)
+        {
+            // the riser against the west wall of the pit, with the same band of paint as its valve
+            Place(node, "cistern_pipe", new Vector3(-Half + 0.12f, 0, 0), Mathf.Pi / 2);
+            AddBox(body, new Vector3(0.5f, 7, 0.5f), new Vector3(-Half + 0.38f, 3.5f, 0));
+            int green = Cistern.Colour[Cistern.Drain];
+            foreach (float h in new[] { 1.2f, 5.25f })
+                Power.Wire(node, green, new Vector3(-Half + 0.38f, h, 0), new Vector3(-Half + 0.38f, h + 0.22f, 0), layer, 0.176f);
+        }
+        if (key == Cistern.TableCell)
+        {
+            Place(node, "table", new Vector3(0.85f, 0, 0), Mathf.Pi / 2);
+            AddBox(body, PropBox["table"], new Vector3(0.85f, PropBox["table"].Y / 2, 0), Mathf.Pi / 2);
+        }
+
+        foreach (var (cell, dir) in Drawings)
+        {
+            if (cell != key) continue;
+            var toWall = new Vector3(Map.Dirs[dir].X, 0, Map.Dirs[dir].Y);
+            var n = -toWall;   // out of the wall, into the room
+            node.AddChild(new Decal
+            {
+                Size = new Vector3(1.5f, 0.3f, 1.5f), TextureAlbedo = GD.Load<Texture2D>(Array.IndexOf(Drawings, (cell, dir)) % 2 == 0 ? "res://assets/ui/drawing_tripod_signed.png" : "res://assets/ui/drawing_tripod.png"),   // every other one is signed
+                CullMask = layer, NormalFade = 0.3f, DistanceFadeEnabled = true, DistanceFadeBegin = 18f, DistanceFadeLength = 6f,
+                Transform = new Transform3D(new Basis(n.Cross(Vector3.Down), n, Vector3.Down), toWall * (Half - 0.12f) + Vector3.Up * 1.45f),
+            });
+        }
+
+        int turret = Array.IndexOf(TurretCells, key);
+        if (turret == BigTurret)
+            node.AddChild(new Turret { Id = turret, Layer = layer, Rotation = new Vector3(0, Mathf.Pi / 2, 0) });   // it faces the way you come in
+        else if (turret >= 0)
+            node.AddChild(new Turret { Id = turret, Layer = layer, Position = new Vector3(0, 3, HallLamp(cx, cy, l) >= 0 ? 0.95f : 0) });
 
         if (_spawns.TryGetValue(key, out var list))
             foreach (var s in list)
@@ -471,7 +903,8 @@ public partial class World : Node3D
         var rng = new Random(4242);
         float R(float a, float b) => a + (float)rng.NextDouble() * (b - a);
         var slots = new List<Slot>();
-        for (int l = 0; l < Map.LevelCount; l++)
+        void AddSlots(int l)
+        {
             for (int y = 0; y < Map.H; y++)
                 for (int x = 0; x < Map.W; x++)
                 {
@@ -503,6 +936,10 @@ public partial class World : Node3D
                         slots.Add(new Slot { Cell = cell, Zone = c, Kind = "floor", Pos = at });
                     }
                 }
+        }
+
+        AddSlots(0);
+        AddSlots(1);
 
         int id = 0;
         void Put(string item, Func<Slot, bool> prefer)
@@ -557,9 +994,67 @@ public partial class World : Node3D
         for (int i = 0; i < 4; i++) Put("can", Down);
         // Added last, so the numbers of everything above (which saved games remember) stay as they were.
         Put("pistol", s => Down(s) && Jail(s) && s.Kind == "bunk");
+        // heavy things to throw, where the building is already coming apart
+        bool Floor(Slot s) => s.Kind == "floor";
+        for (int i = 0; i < 3; i++) Put("chunk", s => Up(s) && In(s, "YSUX") && Floor(s));
+        for (int i = 0; i < 3; i++) Put("chunk", s => Up(s) && HallS(s));
+        for (int i = 0; i < 3; i++) Put("chunk", s => Down(s) && In(s, "YFSP") && Floor(s));
+        for (int i = 0; i < 3; i++) Put("chunk", s => Down(s) && HallS(s));
         const int MinPistols = 4;
         int Pistols() => _spawns.Values.Sum(list => list.Count(sp => sp.Item == "pistol"));
         while (Pistols() < MinPistols) Put("pistol", s => Map.Room(s.Zone));
+        // level -11, added after everything else so that nothing above moves
+        AddSlots(2);
+        bool Deep(Slot s) => s.Cell.Z == 2;
+        Put("ammobox", s => Deep(s) && s.Zone == 'B');
+        Put("ammobox", s => Deep(s) && s.Zone == 'H');
+        for (int i = 0; i < 2; i++) Put("magazine", s => Deep(s) && Jail(s));
+        for (int i = 0; i < 3; i++) Put("rounds", s => Deep(s) && HallS(s));
+        for (int i = 0; i < 2; i++) Put("can", s => Deep(s) && s.Zone == 'K');
+        for (int i = 0; i < 3; i++) Put("can", s => Deep(s) && Jail(s));
+        for (int i = 0; i < 2; i++) Put("chunk", s => Deep(s) && HallS(s));
+        // the cistern and level -12, after everything else again
+        void Fixed(string item, Vector3I cell, Vector3 pos)
+        {
+            if (!_spawns.TryGetValue(cell, out var list)) _spawns[cell] = list = new List<Spawn>();
+            list.Add(new Spawn { Id = id++, Cell = cell, Pos = pos, Yaw = R(0, Mathf.Tau), Item = item });
+        }
+        Fixed("book_pipes", Cistern.TableCell, new Vector3(0.88f, 0.762f, 0.12f));
+        Fixed("chunk", new Vector3I(17, 18, 3), new Vector3(-0.6f, 0, 0.4f));
+        Fixed("chunk", new Vector3I(20, 13, 3), new Vector3(0.3f, 0, -0.7f));
+        Fixed("chunk", new Vector3I(20, 19, 3), new Vector3(-0.4f, 0, 0.6f));
+        Fixed("chunk", new Vector3I(17, 14, 3), new Vector3(-0.7f, 0, -0.5f));
+        Fixed("rounds", new Vector3I(14, 14, 3), new Vector3(0.5f, 0, 0.2f));
+        // what the water was keeping
+        Fixed("ammobox", new Vector3I(19, 15, 4), new Vector3(0.4f, 0, 0.3f));
+        Fixed("magazine", new Vector3I(20, 17, 4), new Vector3(-0.5f, 0, 0.6f));
+        Fixed("ammobox", new Vector3I(22, 18, 4), new Vector3(0.6f, 0, 0.5f));
+        AddSlots(4);
+        bool Low(Slot s) => s.Cell.Z == 4 && s.Zone != 'o';
+        for (int i = 0; i < 2; i++) Put("ammobox", s => Low(s) && s.Zone == 'A');
+        for (int i = 0; i < 2; i++) Put("ammobox", s => Low(s) && s.Zone == 'M');
+        Put("ammobox", s => Low(s) && s.Zone == 'E');
+        Put("ammobox", s => Low(s) && s.Zone == 'S');
+        Put("pistol", s => Low(s) && s.Zone == 'A');
+        for (int i = 0; i < 3; i++) Put("magazine", s => Low(s) && In(s, "AM"));
+        for (int i = 0; i < 3; i++) Put("magazine", s => Low(s) && Jail(s));
+        for (int i = 0; i < 2; i++) Put("magazine", s => Low(s) && In(s, "TKX"));
+        for (int i = 0; i < 7; i++) Put("rounds", s => Low(s) && HallS(s));
+        for (int i = 0; i < 4; i++) Put("rounds", s => Low(s) && Jail(s));
+        for (int i = 0; i < 4; i++) Put("rounds", s => Low(s) && Map.Room(s.Zone));
+        for (int i = 0; i < 4; i++) Put("can", s => Low(s) && In(s, "KXW"));
+        for (int i = 0; i < 5; i++) Put("chunk", s => Low(s) && HallS(s));
+        // tin bombs, where whoever made them left them
+        Fixed("bomb", new Vector3I(10, 15, 2), new Vector3(0.5f, 0, 0.3f));
+        Fixed("bomb", new Vector3I(15, 16, 3), new Vector3(0.2f, 0, -0.8f));
+        Fixed("bomb", new Vector3I(15, 16, 3), new Vector3(0.45f, 0, -0.95f));
+        Fixed("bomb", new Vector3I(23, 13, 3), new Vector3(0.7f, 0, -0.7f));
+        Fixed("bomb", new Vector3I(18, 16, 0), new Vector3(0.6f, 0, 0.9f));
+        Fixed("bomb", new Vector3I(20, 23, 1), new Vector3(-0.6f, 0, 0.2f));
+        for (int i = 0; i < 3; i++) Put("bomb", s => Low(s) && In(s, "AM"));
+        for (int i = 0; i < 3; i++) Put("bomb", s => Low(s) && (HallS(s) || Jail(s)));
+        Put("bomb", s => Up(s) && s.Zone == 'A');
+        Put("bomb", s => Down(s) && In(s, "ZP"));
         GD.Print($"World: {id} things to find, {Pistols()} of them pistols");
     }
 }
@@ -581,8 +1076,11 @@ public class LockedGate : IInteractable
 /// <summary>Fluorescent batten: lit, failing, or dead.</summary>
 public partial class Lamp : Node3D
 {
+    public static readonly List<Lamp> All = new();
     public int State;   // 0 lit, 1 flickering, 2 dead
     public uint Mask = 1;
+    MeshInstance3D _mesh;
+    int _surface;
     const float Energy = 2.5f;
     OmniLight3D _light;
     BaseMaterial3D _tube;
@@ -596,6 +1094,9 @@ public partial class Lamp : Node3D
         mesh.Layers = Mask;
         AddChild(mesh);
         int surface = Kit.SurfaceOf("lamp", "tube");
+        _mesh = mesh;
+        _surface = surface;
+        All.Add(this);
         if (State == 2)
         {
             mesh.SetSurfaceOverrideMaterial(surface, Kit.TubeOff);
@@ -622,6 +1123,7 @@ public partial class Lamp : Node3D
         if (State == 0)
         {
             SetProcess(false);
+            Power();
             return;
         }
         _tube = (BaseMaterial3D)mesh.Mesh.SurfaceGetMaterial(surface).Duplicate();
@@ -633,6 +1135,21 @@ public partial class Lamp : Node3D
         };
         AddChild(_buzz);
         _buzz.Play((float)GD.RandRange(0.0, 1.5));
+        Power();
+    }
+
+    public override void _ExitTree() => All.Remove(this);
+
+    /// <summary>The lamps of level -10 are on a breaker. (Stair lamps and the other levels are not.)</summary>
+    bool Cut => Mask == World.LayerOf(Nothing.Power.BoxCell.Z) && World.I != null && !World.I.Breakers[Nothing.Power.Lights];
+
+    public void Power()
+    {
+        if (_light == null) return;
+        bool cut = Cut;
+        _light.Visible = !cut;
+        _mesh.SetSurfaceOverrideMaterial(_surface, cut ? Kit.TubeOff : _tube);
+        if (_buzz != null) _buzz.StreamPaused = cut;
     }
 
     public override void _Process(double delta)

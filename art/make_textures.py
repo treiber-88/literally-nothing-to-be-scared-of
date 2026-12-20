@@ -586,6 +586,32 @@ def sketch_round():
     return k.mask()
 
 
+def sketch_pipes():
+    k = Sketch(seed=11)
+    # five lines down from one header, a wheel on each; the fourth goes on down past the edge of the page
+    k.line([(70, 120), (530, 120)], w=3.0)
+    k.line([(70, 138), (530, 138)], w=3.0)
+    for i in range(5):
+        x = 110 + i * 95
+        bottom = 590 if i == 3 else 430
+        k.line([(x - 9, 138), (x - 9, bottom)], w=2.0)
+        k.line([(x + 9, 138), (x + 9, bottom)], w=2.0)
+        k.ellipse(x, 270, 26, 26, w=2.2)
+        k.line([(x - 18, 252), (x + 18, 288)], w=1.3, passes=1)
+        k.line([(x - 18, 288), (x + 18, 252)], w=1.3, passes=1)
+        if i != 3:
+            k.line([(x - 22, 430), (x + 22, 430)], w=2.2)
+            k.hatch_ellipse(x, 448, 20, 9, 0.0, n=6)
+        k.text((x - 7, 180), str(i + 1), 22)
+    k.ellipse(395, 270, 44, 44, w=1.6)
+    k.arrow((500, 380), (425, 300))
+    k.text((36, 24), "only one may be open.", 24)
+    k.text((36, 54), "it was built that way. it prefers it.", 20)
+    k.text((440, 392), "this one", 20)
+    k.text((440, 416), "does not end.", 20)
+    return k.mask()
+
+
 SKETCHES = {
     "grey": sketch_grey,
     "doorway": sketch_doorway,
@@ -597,6 +623,7 @@ SKETCHES = {
     "stairs": sketch_stairs,
     "parts": sketch_parts,
     "round": sketch_round,
+    "pipes": sketch_pipes,
 }
 
 BOOKS = [
@@ -611,7 +638,64 @@ BOOKS = [
     ("stairs", ["THE STAIR", "BETWEEN"], (0.10, 0.22, 0.26), "stairs"),
     ("ship", ["THE WARDEN'S", "SHIP"], (0.34, 0.10, 0.20), "parts"),
     ("round", ["THE LAST", "ROUND"], (0.20, 0.20, 0.10), "round"),
+    ("pipes", ["OF PIPES", "AND THEIR", "WAYS"], (0.10, 0.20, 0.16), "pipes"),
 ]
+
+
+def make_drawing():
+    """Something scratched on the walls here and there: the tripod, and somebody throwing a bomb at it."""
+    k = Sketch(seed=21)
+    W = dict(w=5.0, passes=3, jit=3.2)
+    # the tripod: a box for a head, one round eye, two barrels, three legs that do not agree
+    k.line([(360, 150), (500, 138), (508, 222), (366, 232), (360, 150)], **W)
+    k.ellipse(402, 186, 20, 19, w=4.5, passes=3, jit=2.5)
+    k.hatch_ellipse(402, 186, 9, 9, 0.3, n=6)
+    k.line([(362, 196), (262, 214)], **W)
+    k.line([(364, 212), (270, 236)], **W)
+    k.line([(430, 232), (428, 268)], **W)
+    for foot in ((330, 520), (452, 534), (552, 506)):
+        knee = ((foot[0] + 432) / 2 + (foot[0] - 432) * 0.25, 372)
+        k.line([(432, 268), knee, foot], **W)
+        k.line([(foot[0] - 16, foot[1] + 2), (foot[0] + 16, foot[1] - 2)], w=4.5, passes=2, jit=2.5)
+    for a in range(5):   # what comes out of the barrels
+        k.line([(250 - a * 9, 220 + a * 5), (226 - a * 9, 226 + a * 7)], w=3.0, passes=1, jit=3)
+    # the stick figure, arm back to front, and the bomb already in the air
+    k.ellipse(96, 330, 25, 27, w=4.5, passes=3, jit=2.5)
+    k.line([(98, 358), (104, 452)], **W)
+    k.line([(104, 452), (70, 540)], **W)
+    k.line([(104, 452), (140, 538)], **W)
+    k.line([(100, 384), (60, 420)], **W)
+    k.line([(100, 384), (150, 330), (166, 296)], **W)
+    k.ellipse(232, 150, 19, 18, w=5.0, passes=3, jit=2.5)
+    k.hatch_ellipse(232, 150, 14, 13, 0.6, n=7)
+    k.line([(240, 134), (252, 116), (262, 120)], w=3.5, passes=2, jit=2.5)
+    for a in range(5):
+        ang = -2.2 + a * 0.75
+        k.line([(264 + 5 * math.cos(ang), 118 + 5 * math.sin(ang)), (264 + 17 * math.cos(ang), 118 + 17 * math.sin(ang))], w=2.5, passes=1, jit=2)
+    for i in range(4):   # the way it is going
+        t0, t1 = 0.12 + i * 0.2, 0.22 + i * 0.2
+        f = lambda t: (176 + (350 - 176) * t, 290 - 210 * math.sin(math.pi * (0.2 + 0.55 * t)) + 60)
+        k.line([f(t0), f(t1)], w=3.0, passes=1, jit=2.5)
+    # counting, the way people count on walls. Too many.
+    for i in range(9):
+        k.line([(60 + i * 17, 60), (58 + i * 17, 100)], w=3.5, passes=1, jit=2.5)
+    k.line([(52, 92), (136, 66)], w=3.5, passes=1, jit=2.5)
+    rng = np.random.default_rng(21)
+    rub = 0.55 + 0.45 * fbm((600, 600), rng, 40, 4)          # worn where hands have been
+    grain = 0.7 + 0.3 * rng.random((600, 600)).astype(np.float32)
+
+    def write(name):
+        out = np.zeros((600, 600, 4), np.float32)
+        out[..., :3] = np.array([0.20, 0.035, 0.025])        # something dark that dried brown
+        out[..., 3] = np.clip(k.mask() * 1.2, 0, 1) * rub * grain * 0.92
+        Image.fromarray((np.clip(out, 0, 1) * 255).astype(np.uint8), "RGBA").save(os.path.join(UI, name))
+
+    write("drawing_tripod.png")
+    # under some of them, in the same hand, twice over so that it would stay
+    for dx, dy in ((0, 0), (1.5, 1.0)):
+        k.text((150 + dx, 548 + dy), "Another tally mark for today", 28)
+        k.text((420 + dx, 574 + dy), "- Ramesh", 26)
+    write("drawing_tripod_signed.png")
 
 
 def make_books():
@@ -949,6 +1033,8 @@ if __name__ == "__main__":
         make_metals()
     if want("books"):
         make_books()
+    if want("drawing"):
+        make_drawing()
     if want("small"):
         make_can()
         make_ammo_box()

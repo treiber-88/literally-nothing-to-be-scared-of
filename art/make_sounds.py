@@ -493,6 +493,196 @@ def make_voices():
         write(f"voices_{i + 1}", wet(x, IR_ROOM, 0.45, 1.5), 0.7)
 
 
+# ---------------------------------------------------------------- turrets, being hit, heavy things landing
+def make_combat():
+    r = np.random.default_rng(97)
+    # the turret's gun: drier, higher and more mechanical than the pistol
+    for i in range(2):
+        n = int(0.7 * SR)
+        tt = np.arange(n) / SR
+        crack = bp(r.standard_normal(n), 900, 7500) * env(n, 0.0002, 0.008) * 1.4
+        body = bp(r.standard_normal(n), 250, 1800) * env(n, 0.0004, 0.030) * 1.6
+        ring = modes([1240 + 60 * i, 2110, 3370], [0.05, 0.035, 0.02], [0.30, 0.2, 0.12], 0.7)
+        bolt = np.zeros(n)
+        place(bolt, bp(r.standard_normal(1200), 1800, 7000) * env(1200, 0.0003, 0.005) * 0.3, 0.05)
+        x = lp(np.tanh((crack + body + ring + bolt) * 2.2), 8000, 1)
+        write(f"turret_shot_{i + 1}", wet(x, IR_HALL, 0.26, 2.6), 0.9)
+
+    # it has seen you: two rising electronic chirps and the motor snapping round
+    n = int(0.55 * SR)
+    tt = np.arange(n) / SR
+    x = np.zeros(n)
+    for at, f0, f1 in ((0.0, 1350, 1750), (0.16, 1750, 2500)):
+        m = int(0.11 * SR)
+        k = np.arange(m) / SR
+        f = np.linspace(f0, f1, m)
+        ph = 2 * np.pi * np.cumsum(f) / SR
+        chirp = np.tanh(np.sin(ph) * 3) * np.minimum(k / 0.004, 1) * np.minimum((m / SR - k) / 0.012, 1)
+        place(x, chirp * 0.6, at)
+    m = int(0.22 * SR)
+    k = np.arange(m) / SR
+    whir = np.sin(2 * np.pi * np.cumsum(np.linspace(140, 420, m)) / SR) * 0.5 + bp(r.standard_normal(m), 600, 3000) * 0.25
+    place(x, whir * np.minimum(k / 0.02, 1) * np.exp(-k / 0.09) * 0.7, 0.30)
+    write("turret_alert", wet(lp(x, 6000), IR_ROOM, 0.18, 0.8), 0.7)
+
+    # the motor, sweeping: a loop with a whole number of cycles of everything in it
+    dur = 2.0
+    tt = t(dur)
+    x = np.zeros_like(tt)
+    for h, a in ((1, 1.0), (2, 0.5), (3, 0.35), (5, 0.2), (8, 0.1)):
+        x += a * np.sin(2 * np.pi * 96 * h * tt + r.uniform(0, 6.28))
+    x *= 0.75 + 0.25 * np.sin(2 * np.pi * 1.0 * tt)
+    grit = bp(np.tile(r.standard_normal(int(0.25 * SR)), 8), 900, 3600) * (0.5 + 0.5 * np.sin(2 * np.pi * 8 * tt))
+    write("servo_loop", lp(x * 0.5 + grit * 0.22, 3500), 0.5)
+
+    # shot dead: an electrical pop, a whine running down, something heavy letting go
+    n = int(1.5 * SR)
+    tt = np.arange(n) / SR
+    zap = bp(r.standard_normal(n), 700, 8000) * np.sign(np.sin(2 * np.pi * 100 * tt)) * env(n, 0.0005, 0.10) * 1.2
+    whine = np.sin(2 * np.pi * np.cumsum(900 * np.exp(-tt / 0.28) + 40) / SR) * np.exp(-tt / 0.40) * 0.4
+    clunk = np.zeros(n)
+    place(clunk, modes([170, 410, 780, 1320], [0.12, 0.07, 0.04, 0.03], [1, 0.6, 0.4, 0.25], 0.5) + bp(r.standard_normal(int(0.5 * SR)), 200, 2500) * env(int(0.5 * SR), 0.001, 0.03), 0.42)
+    write("turret_die", wet(np.tanh(zap + whine + clunk * 0.9), IR_HALL, 0.28, 2.8), 0.9)
+
+    # being hit: a dull blow to the body, no voice
+    for i in range(2):
+        n = int(0.4 * SR)
+        tt = np.arange(n) / SR
+        thump = np.sin(2 * np.pi * (78 + 8 * i + 60 * np.exp(-tt / 0.02)) * tt) * np.exp(-tt / 0.07)
+        slap = lp(bp(r.standard_normal(n), 300, 2200) * env(n, 0.0006, 0.016), 2500) * 0.9
+        cloth = bp(r.standard_normal(n), 1500, 5000) * env(n, 0.004, 0.04) * 0.12
+        write(f"hurt_{i + 1}", lp(np.tanh((thump * 1.2 + slap + cloth) * 1.6), 4500), 0.85)
+
+    # a lump of concrete hitting concrete
+    for i in range(2):
+        n = int(0.6 * SR)
+        knock = modes([132 + 20 * i, 305, 540, 910 + 70 * i, 1480], [0.06, 0.035, 0.022, 0.014, 0.009], [1, 0.8, 0.55, 0.4, 0.25], 0.6)
+        grit = bp(r.standard_normal(n), 500, 5200) * env(n, 0.0005, 0.02) * 0.9
+        scatter = np.zeros(n)
+        for k in range(5):
+            place(scatter, bp(r.standard_normal(700), 1800, 7000) * env(700, 0.0003, 0.004) * r.uniform(0.08, 0.2), r.uniform(0.05, 0.3))
+        write(f"thud_{i + 1}", wet(np.tanh((knock + grit + scatter) * 1.5), IR_HALL, 0.20, 1.8), 0.9)
+
+
+# ---------------------------------------------------------------- the lasers and the breaker box
+def make_power():
+    r = np.random.default_rng(113)
+    # the beams: mains hum underneath, a thin whine on top. A loop: whole cycles of everything.
+    dur = 2.0
+    tt = t(dur)
+    x = np.zeros_like(tt)
+    for h, a in ((1, 1.0), (2, 0.7), (3, 0.5), (5, 0.3), (7, 0.2), (9, 0.12)):
+        x += a * np.sin(2 * np.pi * 100 * h * tt + r.uniform(0, 6.28))
+    whine = np.sin(2 * np.pi * 3150 * tt) * 0.10 + np.sin(2 * np.pi * 4725 * tt) * 0.05
+    crackle = bp(np.tile(r.standard_normal(int(0.5 * SR)), 4), 2500, 9000) * (0.5 + 0.5 * np.sign(np.sin(2 * np.pi * 100 * tt))) * 0.05
+    write("laser_loop", lp(x * 0.35, 1500) + whine * (0.8 + 0.2 * np.sin(2 * np.pi * 3 * tt)) + crackle, 0.5)
+
+    # touching one
+    for i in range(2):
+        n = int(0.45 * SR)
+        tt = np.arange(n) / SR
+        arc = bp(r.standard_normal(n), 900, 9000) * np.sign(np.sin(2 * np.pi * (100 + 20 * i) * tt)) * env(n, 0.0005, 0.09)
+        snap = bp(r.standard_normal(n), 2000, 10000) * env(n, 0.0002, 0.006) * 1.5
+        sizzle = bp(r.standard_normal(n), 4000, 11000) * env(n, 0.03, 0.12) * 0.25
+        write(f"zap_{i + 1}", wet(np.tanh((arc + snap + sizzle) * 1.8), IR_ROOM, 0.15, 0.6), 0.85)
+
+    # a big breaker thrown: the spring, the contacts, the cabinet ringing
+    n = int(0.6 * SR)
+    x = np.zeros(n)
+    place(x, bp(r.standard_normal(2500), 700, 5500) * env(2500, 0.0003, 0.007) * 0.6, 0.0)
+    place(x, bp(r.standard_normal(4000), 250, 4500) * env(4000, 0.0003, 0.014) * 1.2, 0.035)
+    place(x, modes([212, 468, 905, 1710, 2630], [0.12, 0.09, 0.06, 0.035, 0.02], [0.9, 0.7, 0.45, 0.3, 0.2], 0.5), 0.036)
+    place(x, np.sin(2 * np.pi * 95 * t(0.2)) * np.exp(-t(0.2) / 0.03) * 0.7, 0.035)
+    write("breaker", wet(np.tanh(x * 1.6), IR_ROOM, 0.22, 0.9), 0.9)
+
+    # something large losing its power
+    n = int(2.4 * SR)
+    tt = np.arange(n) / SR
+    f = 30 + 95 * np.exp(-tt / 0.55)
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    hum = (np.sin(ph) + 0.5 * np.sin(2 * ph) + 0.3 * np.sin(3 * ph)) * np.exp(-tt / 0.9)
+    wind = bp(r.standard_normal(n), 200, 1600) * np.exp(-tt / 0.5) * 0.25
+    x = hum * 0.7 + wind
+    for at in (0.02, 0.31, 0.72):
+        place(x, bp(r.standard_normal(900), 1500, 6000) * env(900, 0.0003, 0.004) * 0.5, at)
+    write("powerdown", wet(lp(np.tanh(x), 3000), IR_HALL, 0.35, 3.0), 0.8)
+
+
+def make_water():
+    r = np.random.default_rng(131)
+    # a handwheel that has not been turned in years: stick, slip, squeal, and the stop at the end
+    n = int(1.5 * SR)
+    tt = np.arange(n) / SR
+    rate = 19 + 9 * np.sin(2 * np.pi * 0.9 * tt)
+    saw = (np.cumsum(rate) / SR) % 1.0
+    f = 880 + 420 * np.sin(2 * np.pi * 1.3 * tt + 1.0) + 160 * saw
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    squeal = np.tanh(np.sin(ph) * 2.5) * (0.35 + 0.65 * saw) * 0.5
+    grit = bp(r.standard_normal(n), 1500, 6000) * (saw < 0.15) * 0.8 + bp(r.standard_normal(n), 300, 1500) * 0.15
+    shape = np.minimum(tt / 0.05, 1) * np.minimum((1.25 - tt) / 0.08, 1).clip(0, 1)
+    x = (bp(squeal, 500, 5000) + grit) * shape
+    place(x, modes([180, 410, 930, 1650], [0.10, 0.07, 0.04, 0.02], [1.0, 0.7, 0.4, 0.25], 0.25) * 1.4, 1.24)
+    write("valve_turn", wet(np.tanh(x * 1.4), IR_ROOM, 0.2, 0.8), 0.8)
+
+    # water hammer: the pipe knocks, three times, further away each time
+    n = int(1.6 * SR)
+    x = np.zeros(n)
+    for at, a in ((0.0, 1.0), (0.34, 0.6), (0.61, 0.33)):
+        place(x, (modes([96, 232, 517, 1130, 1890], [0.20, 0.13, 0.07, 0.04, 0.02], [1.0, 0.8, 0.5, 0.3, 0.15], 0.6)
+                  + np.pad(bp(r.standard_normal(2000), 200, 3000) * env(2000, 0.0004, 0.01), (0, int(0.6 * SR) - 2000))) * a, at)
+    write("pipe_knock", wet(np.tanh(x * 1.5), IR_HALL, 0.35, 2.5), 0.85)
+
+    # a great deal of water going down a pipe: a loop
+    dur = 4.0
+    n = int(dur * SR)
+    tt = np.arange(n) / SR
+    rush = shaped_noise(n, lambda f: np.exp(-((np.log(f / 900)) ** 2) / 2.2), 41)
+    low = shaped_noise(n, lambda f: 1 / (1 + (f / 110) ** 2) * (f > 25), 42) * 0.9
+    gurgle = shaped_noise(n, lambda f: np.exp(-((np.log(f / 330)) ** 2) / 0.25), 43)
+    mod = 0.55 + 0.45 * np.sin(2 * np.pi * 7 / dur * tt) * np.sin(2 * np.pi * 23 / dur * tt + 0.7)
+    x = rush * 0.6 * (0.85 + 0.15 * np.sin(2 * np.pi * 3 / dur * tt)) + low + gurgle * mod * 0.7
+    write("drain_loop", circular_wet(x, IR_ROOM, 0.3), 0.7)
+
+    # the last of it going: the sump sucks air
+    n = int(2.6 * SR)
+    tt = np.arange(n) / SR
+    x = bp(r.standard_normal(n), 250, 2500) * np.exp(-tt / 0.9) * 0.4
+    at = 0.0
+    while at < 2.2:
+        m = int(r.uniform(0.05, 0.11) * SR)
+        k = np.arange(m) / SR
+        f0 = r.uniform(180, 420)
+        blip = np.sin(2 * np.pi * (f0 * k + f0 * 1.6 * k * k / (m / SR))) * np.sin(np.pi * k / (m / SR)) ** 2
+        place(x, blip * r.uniform(0.4, 1.0) * np.exp(-at / 1.6), at)
+        at += r.uniform(0.05, 0.22)
+    place(x, lp(r.standard_normal(int(0.9 * SR)), 500) * env(int(0.9 * SR), 0.25, 0.25) * 1.5, 1.5)
+    write("drain_end", wet(np.tanh(x * 1.3), IR_HALL, 0.4, 3.0), 0.8)
+
+    # the tripod's guns: the ceiling guns' bigger brother
+    for i in range(2):
+        n = int(0.9 * SR)
+        tt = np.arange(n) / SR
+        crack = bp(r.standard_normal(n), 500, 6000) * env(n, 0.0002, 0.011) * 1.4
+        body = bp(r.standard_normal(n), 70, 900) * env(n, 0.0005, 0.07) * 2.2
+        sub = np.sin(2 * np.pi * (52 + 4 * i) * tt + 0.4) * np.exp(-tt / 0.10) * 1.6
+        ring = modes([640 + 40 * i, 1180, 2050], [0.08, 0.05, 0.03], [0.30, 0.2, 0.12], 0.9)
+        bolt = np.zeros(n)
+        place(bolt, bp(r.standard_normal(1600), 1200, 5000) * env(1600, 0.0003, 0.007) * 0.4, 0.06)
+        x = lp(np.tanh((crack + body + sub + ring + bolt) * 2.4), 7000, 1)
+        write(f"cannon_{i + 1}", wet(x, IR_HALL, 0.32, 3.2), 0.95)
+
+    # a bomb in a concrete corridor: the crack, the body of it, and the building taking a while to stop
+    n = int(1.6 * SR)
+    tt = np.arange(n) / SR
+    crack = bp(r.standard_normal(n), 400, 9000) * env(n, 0.0002, 0.014) * 2.0
+    body = lp(r.standard_normal(n), 420) * env(n, 0.001, 0.22) * 3.0
+    sub = np.sin(2 * np.pi * np.cumsum(34 + 60 * np.exp(-tt / 0.05)) / SR) * np.exp(-tt / 0.28) * 2.2
+    x = crack + body + sub
+    for at in np.linspace(0.12, 1.1, 14):   # what was on the ceiling
+        place(x, bp(r.standard_normal(900), 900, 6000) * env(900, 0.0004, 0.006) * r.uniform(0.05, 0.25), at + r.uniform(0, 0.06))
+    write("explosion", wet(np.tanh(x * 1.6), IR_HALL, 0.42, 3.6), 0.97)
+
+
 if __name__ == "__main__":
     make_doors()
     make_steps()
@@ -501,4 +691,6 @@ if __name__ == "__main__":
     make_gun()
     make_creatures()
     make_voices()
+    make_combat()
+    make_water()
     print("done ->", os.path.abspath(OUT), len(os.listdir(OUT)), "files")

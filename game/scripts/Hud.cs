@@ -6,16 +6,21 @@ namespace Nothing;
 /// <summary>All 2D overlay: crosshair, prompts, the examine captions, inventory, and the book reader.</summary>
 public partial class Hud : CanvasLayer
 {
+    Bars _bars;
     Label _prompt, _flash, _hint, _title, _itemName, _itemDesc, _itemKeys, _pageNum, _paused, _ammo, _carried;
     ColorRect _fade, _dot;
+    ShaderMaterial _hurt;
+    float _hurtFlash, _hintAge;
     Control _inventory, _book;
     ItemList _list;
     RichTextLabel _left, _right;
     TextureRect _sketch;
+    MapView _map;
+    PanelView _panel;
     float _flashTime, _age, _titleAge;
     readonly Dictionary<string, Texture2D> _sketches = new();
 
-    static Font Serif => new SystemFont { FontNames = new[] { "Georgia", "Times New Roman", "Liberation Serif", "serif" } };
+    public static Font Serif => new SystemFont { FontNames = new[] { "Georgia", "Times New Roman", "Liberation Serif", "serif" } };
 
     static T Anchored<T>(T c, float l, float t, float r, float b) where T : Control
     {
@@ -65,6 +70,24 @@ void fragment() {
         };
         AddChild(grain);
 
+        // red at the edges: brighter the worse off you are, and a pulse when you are hit
+        _hurt = new ShaderMaterial
+        {
+            Shader = new Shader
+            {
+                Code = @"shader_type canvas_item;
+uniform float amount = 0.0;
+void fragment() {
+    vec2 uv = UV - 0.5;
+    float v = smoothstep(0.18, 0.78, length(uv * vec2(1.0, 0.9)));
+    COLOR = vec4(0.42, 0.0, 0.0, clamp(v * amount, 0.0, 0.85));
+}",
+            },
+        };
+        var red = Anchored(new ColorRect(), 0, 0, 1, 1);
+        red.Material = _hurt;
+        AddChild(red);
+
         _dot = Anchored(new ColorRect { Color = new Color(0.8f, 0.8f, 0.75f, 0.45f) }, 0.5f, 0.5f, 0.5f, 0.5f);
         _dot.OffsetLeft = -1.5f; _dot.OffsetTop = -1.5f; _dot.OffsetRight = 1.5f; _dot.OffsetBottom = 1.5f;
         AddChild(_dot);
@@ -74,7 +97,9 @@ void fragment() {
         _hint = Text(0.1f, 0.88f, 0.9f, 0.97f, 16, dim);
         _ammo = Text(0.80f, 0.90f, 0.97f, 0.96f, 24, pale, Serif);
         _ammo.HorizontalAlignment = HorizontalAlignment.Right;
-        _hint.Text = "WASD move  \u00b7  Shift run  \u00b7  Mouse look  \u00b7  F torch  \u00b7  E use  \u00b7  Tab inventory  \u00b7  Esc pause  \u00b7  F5 save\nQ draw pistol  \u00b7  Left mouse fire  \u00b7  R reload";
+        _bars = Anchored(new Bars(), 0.022f, 0.875f, 0.27f, 0.968f);
+        AddChild(_bars);
+        _hint.Text = "WASD move  \u00b7  Shift run  \u00b7  Mouse look  \u00b7  F torch  \u00b7  E use  \u00b7  Tab inventory  \u00b7  M map  \u00b7  Esc pause  \u00b7  F5 save\nQ draw pistol  \u00b7  Left mouse fire  \u00b7  R reload";
 
         _itemName = Text(0.15f, 0.72f, 0.85f, 0.79f, 30, new Color(0.88f, 0.86f, 0.78f), Serif);
         _itemDesc = Text(0.22f, 0.79f, 0.78f, 0.90f, 19, pale, Serif);
@@ -82,6 +107,12 @@ void fragment() {
 
         BuildInventory(pale, dim);
         BuildBook();
+        _map = Anchored(new MapView(), 0, 0, 1, 1);
+        _map.Visible = false;
+        AddChild(_map);
+        _panel = Anchored(new PanelView(), 0, 0, 1, 1);
+        _panel.Visible = false;
+        AddChild(_panel);
 
         _paused = Text(0, 0.25f, 1, 0.75f, 24, pale, Serif);
         _paused.Text = "Paused";
@@ -119,7 +150,7 @@ void fragment() {
         _carried.AddThemeFontSizeOverride("font_size", 17);
         _carried.AddThemeColorOverride("font_color", pale);
         _inventory.AddChild(_carried);
-        var foot = Anchored(new Label { Text = "\u2191\u2193 choose   \u00b7   E examine   \u00b7   Tab close", HorizontalAlignment = HorizontalAlignment.Center }, 0.32f, 0.77f, 0.68f, 0.83f);
+        var foot = Anchored(new Label { Text = "\u2191\u2193 choose   \u00b7   E examine   \u00b7   H hold   \u00b7   G drop   \u00b7   T throw   \u00b7   Tab close", HorizontalAlignment = HorizontalAlignment.Center }, 0.22f, 0.77f, 0.78f, 0.83f);
         foot.AddThemeFontSizeOverride("font_size", 16);
         foot.AddThemeColorOverride("font_color", dim);
         _inventory.AddChild(foot);
@@ -171,11 +202,14 @@ void fragment() {
     {
         float dt = (float)delta;
         _age += dt;
+        _hintAge += dt;
         _titleAge += dt;
+        _hurtFlash = Mathf.Max(0, _hurtFlash - dt * 1.8f);
+        _hurt.SetShaderParameter("amount", _hurtFlash * 0.9f + (1 - Mathf.Clamp(Game.Health / 100f, 0, 1)) * 0.75f);
         _fade.Color = new Color(0, 0, 0, Mathf.Clamp(1.6f - _age * 0.45f, 0, 1));
         _fade.Visible = _fade.Color.A > 0.001f;
         _title.Modulate = new Color(1, 1, 1, Mathf.Clamp(Mathf.Min(_titleAge * 0.8f, 4.2f - _titleAge), 0, 1));
-        _hint.Modulate = new Color(1, 1, 1, Mathf.Clamp(Mathf.Min((_age - 4f) * 0.5f, 22f - _age), 0, 1));
+        _hint.Modulate = new Color(1, 1, 1, Mathf.Clamp(Mathf.Min((_hintAge - 4f) * 0.5f, 24f - _hintAge), 0, 1));
         if (_flashTime > 0)
         {
             _flashTime -= dt;
@@ -187,12 +221,22 @@ void fragment() {
         _paused.Visible = Game.State == GameState.Paused;
         var gun = Player.I?.Gun;
         _ammo.Visible = playing && gun != null && gun.Drawn;
+        _bars.Visible = playing;
         if (_ammo.Visible) _ammo.Text = gun.Reloading ? $"\u2013  \u00b7  {Game.Reserve}" : $"{Game.Loaded}  \u00b7  {Game.Reserve}";
     }
 
     public void SetPauseText(string text) => _paused.Text = text;
 
-    public void SkipIntro() => _age = _titleAge = 100;
+    public void SkipIntro() => _age = _hintAge = _titleAge = 100;
+
+    public void Hurt() => _hurtFlash = 1;
+
+    /// <summary>Everything goes black and comes back slowly, with a line of text over it.</summary>
+    public void Blackout(string text)
+    {
+        _age = -0.8f;
+        ShowTitle(text);
+    }
 
     /// <summary>Fades a line of text in and out in the middle of the screen (arriving on a level).</summary>
     public void ShowTitle(string text)
@@ -219,7 +263,7 @@ void fragment() {
 
     public void HideInspect() => _itemName.Visible = _itemDesc.Visible = _itemKeys.Visible = false;
 
-    public void ShowInventory()
+    public void ShowInventory(int select = 0)
     {
         _list.Clear();
         foreach (var def in Game.Order)
@@ -232,13 +276,25 @@ void fragment() {
             _list.AddItem("Nothing.");
             _list.SetItemDisabled(0, true);
         }
-        else _list.Select(0);
+        else _list.Select(Mathf.Clamp(select, 0, Game.Order.Count - 1));
         _carried.Text = Game.HasPistol ? $"Rounds:  {Game.Loaded} in the pistol,  {Game.Reserve} spare" : Game.Reserve > 0 ? $"Rounds:  {Game.Reserve}, and nothing to fire them from" : "";
         _inventory.Visible = true;
         _list.GrabFocus();
     }
 
     public void HideInventory() => _inventory.Visible = false;
+
+    public int MapLevel => _map.Level;
+
+    public void ShowMap(int level)
+    {
+        _map.Level = level;
+        _map.Visible = true;
+    }
+
+    public void HideMap() => _map.Visible = false;
+
+    public void ShowPanel(bool on) => _panel.Visible = on;
 
     public int SelectedIndex
     {
@@ -266,4 +322,62 @@ void fragment() {
     }
 
     public void HideBook() => _book.Visible = false;
+}
+
+/// <summary>Bottom left: how much of you is left, and how much there is to shoot with.</summary>
+public partial class Bars : Control
+{
+    /// <summary>The spare rounds that fill the bar. More than this still shows as full, with the number beside it.</summary>
+    const int FullReserve = 42;
+    float _life = 100, _was = 100;
+
+    public override void _Process(double delta)
+    {
+        if (!Visible) return;
+        float dt = (float)delta;
+        _life = Mathf.Lerp(_life, Game.Health, 1 - Mathf.Exp(-dt * 12f));
+        _was = Game.Health >= _was ? Game.Health : Mathf.MoveToward(_was, Game.Health, dt * 25f);   // the part just lost drains away after it
+        QueueRedraw();
+    }
+
+    public override void _Draw()
+    {
+        var font = Hud.Serif;
+        var pale = new Color(0.78f, 0.80f, 0.74f, 0.80f);
+        var dim = new Color(0.55f, 0.57f, 0.52f, 0.75f);
+        var back = new Color(0, 0, 0, 0.55f);
+        var edge = new Color(0.55f, 0.57f, 0.52f, 0.45f);
+        float w = Size.X, h = Size.Y, label = w * 0.25f, bw = w - label, bh = h * 0.24f;
+        int px = (int)Mathf.Clamp(h * 0.24f, 11, 18);
+
+        // life
+        float y = h * 0.10f;
+        DrawString(font, new Vector2(0, y + bh * 0.85f), "LIFE", HorizontalAlignment.Left, label, px, dim);
+        var bar = new Rect2(label, y, bw, bh);
+        DrawRect(bar, back);
+        float life = Mathf.Clamp(_life / 100f, 0, 1), was = Mathf.Clamp(_was / 100f, 0, 1);
+        if (was > life) DrawRect(new Rect2(label, y, bw * was, bh), new Color(0.85f, 0.80f, 0.70f, 0.55f));
+        var red = life < 0.3f ? new Color(0.80f, 0.10f, 0.06f).Lerp(new Color(1f, 0.35f, 0.25f), 0.5f + 0.5f * Mathf.Sin(Time.GetTicksMsec() * 0.012f)) : new Color(0.56f, 0.09f, 0.06f);
+        DrawRect(new Rect2(label, y, bw * life, bh), red);
+        DrawRect(bar, edge, false, 1.5f);
+
+        // rounds: the seven in the pistol as seven marks, then what is spare
+        y = h * 0.58f;
+        DrawString(font, new Vector2(0, y + bh * 0.85f), "ROUNDS", HorizontalAlignment.Left, label, px, dim);
+        float magW = bw * 0.36f, gap = bw * 0.04f, pip = magW / Gun.MagSize;
+        var brass = new Color(0.78f, 0.60f, 0.26f);
+        for (int i = 0; i < Gun.MagSize; i++)
+        {
+            var r = new Rect2(label + i * pip + 1, y, pip - 3, bh);
+            DrawRect(r, back);
+            if (Game.HasPistol && i < Game.Loaded) DrawRect(r, brass);
+            DrawRect(r, Game.HasPistol ? edge : new Color(edge, 0.2f), false, 1.2f);
+        }
+        float rx = label + magW + gap, rw = bw - magW - gap - bw * 0.14f;
+        var spare = new Rect2(rx, y, rw, bh);
+        DrawRect(spare, back);
+        DrawRect(new Rect2(rx, y, rw * Mathf.Clamp(Game.Reserve / (float)FullReserve, 0, 1), bh), new Color(0.50f, 0.40f, 0.20f));
+        DrawRect(spare, edge, false, 1.5f);
+        DrawString(font, new Vector2(rx + rw + 6, y + bh * 0.88f), Game.Reserve.ToString(), HorizontalAlignment.Left, bw * 0.14f, px, pale);
+    }
 }

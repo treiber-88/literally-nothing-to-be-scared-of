@@ -71,7 +71,7 @@ for v in "abcde":
     tex_mat(f"wall_{v}", f"wall_{v}_col.jpg", f"wall_{v}_nrm.jpg", f"wall_{v}_orm.jpg")
 for n in ("floor", "ceiling", "door", "bars", "steel", "locker", "plate", "mattress", "grip", "can"):
     tex_mat(n, f"{n}_col.jpg", f"{n}_nrm.jpg", f"{n}_orm.jpg")
-BOOK_TAGS = ["liar", "door", "catalogue", "zeno", "visitors", "kennel", "minutes", "stairs", "ship", "round"]
+BOOK_TAGS = ["liar", "door", "catalogue", "zeno", "visitors", "kennel", "minutes", "stairs", "ship", "round", "pipes"]
 for b in BOOK_TAGS:
     tex_mat(f"cover_{b}", f"book_{b}_col.jpg", "book_nrm.jpg", "book_orm.jpg")
 tex_mat("pages", "pages_col.jpg")
@@ -90,6 +90,14 @@ flat_mat("copper", (0.62, 0.30, 0.16), 1.0, 0.36)
 flat_mat("black", (0.004, 0.004, 0.004), 0.0, 0.9)
 flat_mat("sclera", (0.42, 0.38, 0.34), 0.0, 0.25)
 flat_mat("tube", (0.9, 0.95, 0.9), 0.0, 0.3, emission=((0.85, 1.0, 0.86), 4.0))
+flat_mat("lens", (0.25, 0.01, 0.01), 0.0, 0.15, emission=((1.0, 0.06, 0.03), 5.0))
+# the six circuits out of the breaker box; game/scripts/Power.cs uses the same colours
+CABLES = [(0.55, 0.03, 0.02), (0.75, 0.55, 0.03), (0.04, 0.14, 0.60), (0.04, 0.38, 0.09), (0.75, 0.75, 0.70), (0.33, 0.07, 0.50)]
+for i, c in enumerate(CABLES):
+    flat_mat(f"cable_{i}", c, 0.0, 0.55)
+# which circuit each breaker (left to right) switches, and how high the beams are: also in Power.cs
+BOX_ORDER = [4, 0, 5, 1, 2, 3]
+LASER_HEIGHTS = [0.35, 0.80, 1.25, 1.70, 2.15]
 
 
 # ------------------------------------------------------------------ mesh builder
@@ -991,11 +999,266 @@ def person():
     finish("mate_torch", mb, smooth=60)
 
 
+# ------------------------------------------------------------------ turrets, and something heavy to throw at them
+def combat():
+    # The mount: bolted to the ceiling. Origin where it meets the ceiling; it hangs down.
+    mb = MB()
+    mb.box((0.46, 0.46, 0.05), (0, 0, -0.025), "wall_b")
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            mb.cyl(0.018, 0.016, (sx * 0.18, sy * 0.18, -0.056), "steel", n=6)
+    mb.cyl(0.075, 0.07, (0, 0, -0.085), "gunmetal", n=16)
+    mb.cyl(0.050, 0.16, (0, 0, -0.16), "gunmetal", n=14)
+    mb.cyl(0.095, 0.03, (0, 0, -0.235), "steel", n=18)                     # the turning ring
+    mb.seg((0.16, 0.16, -0.05), (0.07, 0.05, -0.22), 0.012, 0.012, "black", n=6)   # cable
+    finish("turret_base", mb, bevel=0.004, default_scale=0.9)
+
+    # The head: a housing cast in the same concrete as the walls, so that it reads as part of
+    # the building until it moves. Origin at the pivot; +Y is where it looks.
+    mb = MB()
+    mb.box((0.34, 0.44, 0.24), (0, 0.02, -0.14), "wall_b")
+    mb.box((0.30, 0.10, 0.20), (0, 0.27, -0.14), "wall_b", rot=R(0, 0, 0))      # snout
+    mb.box((0.36, 0.014, 0.26), (0, -0.205, -0.14), "steel")                    # back plate
+    mb.box((0.26, 0.012, 0.16), (0, 0.326, -0.14), "steel")                     # face plate
+    for sx in (-1, 1):
+        mb.cyl(0.030, 0.36, (sx * 0.185, 0.0, -0.14), "gunmetal", axis="x", n=10)    # trunnions
+        mb.box((0.02, 0.30, 0.03), (sx * 0.176, 0.02, -0.03), "steel")
+        for k in range(3):
+            mb.cyl(0.011, 0.012, (sx * 0.172, -0.12 + k * 0.14, -0.21), "steel", axis="x", n=6)
+    mb.cyl(0.024, 0.30, (0.055, 0.47, -0.165), "gunmetal", axis="y", n=12)      # barrel
+    mb.cyl(0.036, 0.11, (0.055, 0.385, -0.165), "gunmetal", axis="y", n=12)     # shroud
+    mb.cyl(0.031, 0.03, (0.055, 0.62, -0.165), "gunmetal", axis="y", n=12)      # muzzle brake
+    mb.cyl(0.014, 0.012, (0.055, 0.636, -0.165), "black", axis="y", n=8)
+    mb.cyl(0.046, 0.03, (-0.075, 0.338, -0.115), "gunmetal", axis="y", n=16)    # the eye
+    mb.cyl(0.034, 0.012, (-0.075, 0.356, -0.115), "lens", axis="y", n=16)
+    mb.box((0.12, 0.16, 0.14), (-0.235, -0.05, -0.15), "ammobox")               # feed box
+    mb.seg((-0.19, 0.05, -0.20), (0.0, 0.22, -0.25), 0.02, 0.02, "steel", n=6)  # feed chute
+    finish("turret_head", mb, bevel=0.006, default_scale=1.3)
+
+    # A lump of broken concrete, heavy enough to matter. Origin underneath it.
+    mb = MB()
+    r = random.Random(23)
+    b = len(mb.v)
+    mb.ball((0.115, 0.095, 0.075), (0, 0, 0.07), "ceiling", n=9, rings=6)
+    for i in range(b, len(mb.v)):
+        v = mb.v[i] - Vector((0, 0, 0.07))
+        mb.v[i] = Vector((0, 0, 0.07)) + v * r.uniform(0.72, 1.18)
+    mb.seg((0.03, 0.0, 0.08), (0.17, 0.03, 0.12), 0.007, 0.007, "bars", n=6)    # a stub of reinforcing bar
+    finish("chunk", mb, smooth=18, default_scale=1.6, fix_normals=True)
+
+
+# ------------------------------------------------------------------ the breaker box and the laser gate
+def power():
+    # The cabinet, door hanging open. Origin on the wall behind it, at its middle; +Y is out into the room.
+    mb = MB()
+    mb.box((0.62, 0.02, 0.86), (0, 0.01, 0), "locker")
+    for sx in (-1, 1):
+        mb.box((0.02, 0.16, 0.86), (sx * 0.30, 0.08, 0), "locker")
+    for sz in (-1, 1):
+        mb.box((0.62, 0.16, 0.02), (0, 0.08, sz * 0.42), "locker")
+    mb.box((0.56, 0.008, 0.80), (0, 0.026, 0), "plate")
+    th = math.radians(112)
+    hinge = Vector((-0.31, 0.165, 0))
+    mb.box((0.60, 0.015, 0.84), hinge + Vector((math.cos(th), math.sin(th), 0)) * 0.30, "locker", rot=R(0, 0, 112))
+    mb.box((0.02, 0.03, 0.10), hinge + Vector((math.cos(th), math.sin(th), 0)) * 0.56 + Vector((0.012, 0.008, 0)), "steel", rot=R(0, 0, 112))   # latch
+    for z in (-0.3, 0.3):
+        mb.cyl(0.012, 0.09, (-0.31, 0.165, z), "steel", n=8)                       # hinges
+    mb.box((0.52, 0.014, 0.03), (0, 0.040, -0.06), "steel")                         # rail
+    for i in range(6):
+        x = (i - 2.5) * 0.082
+        mb.box((0.058, 0.07, 0.13), (x, 0.068, -0.06), "black")                      # breaker bodies
+        mb.box((0.040, 0.004, 0.022), (x, 0.105, -0.108), "paper")                   # number plates
+        mb.seg((x, 0.06, 0.005), (x * 0.25, 0.07, 0.40), 0.007, 0.007, f"cable_{BOX_ORDER[5 - i]}", n=6)   # the wire up from each (the box faces the room, so its left is +X here)
+    mb.box((0.50, 0.006, 0.05), (0, 0.032, -0.30), "paper")                         # what is left of the schedule
+    mb.cyl(0.055, 0.07, (0, 0.08, 0.45), "gunmetal", n=14)                          # the gland the cables leave by
+    mb.box((0.30, 0.004, 0.10), (0, 0.031, 0.30), "ammobox")
+    finish("breaker_box", mb, bevel=0.004, default_scale=1.2)
+
+    mb = MB()   # one breaker handle. Origin at its pivot; it sticks out along +Y.
+    mb.box((0.024, 0.050, 0.022), (0, 0.025, 0), "steel")
+    mb.box((0.030, 0.014, 0.028), (0, 0.052, 0), "lens")
+    finish("breaker_handle", mb, bevel=0.003)
+
+    # One post of the laser gate: stands against the wall, lenses facing +Y. Origin at the floor.
+    mb = MB()
+    mb.box((0.16, 0.12, 0.03), (0, 0.0, 0.015), "steel")
+    mb.box((0.085, 0.07, 2.50), (0, 0.0, 1.25), "gunmetal")
+    for sx in (-1, 1):
+        mb.box((0.012, 0.085, 2.50), (sx * 0.048, 0.0, 1.25), "steel")
+    for h in LASER_HEIGHTS:
+        mb.cyl(0.034, 0.05, (0, 0.050, h), "gunmetal", axis="y", n=12)
+        mb.cyl(0.019, 0.012, (0, 0.078, h), "lens", axis="y", n=12)
+        mb.box((0.11, 0.02, 0.012), (0, 0.03, h - 0.06), "steel")
+    mb.box((0.17, 0.11, 0.17), (0, 0.0, 2.585), "locker")                           # junction box on top
+    mb.cyl(0.022, 0.05, (0, 0.0, 2.69), "gunmetal", n=8)
+    finish("laser_post", mb, bevel=0.004, default_scale=1.4)
+
+
+# ------------------------------------------------------------------ the cistern on -12, its valves on -9, and what guards it
+def cistern():
+    # One 3 m length of railing along X. Origin on the floor under its middle.
+    mb = MB()
+    for x in (-1.46, -0.49, 0.49, 1.46):
+        mb.box((0.045, 0.045, 1.05), (x, 0, 0.525), "bars")
+        mb.box((0.11, 0.11, 0.012), (x, 0, 0.006), "steel")
+    mb.cyl(0.026, 3.0, (0, 0, 1.06), "steel", axis="x", n=10)
+    mb.cyl(0.018, 3.0, (0, 0, 0.56), "steel", axis="x", n=8)
+    mb.box((3.0, 0.012, 0.11), (0, 0, 0.065), "bars")
+    finish("rail", mb, smooth=60, default_scale=2.0)
+
+    # The tripod. Three legs that have not moved in a long time, and a block of the building's
+    # own concrete where they meet. Origin on the floor under the hub; it faces +Y.
+    mb = MB()
+    H = 3.05
+    mb.cyl(0.31, 0.24, (0, 0, H), "wall_b", n=6)
+    mb.cyl(0.33, 0.02, (0, 0, H + 0.13), "steel", n=6)
+    mb.cyl(0.33, 0.02, (0, 0, H - 0.13), "steel", n=6)
+    mb.cyl(0.17, 0.12, (0, 0, H + 0.19), "gunmetal", n=18)
+    mb.cyl(0.24, 0.035, (0, 0, H + 0.265), "steel", n=22)                  # the turning ring
+    for sx in (-1, 1):                                                      # the yoke the head hangs in
+        mb.box((0.05, 0.16, 0.30), (sx * 0.40, 0, H + 0.36), "gunmetal")
+        mb.box((0.26, 0.16, 0.04), (sx * 0.29, 0, H + 0.24), "gunmetal")
+    mb.cyl(0.06, 0.55, (0, 0, H - 0.38), "gunmetal", n=12)
+    mb.box((0.34, 0.30, 0.36), (0, -0.02, H - 0.62), "locker")              # whatever it runs on
+    mb.box((0.20, 0.006, 0.12), (0, 0.133, H - 0.60), "paper")
+    for k in range(3):
+        a = math.radians(270 + 120 * k)
+        ca, sa = math.cos(a), math.sin(a)
+        hip = Vector((0.27 * ca, 0.27 * sa, H - 0.02))
+        knee = Vector((0.98 * ca, 0.98 * sa, 2.02))
+        foot = Vector((1.55 * ca, 1.55 * sa, 0.05))
+        mb.seg(hip, knee, 0.085, 0.068, "gunmetal", n=10)
+        mb.ball((0.105, 0.105, 0.105), knee, "steel", n=12, rings=8)
+        mb.seg(knee, foot, 0.066, 0.046, "gunmetal", n=10)
+        mb.cyl(0.21, 0.03, (foot.x, foot.y, 0.015), "steel", n=8)            # foot plate, bolted down
+        for j in range(4):
+            b = a + math.radians(45 + 90 * j)
+            mb.cyl(0.018, 0.02, (foot.x + 0.15 * math.cos(b), foot.y + 0.15 * math.sin(b), 0.04), "bars", n=6)
+        # the strut that braces each leg, a brass sleeve where it slides
+        low = knee + (foot - knee) * 0.42
+        top = Vector((0.07 * ca, 0.07 * sa, H - 0.50))
+        mb.seg(top, low, 0.022, 0.022, "steel", n=8)
+        mb.seg(top + (low - top) * 0.25, top + (low - top) * 0.62, 0.034, 0.034, "brass", n=10)
+        mb.seg(knee + Vector((0, 0, 0.09)), hip + Vector((0, 0, -0.16)), 0.013, 0.013, "black", n=6)   # cable
+    finish("tripod_legs", mb, bevel=0.004, smooth=50, default_scale=1.3)
+
+    # Its head: twice the ceiling guns in every direction, and two barrels. Origin at the pivot; +Y is where it looks.
+    mb = MB()
+    mb.box((0.62, 0.80, 0.44), (0, 0.0, 0), "wall_b")
+    mb.box((0.54, 0.16, 0.36), (0, 0.47, 0), "wall_b")
+    mb.box((0.64, 0.016, 0.46), (0, -0.405, 0), "steel")
+    mb.box((0.46, 0.014, 0.28), (0, 0.556, 0), "steel")
+    mb.box((0.26, 0.36, 0.15), (0, -0.14, 0.295), "ammobox")
+    for sx in (-1, 1):
+        mb.cyl(0.055, 0.16, (sx * 0.34, 0, 0), "gunmetal", axis="x", n=12)       # trunnions
+        mb.box((0.02, 0.56, 0.05), (sx * 0.318, 0.02, 0.17), "steel")
+        for k in range(4):
+            mb.cyl(0.014, 0.014, (sx * 0.314, -0.28 + k * 0.19, -0.15), "steel", axis="x", n=6)
+        mb.cyl(0.046, 1.00, (sx * 0.15, 0.98, -0.07), "gunmetal", axis="y", n=14)   # barrel
+        mb.cyl(0.074, 0.36, (sx * 0.15, 0.72, -0.07), "gunmetal", axis="y", n=14)   # shroud
+        for k in range(4):
+            mb.cyl(0.078, 0.012, (sx * 0.15, 0.60 + k * 0.08, -0.07), "steel", axis="y", n=14)
+        mb.cyl(0.064, 0.09, (sx * 0.15, 1.47, -0.07), "gunmetal", axis="y", n=14)   # muzzle brake
+        mb.cyl(0.030, 0.012, (sx * 0.15, 1.516, -0.07), "black", axis="y", n=10)
+        mb.seg((sx * 0.10, -0.14, 0.24), (sx * 0.15, 0.50, 0.12), 0.03, 0.03, "steel", n=6)   # feed chutes
+    mb.cyl(0.090, 0.04, (0, 0.568, 0.085), "gunmetal", axis="y", n=20)              # the eye
+    mb.cyl(0.066, 0.014, (0, 0.592, 0.085), "lens", axis="y", n=20)
+    finish("tripod_head", mb, bevel=0.007, default_scale=1.3)
+
+    # One line of the valve wall: a painted pipe from floor to header with a gate valve in it.
+    # Origin on the floor at the wall face; the wall is on +Y and the wheel's stem points into the room.
+    PY = -0.18
+    mb = MB()
+    mb.cyl(0.07, 2.62, (0, PY, 1.31), "door", n=16, caps=False)
+    for z in (0.02, 0.92, 1.38, 2.3):
+        mb.cyl(0.108, 0.035, (0, PY, z), "steel", n=16)
+        for j in range(6):
+            b = math.radians(60 * j + 30)
+            mb.cyl(0.011, 0.05, (0.088 * math.cos(b), PY + 0.088 * math.sin(b), z), "bars", n=6)
+    for z in (0.5, 2.05):
+        mb.box((0.24, 0.20, 0.04), (0, -0.10, z), "bars")
+    mb.box((0.21, 0.21, 0.30), (0, PY, 1.15), "gunmetal")                             # valve body
+    mb.cyl(0.085, 0.12, (0, PY - 0.16, 1.15), "gunmetal", axis="y", n=14)             # bonnet
+    mb.cyl(0.10, 0.02, (0, PY - 0.225, 1.15), "steel", axis="y", n=14)
+    mb.cyl(0.018, 0.20, (0, PY - 0.30, 1.15), "brass", axis="y", n=8)                 # stem
+    mb.box((0.12, 0.004, 0.08), (0, PY - 0.072, 1.66), "paper")                       # what is left of its label
+    finish("valve_pipe", mb, smooth=60, bevel=0.003)
+
+    # The handwheel. Origin at its hub; it turns about Y.
+    mb = MB()
+    n, r = 18, 0.17
+    for k in range(n):
+        a0, a1 = 2 * math.pi * k / n, 2 * math.pi * (k + 1) / n
+        mb.seg((r * math.cos(a0), 0, r * math.sin(a0)), (r * math.cos(a1), 0, r * math.sin(a1)), 0.017, 0.017, "door", n=8)
+    for k in range(4):
+        a = math.pi * k / 2 + math.pi / 4
+        mb.seg((0, 0.02, 0), (r * math.cos(a), 0, r * math.sin(a)), 0.012, 0.012, "door", n=6)
+    mb.cyl(0.036, 0.05, (0, 0.012, 0), "steel", axis="y", n=10)
+    mb.cyl(0.02, 0.02, (0, -0.02, 0), "brass", axis="y", n=6)
+    finish("valve_hand", mb, smooth=70)
+
+    # The header the five lines hang from. Origin on the floor at the wall face, under its middle.
+    mb = MB()
+    mb.cyl(0.095, 5.5, (0, PY, 2.62), "door", axis="x", n=16)
+    for x in (-2.75, 2.75):
+        mb.cyl(0.125, 0.04, (x, PY, 2.62), "steel", axis="x", n=16)
+    for x in (-2.45, 2.45):
+        mb.cyl(0.075, 0.40, (x, PY, 2.82), "door", n=14, caps=False)                 # up into the ceiling
+        mb.cyl(0.11, 0.03, (x, PY, 2.985), "steel", n=14)
+    for x in (-1.9, 0.0, 1.9):
+        mb.box((0.05, 0.28, 0.26), (x, -0.14, 2.62), "bars")
+    mb.cyl(0.012, 0.10, (0.9, PY, 2.47), "brass", n=6)                                # a gauge that reads nothing
+    mb.cyl(0.062, 0.03, (0.9, PY - 0.01, 2.37), "brass", axis="y", n=16)
+    mb.cyl(0.054, 0.006, (0.9, PY - 0.028, 2.37), "paper", axis="y", n=16)
+    mb.box((0.004, 0.003, 0.04), (0.9, PY - 0.033, 2.385), "black", rot=R(0, 35, 0))
+    finish("valve_header", mb, smooth=60, bevel=0.003)
+
+    # The riser the pit drains by: 7 m up the pit wall, past the gallery, to the ceiling. Origin on the pit
+    # floor at the wall face; the wall is on +Y.
+    mb = MB()
+    mb.cyl(0.17, 6.75, (0, -0.26, 3.625), "door", n=18, caps=False)
+    for z in (0.5, 2.0, 3.5, 5.0, 6.5):
+        mb.cyl(0.225, 0.045, (0, -0.26, z), "steel", n=18)
+        mb.box((0.50, 0.30, 0.05), (0, -0.15, z + 0.2), "bars")
+    mb.box((0.70, 0.56, 0.42), (0, -0.30, 0.21), "gunmetal")                          # the intake
+    for k in range(7):
+        mb.box((0.025, 0.02, 0.34), (-0.27 + k * 0.09, -0.59, 0.20), "bars")
+    finish("cistern_pipe", mb, smooth=60, bevel=0.004)
+
+    # A bomb somebody made: a tin packed tight, bound with wire, a cap and a stub of fuse.
+    # Origin underneath it; it stands upright.
+    mb = MB()
+    mb.cyl(0.042, 0.115, (0, 0, 0.0575), "can", n=16)
+    mb.cyl(0.044, 0.006, (0, 0, 0.003), "steel", n=16)
+    mb.cyl(0.044, 0.006, (0, 0, 0.112), "steel", n=16)
+    for z in (0.030, 0.058, 0.086):
+        mb.cyl(0.0445, 0.007, (0, 0, z), "bars", n=16)                    # wire wound round it
+    mb.box((0.012, 0.092, 0.118), (0, 0, 0.058), "black")                  # tape over the seam
+    mb.cyl(0.011, 0.03, (0.012, 0, 0.128), "brass", n=10)                  # the cap
+    mb.seg((0.012, 0, 0.14), (0.02, 0.012, 0.165), 0.004, 0.004, "paper", n=6)
+    mb.seg((0.02, 0.012, 0.165), (0.006, 0.026, 0.178), 0.004, 0.0035, "paper", n=6)
+    mb.cyl(0.0045, 0.006, (0.006, 0.026, 0.180), "black", n=6)
+    finish("bomb", mb, uv={"can": uv_cyl(0.115, 0.0)}, smooth=60, default_scale=6.0)
+
+    # The grating over the sump in the middle of the pit floor. Origin on the floor.
+    mb = MB()
+    for s in (-1, 1):
+        mb.box((1.30, 0.07, 0.03), (0, s * 0.615, 0.015), "steel")
+        mb.box((0.07, 1.30, 0.03), (s * 0.615, 0, 0.015), "steel")
+    for k in range(13):
+        mb.box((0.022, 1.18, 0.022), (-0.54 + k * 0.09, 0, 0.012), "bars")
+    mb.box((1.18, 1.18, 0.004), (0, 0, 0.002), "black")
+    finish("drain_grate", mb, bevel=0.002)
+
+
 arch()
 props()
 pickups()
 creatures()
 person()
+combat()
+power()
+cistern()
 
 names = sorted(o.name for o in bpy.context.scene.objects)
 tris = sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in bpy.context.scene.objects)

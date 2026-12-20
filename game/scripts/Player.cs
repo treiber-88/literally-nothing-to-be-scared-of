@@ -25,6 +25,10 @@ public partial class Player : CharacterBody3D
     Node3D _torchRig;
     Vector2 _torchLag;
     Node3D _held;
+    /// <summary>What is carried in the free hand, ready to throw. Still counted in the inventory.</summary>
+    public ItemDef InHand { get; private set; }
+    Node3D _handRig;
+    float _handRaise;
     CameraAttributesPractical _attr;
     float _pitch;
     float _stride;
@@ -36,7 +40,7 @@ public partial class Player : CharacterBody3D
     {
         I = this;
         CollisionLayer = 4;
-        CollisionMask = 1;
+        CollisionMask = 1 | 16;   // the building, and the laser gate
         FloorSnapLength = 0.4f;
         FloorConstantSpeed = true;
         AddChild(new CollisionShape3D { Shape = new CapsuleShape3D { Radius = 0.32f, Height = 1.75f }, Position = new Vector3(0, 0.875f, 0) });
@@ -125,6 +129,35 @@ public partial class Player : CharacterBody3D
         _attr.DofBlurFarEnabled = false;
     }
 
+    // ------------------------------------------------------------------ carrying one thing ready to throw
+    static readonly Vector3 HandRest = new(0.21f, -0.19f, -0.44f);
+
+    /// <summary>Takes the thing into the hand (null empties it). It comes up from below each time.</summary>
+    public void SetInHand(ItemDef def)
+    {
+        InHand = def;
+        _handRig?.QueueFree();
+        _handRig = null;
+        _handRaise = 0;
+        if (def == null) return;
+        _handRig = new Node3D { Position = HandRest + Vector3.Down * 0.3f, Visible = false };
+        Cam.AddChild(_handRig);
+        var mesh = Kit.Make(def.Mesh, false);
+        mesh.Layers = World.HandLayer;
+        var box = mesh.Mesh.GetAabb();
+        float longest = Mathf.Max(box.Size.X, Mathf.Max(box.Size.Y, box.Size.Z));
+        mesh.Scale = Vector3.One * Mathf.Min(1f, 0.19f / Mathf.Max(longest, 0.01f));   // true size, unless it would fill the view
+        mesh.RotationDegrees = def.HeldRot + new Vector3(8, 25, 0);
+        mesh.Position = -(mesh.Basis * box.GetCenter());
+        _handRig.AddChild(mesh);
+        // enough light of its own that it is not a hole in the picture
+        _handRig.AddChild(new OmniLight3D
+        {
+            Position = new Vector3(-0.20f, 0.22f, 0.22f), LightColor = new Color(1.0f, 0.91f, 0.74f), LightEnergy = 0.22f,
+            OmniRange = 1.2f, LightCullMask = World.HandLayer,
+        });
+    }
+
     // ------------------------------------------------------------------ input
     public override void _UnhandledInput(InputEvent ev)
     {
@@ -199,6 +232,16 @@ public partial class Player : CharacterBody3D
         {
             float n = Mathf.Sin((float)Time.GetTicksMsec() * 0.013f) * Mathf.Sin((float)Time.GetTicksMsec() * 0.0031f);
             _torch.LightEnergy = TorchEnergy * (n > 0.93f ? 0.55f : 1f - 0.04f * n);
+        }
+
+        if (_handRig != null)
+        {
+            bool up = Game.State == GameState.Playing && !Gun.Drawn;
+            _handRaise = Mathf.MoveToward(_handRaise, up ? 1 : 0, dt * 5f);
+            _handRig.Visible = _handRaise > 0.01f;
+            float low = 1 - _handRaise;
+            _handRig.Position = HandRest + new Vector3(Bob.X, Bob.Y - 0.30f * low, 0);
+            _handRig.Rotation = new Vector3(_torchLag.X * 0.5f - 0.5f * low, _torchLag.Y * 0.5f, 0);
         }
 
         // what is under the crosshair

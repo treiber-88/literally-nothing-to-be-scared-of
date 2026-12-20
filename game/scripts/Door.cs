@@ -207,10 +207,10 @@ public partial class Pickup : StaticBody3D, IInteractable
 
     public void Interact(Player player)
     {
-        World.I.Taken.Add(Spawn.Id);
+        World.I.MarkTaken(Spawn.Id);
         Game.Main.Net.SendTook(Spawn.Id);
         Sfx.Flat(_def.Metal ? "pickup_metal" : "pickup", -8f, (float)GD.RandRange(0.95, 1.05), "World");
-        Game.Take(_def);
+        Game.Take(_def, Spawn.Charge);
         QueueFree();
     }
 }

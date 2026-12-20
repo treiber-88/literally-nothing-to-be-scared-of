@@ -89,7 +89,7 @@ public partial class Gun : Node3D
 
     public void SetDrawn(bool on)
     {
-        if (on == Drawn || !Game.HasPistol) return;
+        if (on == Drawn || (on && !Game.HasPistol)) return;
         Drawn = on;
         if (!on) _reload = -1;
         Sfx.Flat("rustle", -16f, on ? 1.25f : 1.05f);
@@ -114,14 +114,14 @@ public partial class Gun : Node3D
         if (!Drawn || Reloading || _raise < 0.99f || _cool > 0) return;
         if (Game.Loaded <= 0)
         {
-            _cool = 0.3f;
+            _cool = 0.08f;
             Sfx.Flat("dryfire", -6f, (float)GD.RandRange(0.96, 1.04));
             Game.Hud.Flash(Game.Reserve > 0 ? "Empty.  R  reload" : "Empty.");
             return;
         }
         Game.Loaded--;
         Game.ShotsFired++;
-        _cool = 0.28f;
+        _cool = 0.05f;   // as fast as the trigger is pulled
         _recoil = 1f;
         _flashTime = FlashHold;
         _flash.Visible = _flare.Visible = true;
@@ -144,8 +144,21 @@ public partial class Gun : Node3D
         {
             var to = spider.GlobalPosition + Vector3.Up * 0.07f - from;
             float along = to.Dot(dir);
-            if (along > 0 && along < reach + 0.2f && (to - dir * along).Length() < 0.20f) spider.Kill();
+            if (along > 0 && along < reach + 0.2f && (to - dir * along).Length() < 0.26f) spider.Kill();
         }
+        // the other player is not bulletproof
+        var mate = Game.Main.Net.Mate;
+        if (mate != null && IsInstanceValid(mate))
+        {
+            float along = Turret.BodyHit(from, dir, mate.GlobalPosition, reach);
+            if (along >= 0)
+            {
+                Game.Main.Net.SendHit(34, from);
+                Sfx.At(from + dir * along, Sfx.Pick("hurt", 2), -2f, 1f, 8f);
+                return;
+            }
+        }
+        if (hit.Count > 0 && hit["collider"].AsGodotObject() is TurretBody tb) tb.Turret.Damage(1, true);
         if (hit.Count > 0) Strike(hit["position"].AsVector3(), hit["normal"].AsVector3(), hit["collider"].AsGodotObject() as Node3D);
     }
 
@@ -157,11 +170,11 @@ public partial class Gun : Node3D
         var side = Mathf.Abs(normal.Y) > 0.9f ? Vector3.Right : Vector3.Up;
         var x = side.Cross(normal).Normalized().Rotated(normal, GD.Randf() * Mathf.Tau);
         float size = (float)GD.RandRange(0.11, 0.17);
-        var decal = new Decal { Size = new Vector3(size, 0.16f, size), TextureAlbedo = _holeTex, NormalFade = 0.4f, DistanceFadeEnabled = true, DistanceFadeBegin = 22f, DistanceFadeLength = 6f };
+        var decal = new Decal { Size = new Vector3(size, 0.16f, size), TextureAlbedo = _holeTex, NormalFade = 0.4f, DistanceFadeEnabled = true, DistanceFadeBegin = 45f, DistanceFadeLength = 10f, CullMask = World.BothLayers };
         on.AddChild(decal);
         decal.GlobalTransform = new Transform3D(new Basis(x, normal, x.Cross(normal)), pos);
         _holes.Enqueue(decal);
-        while (_holes.Count > 60)
+        while (_holes.Count > 500)
         {
             var old = _holes.Dequeue();
             if (IsInstanceValid(old)) old.QueueFree();

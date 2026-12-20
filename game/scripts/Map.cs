@@ -12,6 +12,7 @@ namespace Nothing;
 ///   c  jail cell (barred on the side that faces a hallway)
 ///   v  stairs going down (always two cells, descending toward the east)
 ///   ^  the same two cells seen from the level below
+///   The floor plans are two levels, then a third, smaller one under them, reached past the lasers.
 ///   other letters: rooms. Touching cells with the same letter form one room.
 /// </summary>
 public static class Map
@@ -77,29 +78,122 @@ public static class Map
         "###.#HHHHHHHH#.#FFFFFFD.c##c.###", // 20
         "###.##########.########.####.###", // 21
         "###..........................###", // 22
-        "############D###################", // 23
-        "##########EEEEE#################", // 24
+        "############D#######.###########", // 23
+        "##########EEEEE#####.vv#########", // 24  the stair down to -11, behind the lasers
         "################################", // 25
     };
 
-    public static readonly string[][] Levels = { Level9, Level10 };
-    public static readonly string[] Names = { "LEVEL  \u22129", "LEVEL  \u221210" };
+    static readonly string[] Level11 =
+    {
+        "################################", //  0
+        "################################", //  1
+        "################################", //  2
+        "#############KKKKKK#############", //  3  kennels
+        "#############KKKKKK#############", //  4
+        "###############D######GGGG######", //  5
+        "##########...........DGGGG######", //  6  the upper hall / morgue
+        "##########.###########GGGG######", //  7
+        "##########.#NNN#################", //  8
+        "##########.DNNN########HHHH#####", //  9  interview room / archive
+        "##########.#NNN########HHHHD.###", // 10
+        "##########.############HHHH#.###", // 11
+        "##########.#################.###", // 12
+        "##########.#cccccccc########.###", // 13  cells
+        "##########...................###", // 14  the long hall
+        "##########.#########cccccc##.###", // 15  cells
+        "##########.vv###############.###", // 16  the stair down to the gallery of -12
+        "####################BBBBBBB#.###", // 17
+        "####################BBBBBBB#.###", // 18
+        "####################BBBBBBBD.###", // 19  generator hall
+        "####################BBBBBBB#.###", // 20
+        "####################BBBBBBB#.###", // 21
+        "############################.###", // 22
+        "############################.###", // 23
+        "#####################^^......###", // 24  foot of the stair from -10
+        "################################", // 25
+    };
+
+    /// <summary>The gallery round the cistern: J is the walkway, j the open air over the pit.</summary>
+    static readonly string[] Level12a =
+    {
+        "################################", //  0
+        "################################", //  1
+        "################################", //  2
+        "################################", //  3
+        "################################", //  4
+        "################################", //  5
+        "################################", //  6
+        "################################", //  7
+        "################################", //  8
+        "################################", //  9
+        "################################", // 10
+        "################################", // 11
+        "################################", // 12
+        "#############c.c#JJJJJJJ########", // 13
+        "#############c.c#JjjjjjJ########", // 14
+        "##############.##JjjjjjJ########", // 15
+        "###########^^...DJjjjjjJ########", // 16  foot of the stair from -11
+        "#################JjjjjjJ########", // 17
+        "#################JjjjjjJ########", // 18
+        "#################JJJJJJJ########", // 19
+        "################################", // 20
+        "################################", // 21
+        "################################", // 22
+        "################################", // 23
+        "################################", // 24
+        "################################", // 25
+    };
+
+    /// <summary>Level -12 proper. o is the floor of the cistern, open to the gallery above it.</summary>
+    static readonly string[] Level12 =
+    {
+        "################################", //  0
+        "################################", //  1
+        "##............................##", //  2
+        "##.###D####D##.##########.###.##", //  3
+        "##.#AAAAA#MMM#.#EEEEEEEE#.#TT.##", //  4  armoury, magazine / evidence / duty room
+        "##.#AAAAA#MMM#.#EEEEEEEE#.DTT.##", //  5
+        "##.#AAAAA#MMM#.DEEEEEEEE#.#TT.##", //  6
+        "##.###########.#EEEEEEEED.###.##", //  7
+        "##.###########.#EEEEEEEE#.###.##", //  8
+        "##.###########.#EEEEEEEE#.#KK.##", //  9  kennels
+        "##.#ccccccccc#.##########.#KK.##", // 10
+        "##........................DKK.##", // 11
+        "##.#ccccccccc#.##########.#KK.##", // 12
+        "##.###########.##########.#KK.##", // 13
+        "##.###########.###ooooo##.###.##", // 14  the cistern
+        "##.#XXXXXX####.###ooooo##.###.##", // 15  stores
+        "##.#XXXXXX####.###oooooD..###.##", // 16  the door at the bottom
+        "##.DXXXXXX####.###ooooo##.###.##", // 17
+        "##.#XXXXXX####.###ooooo##.#SS.##", // 18
+        "##.#XXXXXX####.##########.DSS.##", // 19
+        "##.#######WWW#.#cccccccc#.#SS.##", // 20  barracks
+        "##.#######WWW#............#SS.##", // 21
+        "##.########D##.#cccccccc#.###.##", // 22
+        "##............................##", // 23
+        "################################", // 24
+        "################################", // 25
+    };
+
+    public static readonly string[][] Levels = { Level9, Level10, Level11, Level12a, Level12 };
+    public static readonly string[] Names = { "LEVEL  \u22129", "LEVEL  \u221210", "LEVEL  \u221211", "LEVEL  \u221212  \u00b7  THE GALLERY", "LEVEL  \u221212" };
     public const int W = 32, H = 26;
     public static int LevelCount => Levels.Length;
 
     /// <summary>Where the player wakes up: a cell facing the long hall. (x, y, level)</summary>
     public static readonly Vector3I StartCell = new(6, 6, 0);
 
-    /// <summary>The first (western, upper) cell of each staircase, on the upper level.</summary>
-    public static readonly List<Vector2I> StairTops = new();
+    /// <summary>The first (western, upper) cell of each staircase: x, y, and the level it starts on.</summary>
+    public static readonly List<Vector3I> StairTops = new();
 
     public static readonly Vector2I[] Dirs = { new(0, -1), new(1, 0), new(0, 1), new(-1, 0) }; // N E S W
 
     static Map()
     {
-        for (int y = 0; y < H; y++)
-            for (int x = 0; x < W; x++)
-                if (At(x, y, 0) == 'v' && At(x - 1, y, 0) != 'v') StairTops.Add(new Vector2I(x, y));
+        for (int l = 0; l < Levels.Length; l++)
+            for (int y = 0; y < H; y++)
+                for (int x = 0; x < W; x++)
+                    if (At(x, y, l) == 'v' && At(x - 1, y, l) != 'v') StairTops.Add(new Vector3I(x, y, l));
     }
 
     public static int Mod3(int a) => ((a % 3) + 3) % 3;
@@ -108,6 +202,8 @@ public static class Map
     public static bool Solid(char c) => c == '#';
     public static bool Hall(char c) => c == '.';
     public static bool Stair(char c) => c == 'v' || c == '^';
+    /// <summary>The gallery and the air beside it are one room.</summary>
+    public static char Fold(char c) => c == 'j' ? 'J' : c;
     public static bool Room(char c) => c != '#' && c != '.' && c != 'D' && c != 'c' && !Stair(c);
 
     public static float FloorY(int l) => -l * Drop;
@@ -170,6 +266,6 @@ public static class Map
             if (b == 'c' && Hall(a) && JailFront(nx, ny, l) == (dir + 2) % 4) return Edge.Bars;
             return Edge.Wall;
         }
-        return a == b ? Edge.None : Edge.Wall;
+        return Fold(a) == Fold(b) ? Edge.None : Edge.Wall;
     }
 }

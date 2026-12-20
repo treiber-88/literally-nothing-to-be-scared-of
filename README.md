@@ -1,6 +1,6 @@
 # literally-nothing-to-be-scared-of
 
-First-person game set in an underground prison that only feels endless: two levels, -9 and -10, joined by two staircases. Godot 4.8 (.NET) with C#.
+First-person game set in an underground prison that only feels endless: levels -9, -10, (past the lasers) -11, and -12 under its flooded cistern, joined by staircases. Godot 4.8 (.NET) with C#.
 
 ## Running it (Windows 10/11, 64-bit)
 
@@ -18,15 +18,22 @@ Needs a graphics card with Vulkan support. Built and tested on a GTX 1650.
 - `art/build_kit.py` builds every 3D model in Blender (headless) and exports `game/assets/kit.glb`.
 - `tools/` holds the Godot download and is not committed.
 
-Controls: WASD move, Shift run, mouse look, F torch, E use, Tab inventory, R read (when holding a book), Esc pause, F11 fullscreen.
+Controls: WASD move, Shift run, mouse look, F torch, E use, Tab inventory, M map, R read (when holding a book), Esc pause, F11 fullscreen.
+In the inventory: H takes the chosen thing into your hand, G drops it at your feet, T throws it where you are looking. With something in your hand you walk and aim as usual; a click or T throws it, G puts it down, and the next one of the same kind comes to hand. Drawing the pistol puts it away. Whatever you put down stays there until someone picks it up.
+The map (M) only shows what you have seen. Page Up / Page Down switch between levels.
 Saving: F5 saves to the current slot; the pause screen (Esc) saves to slot 1, 2 or 3. Load from the main menu.
 Once you have found a pistol: Q (or 1) draw or holster, left mouse fire, R reload. Ammunition is only what you pick up.
+There is a third level, -11. The stair down to it is on -10, behind a row of lasers. Somewhere on -10 is a breaker box; coloured cables run from it along the ceilings to everything it feeds. Work out which ones reach the lasers.
+There are guns on some of the ceilings. They shoot at whoever they can see. Three pistol rounds destroy one; so does a lump of concrete, thrown at it. If you are shot too many times you wake up in your cell again, still carrying everything. Left alone, you recover.
+Level -12 is entered by the gallery round a flooded cistern. The water leaves by one of five lines on the valve wall up on -9 (the small room by the east stair); only one valve opens at a time, and one of the others fills the cistern again. A book on the gallery says which. Something on three legs stands in the cistern and shoots a great deal harder than the ceiling guns. The door at the bottom leads to the rest of -12: more ammunition, many more guns.
+Tin bombs can be picked up, held (H) and thrown. They go off where they land: one destroys a ceiling gun, two the tripod, and they hurt you if you are close.
+Bottom left of the screen: a life bar, and the rounds in the pistol and spare.
 
 ## Two players
 
 One player chooses "Host a two-player game" (new, or from one of their saves); the other chooses "Join a two-player game" and types the host's address, which the host's menu and pause screen show. It uses UDP port 24565. On the same network that is all; over the internet the host has to forward that port on their router and give out their public address. Both players need the same version of the game. Only the host can save.
 
-Each player sees the other, their torch, their pistol, and what they do to doors and pickups. Inventories are separate. The spider, the running figure and the ambient sounds are not shared: each player gets their own.
+Each player sees the other, their torch, their pistol, and what they do to doors and pickups. Things put down or thrown, turrets destroyed, the breaker box, and the valves and water level are shared too. You can shoot each other. Inventories are separate. The spider, the running figure and the ambient sounds are not shared: each player gets their own.
 
 ## Third-party material
 

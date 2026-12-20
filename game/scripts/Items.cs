@@ -7,6 +7,10 @@ public class ItemDef
 {
     public string Id, Name, Description, Mesh, Book;
     public bool Metal;
+    /// <summary>Heavy enough to break something when thrown.</summary>
+    public bool Heavy;
+    /// <summary>Goes off when it is thrown at something.</summary>
+    public bool Explosive;
     /// <summary>Cartridges this adds to what the player is carrying.</summary>
     public int Rounds;
     /// <summary>How it rests in the world: euler degrees and height above the surface.</summary>
@@ -68,6 +72,20 @@ public static class Items
             HeldRot = new Vector3(0, 200, 0), HeldScale = 1.5f,
         });
 
+        Add(new ItemDef
+        {
+            Id = "chunk", Name = "Lump of concrete", Mesh = "chunk", Heavy = true,
+            Description = "Broken out of a wall, or a ceiling. A stub of reinforcing bar sticks out of it like a handle. It would do a lot of damage to anything it was thrown at.",
+            HeldRot = new Vector3(20, 35, 0), HeldScale = 1.1f,
+        });
+
+        Add(new ItemDef
+        {
+            Id = "bomb", Name = "Tin bomb", Mesh = "bomb", Metal = true, Explosive = true,
+            Description = "A ration tin packed tight and bound with wire, a cap and a stub of fuse on top. Somebody down here made these, carefully, and then stopped. It will go off when it lands. Do not be near.",
+            HeldRot = new Vector3(15, 30, 0), HeldScale = 1.2f,
+        });
+
         void BookItem(string tag, string name, string desc)
         {
             Add(new ItemDef
@@ -88,6 +106,25 @@ public static class Items
         BookItem("stairs", "\u201cThe Stair Between\u201d", "A surveyor's count of the steps. The same hand as the notebook about the hall, but shakier.");
         BookItem("ship", "\u201cThe Warden's Ship\u201d", "Bound in the Warden's own colour. Every page has been replaced at least once.");
         BookItem("round", "\u201cThe Last Round\u201d", "An armourer's notebook. It smells of oil and of something burnt.");
+        BookItem("pipes", "\u201cOf Pipes and Their Ways\u201d", "A plumber's daybook, swollen with damp. It has been left open, face down, for a long time.");
+
+        Books["pipes"] = new Book
+        {
+            Title = "Of Pipes and Their Ways",
+            Spreads = new[]
+            {
+                new BookSpread
+                {
+                    Left = "THE VALVE WALL, LEVEL \u22129.\nFive lines off one header. Five wheels. A band of paint on each, so that the next man need not learn them the way I did.\n\nOnly one will open at a time. Close the one before you try the next. This is not a fault. I have looked for the mechanism that does it and there is none.\n\nA pipe is a promise that what goes in at one end comes out at the other. Not all of these keep it.",
+                    Sketch = "pipes",
+                },
+                new BookSpread
+                {
+                    Left = "WHAT EACH ONE DOES.\n\nBlue goes nowhere. I have followed it. It goes nowhere for a considerable distance.\n\nWhite brings water down. It is where the cistern came from. Do not open white if you want to see the floor again.\n\nRed answers. Three knocks, always three, whatever you asked.\n\nYellow carries a smell and nothing else. I do not know what is at the other end and I have stopped wanting to.",
+                    Right = "THE ONE THAT MATTERS.\n\nThe line that empties the cistern is not the first, and not the last, and not the one in the middle. It stands next to the last.\n\nIt is painted the colour of the only thing that grows down here. You will find the same paint on the fat riser in the cistern itself, if you lean over the rail.\n\nIt takes most of a minute. Leave it open until the sound stops.\n\n[i]I drained it once to see what was at the bottom. There is a door. I filled it again. I recommend this.[/i]",
+                },
+            },
+        };
 
         Books["kennel"] = new Book
         {
