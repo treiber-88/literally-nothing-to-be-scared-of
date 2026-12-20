@@ -27,6 +27,8 @@ public class SaveData
     /// <summary>The valve wall: which line is open (-1 none), and how full the cistern is.</summary>
     public int Valve = -1;
     public float Water = 1f;
+    /// <summary>The door to -14 has been opened.</summary>
+    public bool Code;
 }
 
 /// <summary>Three save slots, each a small JSON file in the user data folder.</summary>
@@ -62,7 +64,7 @@ public static class SaveGame
             ["turrets"] = new Godot.Collections.Array(d.Turrets.SelectMany(kv => new Variant[] { kv.Key, kv.Value })),
             ["health"] = d.Health,
             ["breakers"] = d.Breakers,
-            ["valve"] = d.Valve, ["water"] = d.Water,
+            ["valve"] = d.Valve, ["water"] = d.Water, ["code"] = d.Code,
             ["seen"] = new Godot.Collections.Array(d.Seen.Select(s => (Variant)s)),
         };
         using var f = FileAccess.Open(Path(slot), FileAccess.ModeFlags.Write);
@@ -106,6 +108,7 @@ public static class SaveGame
             if (r.ContainsKey("breakers")) d.Breakers = r["breakers"].AsInt32();
             if (r.ContainsKey("valve")) d.Valve = r["valve"].AsInt32();
             if (r.ContainsKey("water")) d.Water = r["water"].AsSingle();
+            if (r.ContainsKey("code")) d.Code = r["code"].AsBool();
             if (r.ContainsKey("turrets"))
             {
                 var t = r["turrets"].AsGodotArray();

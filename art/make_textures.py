@@ -612,6 +612,85 @@ def sketch_pipes():
     return k.mask()
 
 
+def sketch_cells():
+    k = Sketch(seed=12)
+    # nine enclosures in a row of three by three, numbered; the seventh has no door drawn and nothing in it
+    n = 1
+    for r in range(3):
+        for c in range(3):
+            x, y = 90 + c * 150, 120 + r * 140
+            k.line([(x, y), (x + 120, y), (x + 120, y + 105), (x, y + 105), (x, y)], w=2.4)
+            if n != 7:
+                for b in range(1, 6):
+                    k.line([(x + b * 20, y + 4), (x + b * 20, y + 101)], w=1.2, passes=1)
+                k.hatch_ellipse(x + 60, y + 62, 22 + 3 * ((n * 5) % 4), 14 + 2 * (n % 3), 0.3 * n, n=7)
+            k.text((x + 4, y - 30), str(n), 22)
+            n += 1
+    k.arrow((520, 560), (165, 470))
+    k.text((300, 548), "7: nothing to draw.", 22)
+    k.text((36, 24), "do not describe them.", 24)
+    k.text((36, 54), "not here. not anywhere.", 20)
+    return k.mask()
+
+
+def sketch_seventeen():
+    k = Sketch(seed=13)
+    # seventeen strokes, counted in fives the way people count on walls, and then counted again
+    for row, y in enumerate((170, 330)):
+        for i in range(17):
+            x = 70 + i * 27 + (i // 5) * 16
+            k.line([(x, y), (x - 4, y + 90)], w=2.6)
+        for g in range(3):
+            x0 = 70 + g * 5 * 27 + g * 16
+            k.line([(x0 - 14, y + 74), (x0 + 4 * 27 + 12, y + 18)], w=2.2)
+        k.text((36, y - 44), "gained" if row == 0 else "lost", 26)
+    k.text((440, 470), "?", 80)
+    k.text((36, 24), "17. and then 17.", 26)
+    k.text((36, 548), "it is the same number both times.", 20)
+    return k.mask()
+
+
+def sketch_plan():
+    k = Sketch(seed=14)
+    # the building in section: the floors stacked, the labs under the prison, and the way things were brought in
+    for i, name in enumerate(("-9", "-10", "-11", "-12", "-13", "-14")):
+        y = 110 + i * 68
+        k.line([(130, y), (470, y), (470, y + 52), (130, y + 52), (130, y)], w=2.2 if i < 4 else 3.0)
+        k.text((70, y + 10), name, 24)
+        if i < 4:
+            for b in range(1, 12):
+                k.line([(130 + b * 28, y + 8), (130 + b * 28, y + 44)], w=1.0, passes=1)
+    k.line([(500, 60), (500, 110)], w=2.0)
+    k.line([(486, 60), (514, 60)], w=3.0)
+    k.text((424, 28), "sealed", 22)
+    k.line([(300, 518), (300, 572), (560, 572)], w=2.6)
+    k.arrow((500, 572), (570, 572))
+    k.text((316, 532), "the way they were brought in", 20)
+    k.text((36, 24), "prison on top, so nobody asks.", 22)
+    k.text((36, 54), "us underneath.", 22)
+    return k.mask()
+
+
+def make_arrow():
+    """Scratched on a wall of -12 in the same hand as the tripod: this way. It is in evidence."""
+    k = Sketch(seed=31)
+    W = dict(w=6.0, passes=3, jit=3.5)
+    k.line([(520, 250), (90, 262)], **W)
+    k.line([(90, 262), (200, 180)], **W)
+    k.line([(90, 262), (206, 340)], **W)
+    for dx, dy in ((0, 0), (1.5, 1.0)):
+        k.text((150 + dx, 372 + dy), "it is in EVIDENCE", 40)
+        k.text((150 + dx, 424 + dy), "17 people later", 34)
+        k.text((400 + dx, 474 + dy), "- J.P.", 30)
+    rng = np.random.default_rng(31)
+    rub = 0.55 + 0.45 * fbm((600, 600), rng, 40, 4)
+    grain = 0.7 + 0.3 * rng.random((600, 600)).astype(np.float32)
+    out = np.zeros((600, 600, 4), np.float32)
+    out[..., :3] = np.array([0.20, 0.035, 0.025])
+    out[..., 3] = np.clip(k.mask() * 1.2, 0, 1) * rub * grain * 0.92
+    Image.fromarray((np.clip(out, 0, 1) * 255).astype(np.uint8), "RGBA").save(os.path.join(UI, "drawing_arrow.png"))
+
+
 SKETCHES = {
     "grey": sketch_grey,
     "doorway": sketch_doorway,
@@ -624,6 +703,9 @@ SKETCHES = {
     "parts": sketch_parts,
     "round": sketch_round,
     "pipes": sketch_pipes,
+    "cells": sketch_cells,
+    "seventeen": sketch_seventeen,
+    "plan": sketch_plan,
 }
 
 BOOKS = [
@@ -639,6 +721,11 @@ BOOKS = [
     ("ship", ["THE WARDEN'S", "SHIP"], (0.34, 0.10, 0.20), "parts"),
     ("round", ["THE LAST", "ROUND"], (0.20, 0.20, 0.10), "round"),
     ("pipes", ["OF PIPES", "AND THEIR", "WAYS"], (0.10, 0.20, 0.16), "pipes"),
+    ("seventeen", ["17 PEOPLE", "LATER"], (0.30, 0.07, 0.06), "seventeen"),
+    ("orientation", ["ORIENTATION", "FOR NEW", "STAFF"], (0.34, 0.34, 0.30), "plan"),
+    ("containment", ["CONTAINMENT", "REGISTER", "", "WING C"], (0.12, 0.16, 0.24), "cells"),
+    ("incident", ["INCIDENT", "SUMMARY"], (0.40, 0.26, 0.08), "plan"),
+    ("petrov", ["J. PETROV", "", "WHAT I KNOW"], (0.10, 0.10, 0.10), "cells"),
 ]
 
 
@@ -1035,6 +1122,7 @@ if __name__ == "__main__":
         make_books()
     if want("drawing"):
         make_drawing()
+        make_arrow()
     if want("small"):
         make_can()
         make_ammo_box()

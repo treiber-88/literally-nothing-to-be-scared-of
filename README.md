@@ -1,6 +1,6 @@
 # literally-nothing-to-be-scared-of
 
-First-person game set in an underground prison that only feels endless: levels -9, -10, (past the lasers) -11, and -12 under its flooded cistern, joined by staircases. Godot 4.8 (.NET) with C#.
+First-person game set in an underground prison that only feels endless: levels -9, -10, (past the lasers) -11, -12 under its flooded cistern, and the laboratory on -13, joined by staircases. Godot 4.8 (.NET) with C#.
 
 ## Running it (Windows 10/11, 64-bit)
 
@@ -26,6 +26,8 @@ Once you have found a pistol: Q (or 1) draw or holster, left mouse fire, R reloa
 There is a third level, -11. The stair down to it is on -10, behind a row of lasers. Somewhere on -10 is a breaker box; coloured cables run from it along the ceilings to everything it feeds. Work out which ones reach the lasers.
 There are guns on some of the ceilings. They shoot at whoever they can see. Three pistol rounds destroy one; so does a lump of concrete, thrown at it. If you are shot too many times you wake up in your cell again, still carrying everything. Left alone, you recover.
 Level -12 is entered by the gallery round a flooded cistern. The water leaves by one of five lines on the valve wall up on -9 (the small room by the east stair); only one valve opens at a time, and one of the others fills the cistern again. A book on the gallery says which. Something on three legs stands in the cistern and shoots a great deal harder than the ceiling guns. The door at the bottom leads to the rest of -12: more ammunition, many more guns.
+
+Level -13 is the laboratory the prison was built round: containment rooms, observation, records, and the office of Jack Petrov, the last man down here. The books on this level say what was kept and what got out. The stair to -14 is behind a door with a keypad: two windows of two figures each. Click the keys or type, Enter to try it, E to step back. An arrow on the armoury wall of -12 points at where the code is written down. Level -14 is only a landing so far.
 Tin bombs can be picked up, held (H) and thrown. They go off where they land: one destroys a ceiling gun, two the tripod, and they hurt you if you are close.
 Bottom left of the screen: a life bar, and the rounds in the pistol and spare.
 

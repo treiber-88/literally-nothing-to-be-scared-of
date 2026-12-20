@@ -71,7 +71,7 @@ for v in "abcde":
     tex_mat(f"wall_{v}", f"wall_{v}_col.jpg", f"wall_{v}_nrm.jpg", f"wall_{v}_orm.jpg")
 for n in ("floor", "ceiling", "door", "bars", "steel", "locker", "plate", "mattress", "grip", "can"):
     tex_mat(n, f"{n}_col.jpg", f"{n}_nrm.jpg", f"{n}_orm.jpg")
-BOOK_TAGS = ["liar", "door", "catalogue", "zeno", "visitors", "kennel", "minutes", "stairs", "ship", "round", "pipes"]
+BOOK_TAGS = ["liar", "door", "catalogue", "zeno", "visitors", "kennel", "minutes", "stairs", "ship", "round", "pipes", "seventeen", "orientation", "containment", "incident", "petrov"]
 for b in BOOK_TAGS:
     tex_mat(f"cover_{b}", f"book_{b}_col.jpg", "book_nrm.jpg", "book_orm.jpg")
 tex_mat("pages", "pages_col.jpg")
@@ -1239,6 +1239,19 @@ def cistern():
     mb.seg((0.02, 0.012, 0.165), (0.006, 0.026, 0.178), 0.004, 0.0035, "paper", n=6)
     mb.cyl(0.0045, 0.006, (0.006, 0.026, 0.180), "black", n=6)
     finish("bomb", mb, uv={"can": uv_cyl(0.115, 0.0)}, smooth=60, default_scale=6.0)
+
+    # The keypad on the door to -14. Origin on the door face behind it; it stands out along -Y.
+    mb = MB()
+    mb.box((0.15, 0.03, 0.25), (0, -0.015, 0), "gunmetal")
+    mb.box((0.165, 0.008, 0.265), (0, -0.004, 0), "steel")
+    mb.box((0.118, 0.006, 0.05), (0, -0.032, 0.082), "black")                 # the two windows
+    mb.box((0.004, 0.008, 0.05), (0, -0.033, 0.082), "gunmetal")
+    for r in range(4):
+        for c in range(3):
+            mb.box((0.03, 0.012, 0.026), ((c - 1) * 0.04, -0.034, 0.03 - r * 0.036), "plate")
+    mb.cyl(0.006, 0.008, (0.055, -0.032, 0.112), "lens", axis="y", n=10)      # it has been waiting a long time
+    mb.seg((0, -0.01, -0.125), (0.03, 0.0, -0.30), 0.006, 0.006, "black", n=6)
+    finish("keypad", mb, bevel=0.002)
 
     # The grating over the sump in the middle of the pit floor. Origin on the floor.
     mb = MB()

@@ -5,7 +5,7 @@ using Godot;
 
 namespace Nothing;
 
-public enum GameState { Menu, Playing, Inspecting, Inventory, Reading, Paused, Map, Panel }
+public enum GameState { Menu, Playing, Inspecting, Inventory, Reading, Paused, Map, Panel, Keypad }
 
 public static class Game
 {
@@ -166,6 +166,7 @@ public partial class Main : Node3D
             foreach (var kv in data.Turrets) _world.TurretHp[kv.Key] = kv.Value;
             _world.ApplyBreakers(data.Breakers, false);
             _world.Valve = data.Valve;
+            _world.CodeOpen = data.Code;
             _world.Water = Mathf.Clamp(data.Water, 0, 1);
             if (!guest) Game.Health = Mathf.Clamp(data.Health, 1, 100);
             if (!guest)
@@ -283,6 +284,7 @@ public partial class Main : Node3D
         d.Health = Game.Health;
         d.Breakers = _world.BreakerMask;
         d.Valve = _world.Valve;
+        d.Code = _world.CodeOpen;
         d.Water = _world.Water;
         foreach (var level in _world.Seen) d.Seen.Add(new string(level.Select(b => b ? '1' : '0').ToArray()));
         return d;
@@ -467,6 +469,7 @@ public partial class Main : Node3D
         if (Game.State == GameState.Inventory) CloseInventory();
         else if (Game.State == GameState.Map) CloseMap();
         else if (Game.State == GameState.Panel) ClosePanel();
+        else if (Game.State == GameState.Keypad) CloseKeypad();
         else if (Game.State == GameState.Reading) { CloseBook(); _justFound = true; EndInspect(); }
         else if (Game.State == GameState.Inspecting) { _justFound = true; EndInspect(); }
         if (_player.Gun.Drawn) _player.Gun.SetDrawn(false);
@@ -578,6 +581,33 @@ public partial class Main : Node3D
             Power.Kennels => on ? "The latches close again. Mostly." : "In the kennels, every latch opens at once.",
             _ => on ? "Far off, a hum starts up." : lasers ? "Far off, a hum drops in pitch." : "Far off, a hum stops.",
         });
+    }
+
+    // ------------------------------------------------------------------ the door to -14
+    public void OpenKeypad()
+    {
+        Game.State = GameState.Keypad;
+        _hud.Keypad.Reset();
+        _hud.MoveChild(_hud.Keypad, -1);
+        _hud.Keypad.Visible = true;
+        Input.MouseMode = Input.MouseModeEnum.Visible;
+        Sfx.Flat("key_beep", -14f, 0.7f);
+    }
+
+    void CloseKeypad()
+    {
+        _hud.Keypad.Visible = false;
+        Game.State = GameState.Playing;
+        Input.MouseMode = Input.MouseModeEnum.Captured;
+    }
+
+    /// <summary>The pad took the number.</summary>
+    public void CodeAccepted()
+    {
+        CloseKeypad();
+        _world.CodeOpen = true;
+        Net.SendCode();
+        _hud.Flash("Seventeen, and seventeen. The bolts go back one after another.");
     }
 
     // ------------------------------------------------------------------ the valve wall
@@ -728,6 +758,13 @@ public partial class Main : Node3D
                 else if (key == Key.T) DropSelected(true);
                 else handled = false;
                 break;
+            case GameState.Keypad:
+                if (key == Key.E || key == Key.Escape || key == Key.Tab) CloseKeypad();
+                else if (key >= Key.Key0 && key <= Key.Key9) _hud.Keypad.Press(((int)(key - Key.Key0)).ToString());
+                else if (key >= Key.Kp0 && key <= Key.Kp9) _hud.Keypad.Press(((int)(key - Key.Kp0)).ToString());
+                else if (key == Key.Backspace || key == Key.Delete) _hud.Keypad.Press("back");
+                else if (key == Key.Enter || key == Key.KpEnter) _hud.Keypad.Press("enter");
+                break;
             case GameState.Panel:
                 if (key == Key.E || key == Key.Escape || key == Key.Tab) ClosePanel();
                 else if (key >= Key.Key1 && key <= Key.Key6) ThrowBreaker((int)(key - Key.Key1));
@@ -800,6 +837,12 @@ public partial class Main : Node3D
         if (dir.EndsWith("cistern"))
         {
             await RunCisternTest(dir);
+            GetTree().Quit();
+            return;
+        }
+        if (dir.EndsWith("code"))
+        {
+            await RunCodeTest(dir);
             GetTree().Quit();
             return;
         }
@@ -1197,6 +1240,66 @@ public partial class Main : Node3D
         bool dark = Lamp.All.Count > 0;
         var before = Snapshot();
         GD.Print($"LASER TEST: breakers saved as {before.Breakers} (lights, turrets and both laser circuits off = {63 - 1 - 2 - 8 - 16})  {(before.Breakers == 36 && dark ? "ok" : "FAILED")}");
+    }
+
+    async Task RunCodeTest(string dir)
+    {
+        Turret.Blind = true;
+        // the arrow in the armoury of -12, and the book it points at
+        Go(6 * Map.Cell, 5.2f * Map.Cell, 180, 0, 4, true);
+        await Frames(300);
+        await Shot(dir, "a_arrow");
+        var book = _world.Lying("book_seventeen").FirstOrDefault();
+        bool inEvidence = book != null && Map.At(book.Cell.X, book.Cell.Y, book.Cell.Z) == 'E' && book.Cell.Z == 4;
+        // more to shoot with as soon as you are through the cistern door
+        int early = _world.Lying("ammobox").Concat(_world.Lying("magazine")).Concat(_world.Lying("rounds")).Count(s => s.Cell.Z == 4 && s.Cell.X >= 24 && s.Cell.X <= 25 && s.Cell.Y >= 14 && s.Cell.Y <= 17);
+        GD.Print($"CODE TEST: {(inEvidence && early >= 6 ? "the book is in the evidence room of -12; ammunition waits just past the cistern door" : "FAILED")}  book={(book == null ? "none" : book.Cell.ToString())} early={early}");
+
+        // down the stair to the laboratory
+        Go(2 * Map.Cell, 8 * Map.Cell, -90, -8, 4, false);
+        await Frames(10);
+        Input.ActionPress("forward");
+        await Until(() => _player.GlobalPosition.X > 5.2f * Map.Cell, 14);
+        Input.ActionRelease("forward");
+        await Frames(20);
+        bool lab = Map.LevelOf(_player.GlobalPosition.Y) == 5 && _player.IsOnFloor();
+        await Shot(dir, "b_laboratory");
+        Go(14 * Map.Cell, 11.5f * Map.Cell, -90, -6, 5, true);
+        await Frames(40);
+        await Shot(dir, "c_containment");
+        var books = new[] { "orientation", "containment", "incident", "petrov" }.Count(b => _world.Lying("book_" + b).Any(s => s.Cell.Z == 5));
+        GD.Print($"CODE TEST: {(lab && books == 4 ? "walked down to -13; its four books are there" : "FAILED")}  level={Map.LevelOf(_player.GlobalPosition.Y)} books={books}");
+
+        // the door, and its pad
+        Go(Code.DoorCell.X * Map.Cell, Code.DoorCell.Y * Map.Cell - 1.4f, 180, -4, 5, true);
+        await Frames(40);
+        await Shot(dir, "d_code_door");
+        bool aimed = _player.Target is CodeDoor;
+        _player.Target?.Interact(_player);
+        await Frames(10);
+        bool pad = Game.State == GameState.Keypad;
+        foreach (char ch in "1234") _hud.Keypad.Press(ch.ToString());
+        _hud.Keypad.Press("5");   // a fifth figure has nowhere to go
+        await Frames(5);
+        await Shot(dir, "e_keypad");
+        _hud.Keypad.Press("enter");
+        await Frames(10);
+        bool refused = !_world.CodeOpen && Game.State == GameState.Keypad;
+        foreach (char ch in "1717") _hud.Keypad.Press(ch.ToString());
+        _hud.Keypad.Press("enter");
+        await Until(() => _world.CodeOpen, 4);
+        GD.Print($"CODE TEST: {(aimed && pad && refused && _world.CodeOpen && Game.State == GameState.Playing ? "12-34 refused, 17-17 opens the door" : "FAILED")}  aimed={aimed} pad={pad} refused={refused} open={_world.CodeOpen}");
+        await Frames(200);
+        await Shot(dir, "f_door_open");
+        Input.ActionPress("forward");
+        await Until(() => _player.GlobalPosition.Z > 21.8f * Map.Cell, 8);
+        Input.ActionRelease("forward");
+        _player.Teleport(_player.GlobalPosition, -90, -8);
+        Input.ActionPress("forward");
+        await Until(() => _player.GlobalPosition.X > 27.2f * Map.Cell, 14);
+        Input.ActionRelease("forward");
+        await Frames(20);
+        GD.Print($"CODE TEST: {(Map.LevelOf(_player.GlobalPosition.Y) == 6 && Snapshot().Code ? "through the door and down to -14; saved as open" : "FAILED to get to -14")}  pos={_player.GlobalPosition}");
     }
 
     async Task RunCisternTest(string dir)

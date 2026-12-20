@@ -17,6 +17,7 @@ public partial class Hud : CanvasLayer
     TextureRect _sketch;
     MapView _map;
     PanelView _panel;
+    public KeypadView Keypad;
     float _flashTime, _age, _titleAge;
     readonly Dictionary<string, Texture2D> _sketches = new();
 
@@ -113,6 +114,9 @@ void fragment() {
         _panel = Anchored(new PanelView(), 0, 0, 1, 1);
         _panel.Visible = false;
         AddChild(_panel);
+        Keypad = Anchored(new KeypadView { MouseFilter = Control.MouseFilterEnum.Stop }, 0, 0, 1, 1);
+        Keypad.Visible = false;
+        AddChild(Keypad);
 
         _paused = Text(0, 0.25f, 1, 0.75f, 24, pale, Serif);
         _paused.Text = "Paused";

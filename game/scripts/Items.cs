@@ -108,6 +108,97 @@ public static class Items
         BookItem("round", "\u201cThe Last Round\u201d", "An armourer's notebook. It smells of oil and of something burnt.");
         BookItem("pipes", "\u201cOf Pipes and Their Ways\u201d", "A plumber's daybook, swollen with damp. It has been left open, face down, for a long time.");
 
+        BookItem("seventeen", "\u201c17 People Later\u201d", "A thin book with a dark red cover. One page has been written on. The pen was pressed very hard.");
+        BookItem("orientation", "\u201cOrientation for New Staff\u201d", "Printed, stapled, and stamped on every page. The stamp says the page does not exist.");
+        BookItem("containment", "\u201cContainment Register, Wing C\u201d", "A blue register, one line to an enclosure. The lines for number seven are in a different hand each day.");
+        BookItem("incident", "\u201cIncident Summary\u201d", "Typed in a hurry and never filed. Somebody has corrected it in pencil, and then corrected the corrections.");
+        BookItem("petrov", "\u201cWhat I Know\u201d", "A black notebook with J. PETROV on the cover. Most of the pages have been torn out, carefully, by their owner.");
+
+        Books["seventeen"] = new Book
+        {
+            Title = "17 People Later",
+            Spreads = new[]
+            {
+                new BookSpread
+                {
+                    Left = "I'm writing this down before I lose the chance. It has just come my mind, and my gun is empty and the howls are increasing in nearness and regularity. I think I've been found out.\n\nHowever, here is what I have to say:\n\n17 people later.\n\nNow, is this 17 people gained or 17 people lost? That is the question.\n\n\u2013 Jack Petrov",
+                    Sketch = "seventeen",
+                },
+            },
+        };
+
+        Books["orientation"] = new Book
+        {
+            Title = "Orientation for New Staff",
+            Spreads = new[]
+            {
+                new BookSpread
+                {
+                    Left = "WELCOME TO THE LOWER LEVELS.\n\nYou have been told you work at a prison. You do. Levels \u22129 to \u221212 are a prison, staffed and inspected as one, and it holds real prisoners.\n\nIt is also the reason nobody asks what else is in the building. A prison explains the fences, the guards, the deliveries at night, and the fact that people go in and are not seen again.\n\nThe laboratory begins on \u221213. It is run partly by the government and partly by nobody you will meet.",
+                    Sketch = "plan",
+                },
+                new BookSpread
+                {
+                    Left = "WHAT WE KEEP.\n\nAnimals that are in no book, and things that are not animals. They are brought up from below, one at a time, and each is given an enclosure and a number. Nothing here has a name.\n\nOur work is to keep each one apart: from the others, from the prison, and from you.\n\nThe prisoners upstairs are a convenience. A prison is a good place to keep people, and now and then the work needs people.",
+                    Right = "RULES.\n\n1. Never be alone with an enclosure.\n2. Do not describe a specimen. Not aloud, not in writing, not to yourself.\n3. If you find you have written something you do not remember writing, hand it in and report to Examination.\n4. Doors here stay as you leave them. If one does not, do not close it again. Walk away from it and tell someone.\n5. You will not see the specimens. If you believe you have seen one, see rule 3.",
+                },
+            },
+        };
+
+        Books["containment"] = new Book
+        {
+            Title = "Containment Register, Wing C",
+            Spreads = new[]
+            {
+                new BookSpread
+                {
+                    Left = "ENCLOSURES 1 TO 9. DAILY.\n\n1. Fed. Quiet.\n2. Fed. Asleep, or doing what it does instead.\n3. Did not eat. Ate the bowl.\n4. Fed.\n5. Howled at 0300 and at 0300 again. Clocks checked. Clocks correct.\n6. Fed.\n7. Resident: one. Does not eat. Has no shape the two of us on shift can agree on, so by rule 2 neither of us has written one down.\n8. Fed.\n9. Empty. Has always been empty. Keep it locked.",
+                    Sketch = "cells",
+                },
+                new BookSpread
+                {
+                    Left = "NUMBER 7, CONTINUED.\n\nTues. The inner door of 7 was found shut. It had been left open for cleaning. Doors do not close by themselves. Engineering came down, agreed that they do not, and left quickly.\n\nWed. The corridor outside 7 is longer than it was. Paced it twice. Got two numbers.\n\nThurs. Harlan, who feeds 7, has started a ledger. He says it is the duty ledger. It is not the duty ledger. He will not let it out of his hand.",
+                    Right = "Fri. Three more of the staff are writing. Two of the prisoners upstairs are writing, and nobody has given them paper.\n\nIt does not do anything to them. It only lets them think one thing that cannot be true, very clearly, and then they have to write it down to get it out. It does not get out.\n\nSat. Enclosure 7 is empty.\n\nEnclosure 7 is locked. From the inside.\n\nEnclosure 9 is not empty.",
+                },
+            },
+        };
+
+        Books["incident"] = new Book
+        {
+            Title = "Incident Summary",
+            Spreads = new[]
+            {
+                new BookSpread
+                {
+                    Left = "SUMMARY FOR THE DIRECTORATE.\n\nOne specimen (Wing C, no. 7) is no longer contained. It has not left the building. We do not think it wants to.\n\nWhat it does:\n\nIt moves things that should stay still. Doors close behind people. A corridor is walked twice and counted differently. A stair has more steps going down than coming up.\n\nNone of this is possible. Engineering has stopped saying so.",
+                    Sketch = "plan",
+                },
+                new BookSpread
+                {
+                    Left = "WHAT IT DOES TO PEOPLE.\n\nIt does not hurt them. It is worse-mannered than that. It gives each one a thought that will not close: a ledger that lies and says so, a round that is never the last, a catalogue that must list itself.\n\nStaff and prisoners alike. They write it down. They cannot stop. You will have found some of the books on your way here. Do not read them for longer than you need.\n\nThe ones who finished writing are not anywhere.",
+                    Right = "WHAT WAS DONE.\n\nThe lifts were cut and the upper stair was sealed, with everyone still inside, so that it could not follow anyone out. That order came from above and was not explained to us.\n\nThe guns on the ceilings were ours. They were set to fire on anything that moved. They do not seem to see it. They see us perfectly well.\n\nThe one way that was never sealed is the way the specimens were brought in. It is below this level, behind the coded door. Petrov has the number.",
+                },
+            },
+        };
+
+        Books["petrov"] = new Book
+        {
+            Title = "What I Know",
+            Spreads = new[]
+            {
+                new BookSpread
+                {
+                    Left = "My name is Jack Petrov. I kept Wing C. I am the last one down here who still knows his own name, so I am writing down what is true, and only that.\n\nThis was a laboratory under a prison. We kept things. One of them got out and it is loose in the building now. You will not see it. Nobody has. You will see what it does: the doors, the halls, the books.\n\nThe footsteps are not it. The one that runs across the hall is not it. I do not know what they are. They were not here before.",
+                    Sketch = "cells",
+                },
+                new BookSpread
+                {
+                    Left = "WHAT I HAVE LEARNED.\n\nIt counts. The howling is the count. When the howls come close together it has got to you in the count, and you should not be where you were.\n\nIt does not open anything that needs a number. It closes doors; it has never worked a lock. That is why I put a number on the door below.\n\nDo not read the books for long. I wrote one of them. I do not remember which.",
+                    Right = "HOW TO LEAVE.\n\nUp is sealed. They sealed it on us. Do not waste your rounds on the upper stair.\n\nThe way out is down: the way the specimens came in. It is past the coded door at the south end of this level.\n\nI did not write the number here, where it reads. I wrote it upstairs on \u221212 and left it in Evidence, and I drew an arrow in the armoury for whoever came after me.\n\n[i]If you are reading this, you are who came after me. Go down. Do not count anything on the way.[/i]",
+                },
+            },
+        };
+
         Books["pipes"] = new Book
         {
             Title = "Of Pipes and Their Ways",

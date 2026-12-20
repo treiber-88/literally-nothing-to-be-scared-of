@@ -682,6 +682,30 @@ def make_water():
         place(x, bp(r.standard_normal(900), 900, 6000) * env(900, 0.0004, 0.006) * r.uniform(0.05, 0.25), at + r.uniform(0, 0.06))
     write("explosion", wet(np.tanh(x * 1.6), IR_HALL, 0.42, 3.6), 0.97)
 
+    # the keypad: a key, a refusal, and the bolts of a heavy door going back
+    n = int(0.12 * SR)
+    tt = np.arange(n) / SR
+    key = (np.sin(2 * np.pi * 1480 * tt) + 0.5 * np.sin(2 * np.pi * 2960 * tt)) * np.minimum(tt / 0.002, 1) * np.exp(-tt / 0.03)
+    click = bp(r.standard_normal(n), 1500, 7000) * env(n, 0.0003, 0.004) * 0.6
+    write("key_beep", key * 0.6 + click, 0.5)
+    n = int(0.7 * SR)
+    tt = np.arange(n) / SR
+    buzz = np.sign(np.sin(2 * np.pi * 138 * tt)) * (0.6 + 0.4 * np.sin(2 * np.pi * 276 * tt)) * np.minimum(tt / 0.005, 1) * (tt < 0.5) * np.minimum((0.5 - tt).clip(0) / 0.02, 1)
+    write("key_wrong", wet(lp(buzz, 2500), IR_ROOM, 0.15, 0.6), 0.6)
+    n = int(2.2 * SR)
+    x = np.zeros(n)
+    for at, f in ((0.0, 1480), (0.14, 1860), (0.28, 2220)):
+        m = int(0.1 * SR)
+        k = np.arange(m) / SR
+        place(x, np.sin(2 * np.pi * f * k) * np.minimum(k / 0.003, 1) * np.exp(-k / 0.04) * 0.4, at)
+    for at, a in ((0.55, 1.0), (0.80, 0.9), (1.05, 1.0)):
+        place(x, (modes([88, 210, 470, 990, 1730], [0.16, 0.10, 0.06, 0.03, 0.02], [1.0, 0.8, 0.5, 0.3, 0.2], 0.5)
+                  + np.pad(bp(r.standard_normal(3000), 200, 4000) * env(3000, 0.0004, 0.012), (0, int(0.5 * SR) - 3000))) * a, at)
+    m = int(0.8 * SR)
+    k = np.arange(m) / SR
+    place(x, bp(r.standard_normal(m), 150, 900) * np.sin(np.pi * k / 0.8) ** 2 * 0.35, 1.2)   # air moving through, from below
+    write("key_open", wet(np.tanh(x * 1.4), IR_HALL, 0.3, 2.8), 0.9)
+
 
 if __name__ == "__main__":
     make_doors()

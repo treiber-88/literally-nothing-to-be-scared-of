@@ -34,7 +34,7 @@ public partial class World : Node3D
     public static World I;
     public const int Radius = 12;
     /// <summary>Every level's layer at once (the name is from when there were two).</summary>
-    public const uint BothLayers = 117;
+    public const uint BothLayers = 501;
     /// <summary>What the player holds draws on its own layer: every lamp lights it, the torch beside it does not.</summary>
     public const uint HandLayer = 8;
     const float Half = Map.Cell / 2;
@@ -60,13 +60,20 @@ public partial class World : Node3D
         new(21, 16, 4),
         new(25, 8, 4), new(25, 20, 4), new(14, 11, 4), new(8, 11, 4), new(2, 6, 4), new(2, 17, 4), new(14, 5, 4), new(14, 18, 4),
         new(20, 21, 4), new(8, 2, 4), new(20, 2, 4), new(29, 12, 4), new(8, 23, 4), new(22, 23, 4), new(20, 11, 4),
+        // the laboratory
+        new(15, 8, 5), new(20, 14, 5), new(9, 18, 5),
     };
     public const int BigTurret = 8;
     /// <summary>Where somebody has scratched the tripod on a wall: the cell, and which of its sides (N E S W).</summary>
-    public static readonly (Vector3I cell, int dir)[] Drawings =
+    public static readonly (Vector3I cell, int dir, string picture)[] Drawings =
     {
-        (new(18, 16, 0), 2), (new(20, 23, 1), 3), (new(10, 15, 2), 3), (new(14, 15, 3), 1), (new(13, 16, 3), 2), (new(24, 16, 4), 0),
+        (new(18, 16, 0), 2, "tripod_signed"), (new(20, 23, 1), 3, "tripod"), (new(10, 15, 2), 3, "tripod_signed"), (new(14, 15, 3), 1, "tripod"),
+        (new(13, 16, 3), 2, "tripod_signed"), (new(24, 16, 4), 0, "tripod"),
+        // in the armoury of -12, facing you as you come in: an arrow toward the evidence room
+        (new(6, 6, 4), 2, "arrow"),
     };
+    /// <summary>The door to -14 has been given its number.</summary>
+    public bool CodeOpen;
     /// <summary>Which line of the valve wall is open (-1: none), and how full the cistern is (1 full, 0 empty).</summary>
     public int Valve = -1;
     public float Water = 1f;
@@ -308,7 +315,7 @@ public partial class World : Node3D
         }
     }
 
-    public static uint LayerOf(int level) => level == 0 ? 1u : level == 1 ? 4u : level == 2 ? 16u : level == 3 ? 32u : 64u;
+    public static uint LayerOf(int level) => level == 0 ? 1u : level == 1 ? 4u : level == 2 ? 16u : level == 3 ? 32u : level == 4 ? 64u : level == 5 ? 128u : 256u;
 
     /// <summary>A stair cell is lit from the two levels it joins; anything else gives 0.</summary>
     public static uint StairMask(int x, int y, int l)
@@ -472,6 +479,7 @@ public partial class World : Node3D
     {
         new(18, 16, 0), new(11, 7, 0), new(20, 13, 0), new(20, 23, 1), new(14, 12, 1), new(23, 12, 1), new(10, 15, 2), new(28, 14, 2), new(15, 6, 2),
         new(15, 16, 3), new(23, 13, 3), new(25, 16, 4), new(14, 11, 4), new(2, 11, 4), new(25, 2, 4), new(14, 23, 4),
+        new(9, 8, 5), new(20, 8, 5), new(20, 20, 5), new(9, 20, 5), new(28, 22, 6),
     };
     /// <summary>Every one of these still waiting to be picked up, anywhere.</summary>
     public List<Spawn> Lying(string item) => _spawns.Values.SelectMany(list => list).Where(s => s.Item == item && !Taken.Contains(s.Id)).ToList();
@@ -645,7 +653,8 @@ public partial class World : Node3D
             var basis = new Basis(Vector3.Up, yaw);
             foreach (float sx in new[] { -1f, 1f })
                 AddBox(body, new Vector3(0.95f, 3, 0.24f), basis * new Vector3(sx * 1.025f, 1.5f, 0), yaw);
-            node.AddChild(new Door { Key = key, Layer = layer, Rotation = new Vector3(0, yaw, 0) });
+            if (key == Code.DoorCell) node.AddChild(new CodeDoor { Layer = layer, Rotation = new Vector3(0, yaw, 0) });
+            else node.AddChild(new Door { Key = key, Layer = layer, Rotation = new Vector3(0, yaw, 0) });
         }
         else if (Map.Hall(c))
         {
@@ -745,16 +754,16 @@ public partial class World : Node3D
             AddBox(body, PropBox["table"], new Vector3(0.85f, PropBox["table"].Y / 2, 0), Mathf.Pi / 2);
         }
 
-        foreach (var (cell, dir) in Drawings)
+        foreach (var (cell, dir, picture) in Drawings)
         {
             if (cell != key) continue;
             var toWall = new Vector3(Map.Dirs[dir].X, 0, Map.Dirs[dir].Y);
             var n = -toWall;   // out of the wall, into the room
             node.AddChild(new Decal
             {
-                Size = new Vector3(1.5f, 0.3f, 1.5f), TextureAlbedo = GD.Load<Texture2D>(Array.IndexOf(Drawings, (cell, dir)) % 2 == 0 ? "res://assets/ui/drawing_tripod_signed.png" : "res://assets/ui/drawing_tripod.png"),   // every other one is signed
+                Size = picture == "arrow" ? new Vector3(2.4f, 0.3f, 2.4f) : new Vector3(1.5f, 0.3f, 1.5f), TextureAlbedo = GD.Load<Texture2D>($"res://assets/ui/drawing_{picture}.png"),
                 CullMask = layer, NormalFade = 0.3f, DistanceFadeEnabled = true, DistanceFadeBegin = 18f, DistanceFadeLength = 6f,
-                Transform = new Transform3D(new Basis(n.Cross(Vector3.Down), n, Vector3.Down), toWall * (Half - 0.12f) + Vector3.Up * 1.45f),
+                Transform = new Transform3D(new Basis(n.Cross(Vector3.Down), n, Vector3.Down), toWall * (Half - 0.12f) + Vector3.Up * (picture == "arrow" ? 2.15f : 1.45f)),
             });
         }
 
@@ -1044,6 +1053,16 @@ public partial class World : Node3D
         for (int i = 0; i < 4; i++) Put("rounds", s => Low(s) && Map.Room(s.Zone));
         for (int i = 0; i < 4; i++) Put("can", s => Low(s) && In(s, "KXW"));
         for (int i = 0; i < 5; i++) Put("chunk", s => Low(s) && HallS(s));
+        // ammunition as soon as you are through the door at the bottom of the cistern, and on the gallery above it
+        Fixed("ammobox", new Vector3I(24, 16, 4), new Vector3(0.3f, 0, 0.8f));
+        Fixed("magazine", new Vector3I(24, 16, 4), new Vector3(-0.5f, 0, -0.8f));
+        Fixed("rounds", new Vector3I(25, 16, 4), new Vector3(0.7f, 0, 0.2f));
+        Fixed("magazine", new Vector3I(25, 15, 4), new Vector3(-0.6f, 0, 0.1f));
+        Fixed("ammobox", new Vector3I(25, 17, 4), new Vector3(0.6f, 0, 0.4f));
+        Fixed("rounds", new Vector3I(25, 14, 4), new Vector3(0.2f, 0, -0.5f));
+        Fixed("magazine", new Vector3I(17, 16, 3), new Vector3(-0.8f, 0, 0.9f));
+        Fixed("rounds", new Vector3I(17, 15, 3), new Vector3(-0.7f, 0, 0.2f));
+        Fixed("ammobox", new Vector3I(23, 16, 3), new Vector3(0.7f, 0, -1.0f));
         // tin bombs, where whoever made them left them
         Fixed("bomb", new Vector3I(10, 15, 2), new Vector3(0.5f, 0, 0.3f));
         Fixed("bomb", new Vector3I(15, 16, 3), new Vector3(0.2f, 0, -0.8f));
@@ -1055,6 +1074,19 @@ public partial class World : Node3D
         for (int i = 0; i < 3; i++) Put("bomb", s => Low(s) && (HallS(s) || Jail(s)));
         Put("bomb", s => Up(s) && s.Zone == 'A');
         Put("bomb", s => Down(s) && In(s, "ZP"));
+        // the laboratory, and the book upstairs that has the number in it
+        Put("book_seventeen", s => Low(s) && s.Zone == 'E');
+        AddSlots(5);
+        bool Lab(Slot s) => s.Cell.Z == 5;
+        Put("book_orientation", s => Lab(s) && s.Zone == 'R');
+        Put("book_containment", s => Lab(s) && s.Zone == 'K');
+        Put("book_incident", s => Lab(s) && s.Zone == 'L');
+        Put("book_petrov", s => Lab(s) && s.Zone == 'Z');
+        for (int i = 0; i < 2; i++) Put("ammobox", s => Lab(s) && In(s, "EI"));
+        for (int i = 0; i < 3; i++) Put("magazine", s => Lab(s) && In(s, "RZG"));
+        for (int i = 0; i < 6; i++) Put("rounds", s => Lab(s) && (HallS(s) || s.Zone == 'K'));
+        for (int i = 0; i < 2; i++) Put("bomb", s => Lab(s) && In(s, "EK"));
+        for (int i = 0; i < 2; i++) Put("can", s => Lab(s) && In(s, "IG"));
         GD.Print($"World: {id} things to find, {Pistols()} of them pistols");
     }
 }

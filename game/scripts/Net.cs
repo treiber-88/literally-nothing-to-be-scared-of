@@ -81,7 +81,7 @@ public partial class Net : Node
             doors.Add(kv.Value.open ? 1 : 0); doors.Add(kv.Value.sign);
         }
         RpcId(id, nameof(Welcome), new Godot.Collections.Array<int>(World.I.Taken), doors, SaveGame.SpawnsTo(World.I.Dropped.Values),
-            new Godot.Collections.Array<int>(World.I.TurretHp.SelectMany(kv => new[] { kv.Key, kv.Value })), World.I.BreakerMask, World.I.Valve, World.I.Water);
+            new Godot.Collections.Array<int>(World.I.TurretHp.SelectMany(kv => new[] { kv.Key, kv.Value })), World.I.BreakerMask, World.I.Valve, World.I.Water, World.I.CodeOpen);
         Game.Hud?.Flash("Someone else is in the building now.");
     }
 
@@ -92,7 +92,7 @@ public partial class Net : Node
     }
 
     [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
-    void Welcome(Godot.Collections.Array<int> taken, Godot.Collections.Array<int> doors, Godot.Collections.Array dropped, Godot.Collections.Array<int> turrets, int breakers, int valve, float water)
+    void Welcome(Godot.Collections.Array<int> taken, Godot.Collections.Array<int> doors, Godot.Collections.Array dropped, Godot.Collections.Array<int> turrets, int breakers, int valve, float water, bool code)
     {
         var d = new SaveData();
         d.Taken.AddRange(taken);
@@ -101,6 +101,7 @@ public partial class Net : Node
         d.Breakers = breakers;
         d.Valve = valve;
         d.Water = water;
+        d.Code = code;
         for (int i = 0; i + 4 < doors.Count; i += 5)
             d.Doors.Add((new Vector3I(doors[i], doors[i + 1], doors[i + 2]), doors[i + 3] != 0, doors[i + 4]));
         Game.Main.StartGame(d, guest: true);
@@ -151,6 +152,11 @@ public partial class Net : Node
     public void SendValve(int valve, float water)
     {
         if (PeerCount > 0) Rpc(nameof(ValveSet), valve, water);
+    }
+
+    public void SendCode()
+    {
+        if (PeerCount > 0) Rpc(nameof(CodeGiven));
     }
 
     public void SendBreakers(int mask)
@@ -226,6 +232,13 @@ public partial class Net : Node
         ValveEvents++;
         World.I.Water = water;
         World.I.SetValve(valve, true);
+    }
+
+    /// <summary>The other player has opened the door to -14.</summary>
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void CodeGiven()
+    {
+        if (World.I != null) World.I.CodeOpen = true;
     }
 
     /// <summary>The other player damaged a turret.</summary>
