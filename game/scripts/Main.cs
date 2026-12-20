@@ -22,6 +22,23 @@ public static class Game
     public static int RifleLoaded, RifleReserve;
     public static float Health = 100;
 
+    public const int KitRounds = 20;
+
+    /// <summary>What everyone has to begin with in a two-player game.</summary>
+    public static void StartingKit()
+    {
+        var pistol = Items.All["pistol"];
+        if (!Counts.ContainsKey(pistol.Id))
+        {
+            Counts[pistol.Id] = 0;
+            Order.Add(pistol);
+        }
+        Counts[pistol.Id]++;
+        HasPistol = true;
+        Loaded = Gun.MagSize;
+        Reserve += KitRounds - Gun.MagSize;
+    }
+
     /// <summary>Takes one of these out of what you carry. Returns the rounds that go with it (-1 if it holds none).</summary>
     public static int Remove(ItemDef def)
     {
@@ -226,6 +243,8 @@ public partial class Main : Node3D
             var offset = guest ? new Vector3(0.45f, 0, 0.2f) : new Vector3(-0.2f, 0, 0.5f);
             _player.Teleport(Map.Center(Map.StartCell.X, Map.StartCell.Y, Map.StartCell.Z) + offset, 180);
         }
+        // with two in the building nobody starts unarmed: a pistol, loaded, and the rest of twenty rounds spare
+        if ((guest || Net.Online) && !Game.HasPistol) Game.StartingKit();
         _level = Map.LevelOf(_player.GlobalPosition.Y);
         _world.UpdateAround(_player.GlobalPosition, true);
 
@@ -1394,6 +1413,9 @@ public partial class Main : Node3D
         bool placed = rifle != null && mags.Count == 1 && rifle.Cell.Z == 6 && Map.At(rifle.Cell.X, rifle.Cell.Y, 6) == 'A' && Map.At(mags[0].Cell.X, mags[0].Cell.Y, 6) == 'A';
         int pistolRounds = _world.Lying("ammobox").Concat(_world.Lying("magazine")).Concat(_world.Lying("rounds")).Count(s => s.Cell.Z == 6 && Map.At(s.Cell.X, s.Cell.Y, 6) == 'A');
         GD.Print($"DEEP TEST: {(placed && pistolRounds >= 8 ? "a rifle and one magazine of twenty in the armoury of -14, with pistol ammunition" : "FAILED")}  rifle={(rifle == null ? "none" : rifle.Cell.ToString())} mags={mags.Count} pistol lots={pistolRounds}");
+        Go(21 * Map.Cell, 8.3f * Map.Cell, 0, 8, 6, true);
+        await Frames(50);
+        await Shot(dir, "b0_funny_gun");
         if (rifle != null)
         {
             // from the middle of the room, looking at where it lies
@@ -1858,6 +1880,7 @@ public partial class Main : Node3D
         }
         _hud.SkipIntro();
         await Frames(60);
+        GD.Print($"NET TEST {who}: {(Game.HasPistol && Game.Counts.GetValueOrDefault("pistol") == 1 && Game.Loaded + Game.Reserve == Game.KitRounds ? "started with a pistol and twenty rounds" : "FAILED the starting kit")}  loaded={Game.Loaded} reserve={Game.Reserve}");
         if (host)
         {
             _player.SetTorch(true, false);

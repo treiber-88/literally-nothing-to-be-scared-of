@@ -73,6 +73,8 @@ public partial class World : Node3D
         (new(13, 16, 3), 2, "tripod_signed"), (new(24, 16, 4), 0, "tripod"),
         // in the armoury of -12, facing you as you come in: an arrow toward the evidence room
         (new(6, 6, 4), 2, "arrow"),
+        // on the back wall of the armoury of -14: the talk somebody gave about the rifle
+        (new(21, 5, 6), 0, "funny"),
     };
     /// <summary>The coded doors that have been given their numbers: the one to -14, and the one to -15.</summary>
     public readonly bool[] CodesOpen = new bool[Code.DoorCells.Length];
@@ -804,9 +806,9 @@ public partial class World : Node3D
             var n = -toWall;   // out of the wall, into the room
             node.AddChild(new Decal
             {
-                Size = picture == "arrow" ? new Vector3(2.4f, 0.3f, 2.4f) : new Vector3(1.5f, 0.3f, 1.5f), TextureAlbedo = GD.Load<Texture2D>($"res://assets/ui/drawing_{picture}.png"),
+                Size = picture == "funny" ? new Vector3(2.7f, 0.3f, 2.7f) : picture == "arrow" ? new Vector3(2.4f, 0.3f, 2.4f) : new Vector3(1.5f, 0.3f, 1.5f), TextureAlbedo = GD.Load<Texture2D>($"res://assets/ui/drawing_{picture}.png"),
                 CullMask = layer, NormalFade = 0.3f, DistanceFadeEnabled = true, DistanceFadeBegin = 18f, DistanceFadeLength = 6f,
-                Transform = new Transform3D(new Basis(n.Cross(Vector3.Down), n, Vector3.Down), toWall * (Half - 0.12f) + Vector3.Up * (picture == "arrow" ? 2.15f : 1.45f)),
+                Transform = new Transform3D(new Basis(n.Cross(Vector3.Down), n, Vector3.Down), toWall * (Half - 0.12f) + Vector3.Up * (picture == "funny" ? 1.85f : picture == "arrow" ? 2.15f : 1.45f)),
             });
         }
 

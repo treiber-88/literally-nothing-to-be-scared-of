@@ -90,13 +90,13 @@ public static class Items
 
         Add(new ItemDef
         {
-            Id = "rifle", Name = "AR-15 rifle", Mesh = "rifle", Metal = true,
+            Id = "rifle", Name = "Rifle", Mesh = "rifle", Metal = true,
             Description = "Black, heavier than it looks, and cleaner than anything else down here. Somebody kept it ready for one particular thing. The magazine in it is empty.",
             RestRot = new Vector3(90, 0, 0), RestLift = 0.02f, HeldRot = new Vector3(0, 25, 0), HeldScale = 0.42f,
         });
         Add(new ItemDef
         {
-            Id = "riflemag", Name = "AR-15 magazine", Mesh = "riflemag", Metal = true, RifleRounds = 20,
+            Id = "riflemag", Name = "Rifle magazine", Mesh = "riflemag", Metal = true, RifleRounds = 20,
             Description = "Twenty rounds, counted and counted again: there are tally marks scratched down the side. Twenty is all there are.",
             RestRot = new Vector3(90, 0, 0), RestLift = 0.012f, HeldRot = new Vector3(0, 30, 0), HeldScale = 1.4f,
         });

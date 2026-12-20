@@ -743,6 +743,129 @@ def make_arrow():
     Image.fromarray((np.clip(out, 0, 1) * 255).astype(np.uint8), "RGBA").save(os.path.join(UI, "drawing_arrow.png"))
 
 
+def make_funny_gun():
+    """On the armoury wall of -14: a talk given to the staff about the rifle, as if nobody had ever seen one."""
+    S = 1000
+    k = Sketch(size=S, seed=47)
+    W = dict(w=5.0, passes=3, jit=2.6)
+    T = dict(w=3.6, passes=2, jit=2.0)
+
+    def say(x, y, s, size):
+        for dx, dy in ((0, 0), (1.5, 1.0)):
+            k.text((x + dx, y + dy), s, size)
+
+    def point(a, b):
+        k.line([a, b], **T)
+        ang = math.atan2(b[1] - a[1], b[0] - a[0])
+        for da in (2.6, -2.6):
+            k.line([b, (b[0] + 20 * math.cos(ang + da), b[1] + 20 * math.sin(ang + da))], **T)
+
+    say(215, 22, "THE FUNNY GUN", 76)
+    k.line([(205, 118), (800, 110)], **W)
+    k.line([(230, 130), (770, 124)], **T)
+    say(250, 140, "how it works  (nobody had guessed)", 30)
+
+    # the thing itself, drawn large and with great care, by somebody who has only just understood it
+    k.line([(120, 300), (220, 290), (220, 338), (120, 362), (120, 300)], **W)                 # the end you hold
+    k.line([(220, 285), (410, 285), (410, 340), (220, 340), (220, 285)], **W)
+    k.line([(250, 285), (260, 262), (340, 262), (350, 285)], **T)
+    k.line([(252, 340), (236, 402), (268, 404), (284, 340)], **W)
+    k.curve(lambda t: (312 + 28 * math.cos(t), 340 + 26 * math.sin(t)), 0, math.pi, n=14, **T)
+    k.line([(312, 340), (307, 358)], **T)
+    k.line([(342, 340), (332, 428), (382, 434), (388, 340)], **W)                             # the box
+    for i in range(4):
+        k.line([(344 - i * 2, 358 + i * 18), (386 - i, 360 + i * 18)], w=2.5, passes=1, jit=1.5)
+    k.line([(410, 292), (580, 292), (580, 334), (410, 334)], **W)
+    for i in range(6):
+        k.ellipse(432 + i * 25, 313, 6, 9, w=2.5, passes=1, jit=1.2)
+    k.line([(560, 292), (562, 264), (574, 292)], **T)
+    k.line([(580, 305), (712, 305)], **W)
+    k.line([(580, 320), (712, 320)], **W)
+    for a in range(7):                                                                        # what it does
+        ang = -1.2 + a * 0.4
+        k.line([(724 + 8 * math.cos(ang), 312 + 8 * math.sin(ang)), (724 + 34 * math.cos(ang), 312 + 34 * math.sin(ang))], **T)
+    for i in range(5):
+        k.line([(772 + i * 24, 312), (784 + i * 24, 312)], **T)
+    k.ellipse(930, 312, 34, 36, **T)
+    k.ellipse(930, 312, 14, 15, **T)
+    k.hatch_ellipse(930, 312, 5, 5, 0.3, n=4)
+
+    say(60, 208, "hold THIS end", 30)
+    point((150, 248), (170, 292))
+    say(560, 196, "it comes out HERE", 30)
+    point((690, 236), (712, 296))
+    say(800, 232, "arrives", 28)
+    say(800, 372, "THERE", 34)
+    say(596, 346, "NOT this end", 30)
+    point((650, 348), (650, 326))
+    say(40, 428, "pull this: LOUD", 30)
+    point((210, 428), (300, 366))
+    say(410, 420, "box.  holds 20.", 30)
+    say(410, 454, "then it is EMPTY (!!)", 30)
+    point((404, 440), (386, 420))
+
+    # the one giving the talk, up on a crate, one of them held up where everybody can see it
+    k.ellipse(120, 600, 27, 29, **W)
+    k.line([(121, 630), (124, 740)], **W)
+    k.line([(124, 740), (96, 826)], **W)
+    k.line([(124, 740), (154, 826)], **W)
+    k.line([(56, 828), (200, 824), (204, 892), (58, 896), (56, 828)], **W)
+    k.line([(122, 660), (72, 596)], **W)
+    k.line([(16, 586), (128, 548)], **W)
+    k.line([(16, 586), (20, 606), (44, 590)], **T)
+    k.line([(70, 568), (76, 592)], **T)
+    k.line([(122, 664), (172, 620)], **W)
+    k.line([(172, 620), (330, 478)], **T)                                                     # and a stick to point with
+    k.line([(110, 606), (132, 606)], w=3, passes=1, jit=1.5)                                  # he is pleased
+    k.curve(lambda t: (121 + 12 * math.cos(t), 606 + 10 * math.sin(t)), 0.2, math.pi - 0.2, n=8, w=3, passes=1, jit=1)
+    say(236, 548, "1.  point it", 32)
+    say(236, 586, "2.  pull", 32)
+    say(236, 624, "3.  it happens", 32)
+    say(286, 660, "OVER THERE", 34)
+    k.line([(222, 540), (500, 534), (508, 708), (224, 712), (222, 540)], **T)
+    k.line([(222, 640), (160, 610)], **T)
+
+    # the rest of the staff, with their badges on
+    for i, x in enumerate((560, 640, 720, 800)):
+        y = 760 + (i % 2) * 8
+        k.ellipse(x, y, 20, 22, **T)
+        k.line([(x, y + 23), (x + 2, y + 104)], **T)
+        k.line([(x + 2, y + 104), (x - 18, y + 168)], **T)
+        k.line([(x + 2, y + 104), (x + 22, y + 168)], **T)
+        k.line([(x + 4, y + 44), (x + 16, y + 44), (x + 16, y + 60), (x + 4, y + 60), (x + 4, y + 44)], w=2.5, passes=1, jit=1.2)
+        if i == 1:
+            k.line([(x, y + 40), (x + 26, y - 30)], **T)                                      # a question
+            k.line([(x, y + 40), (x - 24, y + 80)], **T)
+        else:
+            k.line([(x, y + 40), (x - 24, y + 80)], **T)
+            k.line([(x, y + 40), (x + 24, y + 80)], **T)
+        k.ellipse(x - 7, y - 4, 4, 4, w=2.5, passes=1, jit=0.8)                                # eyes very round
+        k.ellipse(x + 7, y - 4, 4, 4, w=2.5, passes=1, jit=0.8)
+        if i != 1:
+            say(x - 8, y - 70, "!" if i != 3 else "!!", 36)
+    say(600, 664, "does it work both ways?", 26)
+    # one of them is lying down
+    k.ellipse(872, 918, 20, 19, **T)
+    k.line([(892, 920), (980, 924)], **T)
+    k.line([(920, 921), (940, 890)], **T)
+    k.line([(866, 912), (874, 920)], w=2.5, passes=1, jit=0.8)
+    k.line([(874, 912), (866, 920)], w=2.5, passes=1, jit=0.8)
+    say(852, 812, "no.", 30)
+    say(852, 846, "we checked", 26)
+
+    say(40, 912, "do NOT look in the hole", 26)
+    say(40, 944, "to see if it is working.", 26)
+    say(330, 946, "attendance was mandatory", 24)
+
+    rng = np.random.default_rng(47)
+    rub = 0.6 + 0.4 * fbm((S, S), rng, 60, 4)
+    grain = 0.72 + 0.28 * rng.random((S, S)).astype(np.float32)
+    out = np.zeros((S, S, 4), np.float32)
+    out[..., :3] = np.array([0.20, 0.035, 0.025])
+    out[..., 3] = np.clip(k.mask() * 1.2, 0, 1) * rub * grain * 0.92
+    Image.fromarray((np.clip(out, 0, 1) * 255).astype(np.uint8), "RGBA").save(os.path.join(UI, "drawing_funny.png"))
+
+
 SKETCHES = {
     "grey": sketch_grey,
     "doorway": sketch_doorway,
@@ -1206,6 +1329,8 @@ if __name__ == "__main__":
     if want("drawing"):
         make_drawing()
         make_arrow()
+    if want("drawing") or want("funny"):
+        make_funny_gun()
     if want("small"):
         make_can()
         make_ammo_box()
