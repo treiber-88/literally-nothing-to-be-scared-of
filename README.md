@@ -1,6 +1,6 @@
 # literally-nothing-to-be-scared-of
 
-First-person game set in an underground prison that only feels endless: levels -9, -10, (past the lasers) -11, -12 under its flooded cistern, the laboratory on -13, -14 under that, and -15, joined by staircases. Godot 4.8 (.NET) with C#.
+First-person game set in an underground prison that only feels endless: levels -9, -10, (past the lasers) -11, -12 under its flooded cistern, the laboratory on -13, -14 under that, -15, and the beginning of -16, joined by staircases. Godot 4.8 (.NET) with C#.
 
 ## Running it (Windows 10/11, 64-bit)
 
@@ -32,6 +32,8 @@ Level -13 is the laboratory the prison was built round: containment rooms, obser
 Level -14 has a laboratory that was burned and then shot up, an armoury with a rifle and the one magazine of twenty rounds there is for it, a study, and a flooded plant room. The hall to the way out is on fire. The sprinklers over it are worked from three wheels in the plant room, and a book on this level says how; set them wrong again and the hall relights. The door to -15 stands open at the end of a long hall until you see it. After that it wants a number, which is in the open book on the desk in the study.
 
 Level -15 is where it stops making sense. The first hall is very long; half way along it somebody is punched out of one doorway and into another, and the door he came out of shuts. It says DO NOT ENTER, and its number is written on the wall beside it. The man behind it shoots anyone who is slower than he is. The book on his desk has an address in it: L opens it in your browser. Past the hall are more ceiling guns and a white room with pictures on the walls, a second rifle, ammunition for both guns, and the record of a court sitting. None of that is needed to get anywhere.
+
+The way down to -16 is along the hall west of the white room, behind a door with no pad and no handle. A computer in the recess beside it holds the door shut with a C# file: E to use it, type to change the file, F5 to ask the door, F8 to put the file back as it was, Esc to step back. The door opens when the file says it is not locked. A book in the white room, "C# Code", explains enough of the language to do it. So far -16 is only the foot of the stair and a hall.
 Tin bombs can be picked up, held (H) and thrown. They go off where they land: one destroys a ceiling gun, two the tripod, and they hurt you if you are close.
 Bottom left of the screen: a life bar, and the rounds in the pistol and spare.
 

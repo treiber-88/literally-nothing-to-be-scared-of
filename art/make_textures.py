@@ -892,6 +892,24 @@ def sketch_gavel():
     return k.mask()
 
 
+def sketch_braces():
+    k = Sketch(seed=71)
+    # a method, in a careful hand, with the braces gone over until they would stay
+    k.text((120, 60), "bool Locked()", 46)
+    k.curve(lambda t: (150 - 26 * math.sin(t * math.pi) + (18 if abs(t - 0.5) < 0.06 else 0) * -1, 150 + 330 * t), 0, 1, w=3.0, passes=3)
+    k.line([(124, 315), (104, 315)], w=3.0, passes=3)
+    k.curve(lambda t: (450 + 26 * math.sin(t * math.pi), 150 + 330 * t), 0, 1, w=3.0, passes=3)
+    k.line([(476, 315), (496, 315)], w=3.0, passes=3)
+    k.text((200, 200), "if (it knows)", 34)
+    k.text((230, 262), "return true;", 34)
+    k.text((200, 340), "return true;", 34)
+    k.line([(196, 362), (392, 356)], w=2.0, passes=2)
+    k.text((200, 410), "// always", 30)
+    k.text((300, 510), ";", 70)
+    k.ellipse(312, 552, 30, 40, w=2.0)
+    return k.mask()
+
+
 def _wall_ink(k, S, seed, name):
     rng = np.random.default_rng(seed)
     rub = 0.6 + 0.4 * fbm((S, S), rng, 60, 4)
@@ -1184,6 +1202,7 @@ SKETCHES = {
     "tally": sketch_tally,
     "skull": sketch_skull,
     "gavel": sketch_gavel,
+    "braces": sketch_braces,
 }
 
 BOOKS = [
@@ -1208,6 +1227,7 @@ BOOKS = [
     ("howls", ["HOWLS"], (0.10, 0.10, 0.10), "tally"),
     ("dontread", ["DON'T", "READ ME"], (0.45, 0.05, 0.05), "skull"),
     ("trial", ["THE COURT", "RECORD", "", "JUDGE RATTLES", "PRESIDING"], (0.16, 0.14, 0.26), "gavel"),
+    ("csharp", ["C# CODE"], (0.07, 0.20, 0.10), "braces"),
 ]
 
 

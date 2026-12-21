@@ -100,7 +100,7 @@ public partial class Net : Node
         }
         RpcId(id, nameof(Welcome), new Godot.Collections.Array<int>(World.I.Taken), doors, SaveGame.SpawnsTo(World.I.Dropped.Values),
             new Godot.Collections.Array<int>(World.I.TurretHp.SelectMany(kv => new[] { kv.Key, kv.Value })), World.I.BreakerMask, World.I.Valve, World.I.Water,
-            (World.I.CodesOpen[0] ? 1 : 0) | (World.I.CodesOpen[1] ? 2 : 0) | (World.I.Sealed ? 4 : 0) | (World.I.CodesOpen[2] ? 8 : 0) | (World.I.Punched ? 16 : 0) | (World.I.GuardDead ? 32 : 0), World.I.Lines, World.I.Fire, World.I.Pool, 1 + _seats++ % MostGuests);
+            (World.I.CodesOpen[0] ? 1 : 0) | (World.I.CodesOpen[1] ? 2 : 0) | (World.I.Sealed ? 4 : 0) | (World.I.CodesOpen[2] ? 8 : 0) | (World.I.Punched ? 16 : 0) | (World.I.GuardDead ? 32 : 0) | (World.I.CodesOpen[Code.Script] ? 64 : 0), World.I.Lines, World.I.Fire, World.I.Pool, 1 + _seats++ % MostGuests);
         Game.Hud?.Flash("Someone else is in the building now.");
     }
 
@@ -128,6 +128,7 @@ public partial class Net : Node
         d.Code3 = (codes & 8) != 0;
         d.Punched = (codes & 16) != 0;
         d.GuardDead = (codes & 32) != 0;
+        d.Code4 = (codes & 64) != 0;
         d.Lines = lines;
         d.Fire = fire;
         d.Pool = pool;

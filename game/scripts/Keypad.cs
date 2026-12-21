@@ -8,13 +8,15 @@ namespace Nothing;
 /// </summary>
 public static class Code
 {
-    public static readonly Vector3I[] DoorCells = { new(24, 21, 5), new(20, 20, 6), new(24, 11, 7) };
-    public static readonly string[] First = { "17", "14", "13" }, Second = { "17", "18", "14" };
+    public static readonly Vector3I[] DoorCells = { new(24, 21, 5), new(20, 20, 6), new(24, 11, 7), new(2, 10, 7) };
+    public static readonly string[] First = { "17", "14", "13", "" }, Second = { "17", "18", "14", "" };
     public static Vector3I DoorCell => DoorCells[0];
     /// <summary>The door that stands open until something goes through it and shuts it.</summary>
     public const int Last = 1;
     /// <summary>The one on -15 that says DO NOT ENTER. It also stands open, until somebody is thrown out of it.</summary>
     public const int Joke = 2;
+    /// <summary>The one on -15 with no pad at all: it does what the file on the computer beside it says (see Terminal).</summary>
+    public const int Script = 3;
     /// <summary>Where that something waits: a recess off the long hall.</summary>
     public static readonly Vector3I Alcove = new(16, 19, 6);
 }
@@ -33,7 +35,7 @@ public partial class CodeDoor : Node3D, IInteractable
     /// <summary>Not yet shut by whoever went through it.</summary>
     bool Ajar => (Index == Code.Last && !World.I.Sealed) || (Index == Code.Joke && !World.I.Punched);
 
-    public string Prompt => World.I != null && (Open || Ajar) ? "" : "Use the keypad";
+    public string Prompt => World.I != null && (Open || Ajar) ? "" : Index == Code.Script ? "Try the door" : "Use the keypad";
 
     public override void _Ready()
     {
@@ -43,7 +45,7 @@ public partial class CodeDoor : Node3D, IInteractable
         leaf.Layers = Layer;
         _pivot.AddChild(leaf);
         // a pad on each face, beside the handle
-        foreach (float side in new[] { -1f, 1f })
+        foreach (float side in Index == Code.Script ? System.Array.Empty<float>() : new[] { -1f, 1f })
         {
             var pad = Kit.Make("keypad", false);
             pad.Layers = Layer;
@@ -103,7 +105,13 @@ public partial class CodeDoor : Node3D, IInteractable
 
     public void Interact(Player player)
     {
-        if (!Open && !Ajar) Game.Main.OpenKeypad(Index);
+        if (Open || Ajar) return;
+        if (Index == Code.Script)
+        {
+            Sfx.At(GlobalPosition + Vector3.Up * 1.1f, "key_wrong", -8f, 0.7f, 6f);
+            Game.Hud.Flash("No handle, and no pad. A cable comes out of the frame and goes round the corner.");
+        }
+        else Game.Main.OpenKeypad(Index);
     }
 }
 

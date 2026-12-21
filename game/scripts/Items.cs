@@ -142,6 +142,35 @@ public static class Items
         BookItem("dontread", "\u201cDON'T READ ME\u201d", "A red book. It says DON'T READ ME on the front, in gold, and there is a skull under that in case the gold was not clear.");
         BookItem("trial", "\u201cThe Court Record\u201d", "The record of one sitting, taken down by somebody who was not paid enough to leave anything out.");
 
+        BookItem("csharp", "\u201cC# Code\u201d", "A green book, much thumbed. Somebody learned what is in it in a hurry, and wrote it out again for whoever came next.");
+        Books["csharp"] = new Book
+        {
+            Title = "C# Code",
+            Spreads = new[]
+            {
+                new BookSpread
+                {
+                    Left = "WHAT THE MACHINE WANTS.\n\nThe machine by the door does exactly what its file says, and nothing that the file does not say. It cannot be argued with. It can only be rewritten.\n\nThe language of the file is called C#. Said: see sharp.\n\nAnything after two strokes, // like this, is a note for people. The machine does not read notes. Do not look for the lock in the notes.\n\nEvery instruction ends with a semicolon ;\nLeave one off and it refuses the whole file, and tells you the line it stopped at.",
+                    Right = "THINGS IT REMEMBERS.\n\n    int cells = 40;\n\nThis makes a box called cells and puts 40 in it. The first word says what kind of thing the box may hold:\n\nint  -  a whole number: 7, 40, 0\nbool  -  true or false, nothing else\nstring  -  writing, kept in \"quotation marks\"\n\nChange what comes after the = and you have changed what it remembers.\n\nconst in front means nothing in the file may change the box while the file runs. You, at a keyboard, still may.\n\nCapitals matter. true is a value. True is a mistake.",
+                },
+                new BookSpread
+                {
+                    Left = "ASKING.\n\nThese compare two things, and the answer is always true or false:\n\n==   is the same as\n!=   is not the same as\n<    is less than\n>    is more than\n<=   is less than, or the same\n>=   is more than, or the same\n\nOne = PUTS a value in a box. Two == ASK whether two things are equal. The machine will not forgive you for confusing them.\n\nSums work as you would hope: + - * and /\nSo   12 - 5 == 7   is true.",
+                    Right = "JOINING.\n\n&&   and: true only when both sides are true\n||   or: true when either side is true\n!    not: turns true into false, and back\n\nWhen && and || stand in one line with no brackets round them, the machine does every && first and only then the ||. So\n\n    a && b || c\n\nmeans: (a and b), or else c. If c alone is true the whole line is true, whatever a and b have to say about it.\n\nMore people have been shut in by that than by any bolt.",
+                },
+                new BookSpread
+                {
+                    Left = "METHODS.\n\nA method is a question with a name:\n\n    bool Dark()\n    {\n        return lamps == 0;\n    }\n\nThe first word is the kind of answer it gives. The braces { } hold what it does. return hands the answer back, and nothing after a return is done: the method is over.\n\nAnywhere else in the file, writing   Dark()   asks the question and stands for its answer. To know what a line does, go and read every method it asks, to the bottom.",
+                    Right = "IF.\n\n    if (keys > 0)\n    {\n        return true;\n    }\n    return false;\n\nWhen what is in the brackets is true, the machine does what is inside the braces. When it is false it steps over them and carries on underneath.\n\nSo read a method from the top, as the machine does, with the real values in your head. The first return it reaches is the answer. It never gets to the others.",
+                },
+                new BookSpread
+                {
+                    Left = "THE DOOR.\n\nThe door asks its file one question, Locked(), and it opens when the answer is false. That is all it does.\n\nSo there is no number to find. Follow Locked() down from its first line, find out why it answers true, and change the file until it cannot.\n\nThere is more than one way. Some of the ways are traps, left by the man who wrote it. He tells you which, if you read what the file does and not what he wrote beside it.",
+                    Right = "WHEN IT REFUSES.\n\nIf the file no longer makes sense the machine says so, and gives the number of the line. Most often:\n\n-  a semicolon has gone\n-  a brace { has lost its }\n-  a capital where there was none\n-  a number put in a box for true or false\n\nIf you have made a ruin of it, the machine will put the file back the way he left it. It does not think less of you.\n\n[i]It does not think. I have checked.[/i]",
+                },
+            },
+        };
+
         Books["dontread"] = new Book
         {
             Title = "DON'T READ ME",

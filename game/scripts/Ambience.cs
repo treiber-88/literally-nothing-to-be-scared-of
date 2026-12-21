@@ -101,7 +101,7 @@ public partial class Ambience : Node
             _stepsIn -= dt;
             if (_stepsIn <= 0)
             {
-                _stepsIn = R(8, 22);
+                _stepsIn = R(6.7f, 18.3f);
                 if (GD.Randf() < 0.5f || !StartHallWalker(player)) StartOverheadWalker(player);
             }
             return;

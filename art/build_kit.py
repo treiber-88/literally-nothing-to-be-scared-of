@@ -71,7 +71,7 @@ for v in "abcde":
     tex_mat(f"wall_{v}", f"wall_{v}_col.jpg", f"wall_{v}_nrm.jpg", f"wall_{v}_orm.jpg")
 for n in ("floor", "ceiling", "door", "bars", "steel", "locker", "plate", "mattress", "grip", "can"):
     tex_mat(n, f"{n}_col.jpg", f"{n}_nrm.jpg", f"{n}_orm.jpg")
-BOOK_TAGS = ["liar", "door", "catalogue", "zeno", "visitors", "kennel", "minutes", "stairs", "ship", "round", "pipes", "seventeen", "orientation", "containment", "incident", "petrov", "water", "dontread", "trial"]
+BOOK_TAGS = ["liar", "door", "catalogue", "zeno", "visitors", "kennel", "minutes", "stairs", "ship", "round", "pipes", "seventeen", "orientation", "containment", "incident", "petrov", "water", "dontread", "trial", "csharp"]
 for b in BOOK_TAGS:
     tex_mat(f"cover_{b}", f"book_{b}_col.jpg", "book_nrm.jpg", "book_orm.jpg")
 tex_mat("pages", "pages_col.jpg")
@@ -94,6 +94,9 @@ flat_mat("copper", (0.62, 0.30, 0.16), 1.0, 0.36)
 flat_mat("black", (0.004, 0.004, 0.004), 0.0, 0.9)
 flat_mat("sclera", (0.42, 0.38, 0.34), 0.0, 0.25)
 flat_mat("tube", (0.9, 0.95, 0.9), 0.0, 0.3, emission=((0.85, 1.0, 0.86), 4.0))
+flat_mat("casing", (0.33, 0.31, 0.25), 0.0, 0.55)
+flat_mat("keys", (0.20, 0.19, 0.16), 0.0, 0.6)
+flat_mat("screen", (0.004, 0.012, 0.006), 0.0, 0.10, emission=((0.10, 0.55, 0.22), 0.5))
 flat_mat("lens", (0.25, 0.01, 0.01), 0.0, 0.15, emission=((1.0, 0.06, 0.03), 5.0))
 # the six circuits out of the breaker box; game/scripts/Power.cs uses the same colours
 CABLES = [(0.55, 0.03, 0.02), (0.75, 0.55, 0.03), (0.04, 0.14, 0.60), (0.04, 0.38, 0.09), (0.75, 0.75, 0.70), (0.33, 0.07, 0.50)]
@@ -1432,6 +1435,67 @@ def deep():
     finish("sprinkler", mb, smooth=60)
 
 
+def terminal():
+    # The computer beside the door to -16: a steel bench bolted to the wall, the box, the monitor on top of it,
+    # a keyboard. Origin on the floor at the wall face; it stands out along -Y. game/scripts/Terminal.cs puts
+    # the writing on the glass, which is at (0, -0.415, 1.245) and 0.33 x 0.25.
+    mb = MB()
+    top = 0.92
+    mb.box((1.10, 0.72, 0.04), (0, -0.36, top - 0.02), "steel")                     # bench top
+    for s in (-1, 1):
+        mb.box((0.04, 0.66, top - 0.04), (s * 0.51, -0.35, (top - 0.04) / 2), "locker")
+        mb.box((0.10, 0.05, 0.012), (s * 0.51, -0.35, 0.006), "bars")              # feet
+    mb.box((0.98, 0.03, 0.50), (0, -0.03, top - 0.30), "locker")                    # back panel
+    mb.box((0.98, 0.60, 0.03), (0, -0.34, 0.30), "locker")                          # shelf underneath
+    mb.box((0.30, 0.34, 0.22), (-0.26, -0.36, 0.425), "gunmetal")                   # something heavy on it, humming
+    for k in range(6):
+        mb.box((0.22, 0.004, 0.008), (-0.26, -0.532, 0.36 + k * 0.026), "black")
+    mb.cyl(0.03, 0.30, (0.25, -0.36, 0.33), "door", axis="x", n=10)
+    # the box
+    mb.box((0.46, 0.42, 0.11), (0, -0.25, top + 0.055), "casing")
+    mb.box((0.14, 0.006, 0.012), (0.12, -0.462, top + 0.066), "black")              # the slot for a disk
+    mb.box((0.14, 0.006, 0.012), (0.12, -0.462, top + 0.034), "black")
+    mb.box((0.020, 0.008, 0.008), (0.205, -0.462, top + 0.05), "keys")
+    for k in range(7):
+        mb.box((0.006, 0.006, 0.07), (-0.20 + k * 0.018, -0.462, top + 0.055), "black")   # vents
+    mb.cyl(0.005, 0.008, (-0.045, -0.462, top + 0.03), "lens", axis="y", n=8)       # it has been left on
+    # the monitor: a deep body, and a frame standing proud of the glass
+    mz = top + 0.11 + 0.012
+    mb.box((0.26, 0.20, 0.012), (0, -0.25, mz - 0.006), "keys")                     # its foot
+    rings = []
+    for y, w, h, dz in ((-0.07, 0.24, 0.20, 0.02), (-0.20, 0.34, 0.28, 0.0), (-0.37, 0.42, 0.345, 0.0)):
+        z0 = mz + (0.345 - h) / 2 + dz
+        rings.append([(-w / 2, y, z0), (w / 2, y, z0), (w / 2, y, z0 + h), (-w / 2, y, z0 + h)])
+    mb.loft(rings, "casing")
+    cz = mz + 0.1725 + 0.01
+    for s in (-1, 1):
+        mb.box((0.045, 0.05, 0.345), (s * 0.1875, -0.395, mz + 0.1725), "casing")
+    mb.box((0.33, 0.05, 0.040), (0, -0.395, mz + 0.325), "casing")
+    mb.box((0.33, 0.05, 0.055), (0, -0.395, mz + 0.0275), "casing")
+    mb.box((0.335, 0.006, 0.255), (0, -0.412, cz), "screen")
+    mb.cyl(0.007, 0.010, (0.14, -0.421, mz + 0.026), "keys", axis="y", n=8)         # two knobs nobody has touched
+    mb.cyl(0.007, 0.010, (0.115, -0.421, mz + 0.026), "keys", axis="y", n=8)
+    mb.box((0.07, 0.002, 0.05), (-0.165, -0.4215, mz + 0.30), "paper", rot=R(0, 6, 0))   # a note stuck to the frame
+    # the keyboard, tipped toward whoever is standing there
+    kr = R(7, 0, 0)
+    kc = Vector((0, -0.585, top + 0.022))
+    mb.box((0.44, 0.17, 0.026), kc, "casing", rot=kr)
+    for row in range(4):
+        for col in range(13):
+            if row == 3 and 3 <= col <= 8:
+                continue
+            mb.box((0.026, 0.026, 0.010), kc + kr @ Vector((-0.186 + col * 0.031, 0.048 - row * 0.032, 0.017)), "keys", rot=kr)
+    mb.box((0.18, 0.026, 0.010), kc + kr @ Vector((-0.0155, -0.048, 0.017)), "keys", rot=kr)
+    mb.seg((0.15, -0.50, top + 0.012), (0.19, -0.44, top + 0.008), 0.005, 0.005, "black", n=6)
+    # the cables: one up the wall and away, and the one that goes to the door
+    mb.seg((0.16, -0.05, top + 0.06), (0.16, -0.022, top + 0.40), 0.008, 0.008, "black", n=6)
+    mb.seg((0.16, -0.022, top + 0.40), (0.16, -0.022, 2.72), 0.008, 0.008, "black", n=6)
+    mb.seg((-0.12, -0.05, top + 0.04), (-0.12, -0.02, 0.50), 0.007, 0.007, "black", n=6)
+    for z in (1.6, 2.2):
+        mb.box((0.05, 0.012, 0.018), (0.16, -0.012, z), "bars")
+    finish("terminal", mb, bevel=0.003, smooth=40, default_scale=1.2)
+
+
 arch()
 props()
 pickups()
@@ -1441,6 +1505,7 @@ combat()
 power()
 cistern()
 deep()
+terminal()
 
 names = sorted(o.name for o in bpy.context.scene.objects)
 tris = sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in bpy.context.scene.objects)

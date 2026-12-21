@@ -34,7 +34,7 @@ public partial class World : Node3D
     public static World I;
     public const int Radius = 12;
     /// <summary>Every level's layer at once (the name is from when there were two).</summary>
-    public const uint BothLayers = 1013;
+    public const uint BothLayers = 2037;
     /// <summary>What the player holds draws on its own layer: every lamp lights it, the torch beside it does not.</summary>
     public const uint HandLayer = 8;
     const float Half = Map.Cell / 2;
@@ -93,6 +93,8 @@ public partial class World : Node3D
     public bool Sealed;
     /// <summary>On -15: the man has been thrown out of the DO NOT ENTER door and it has shut; and the one behind it has been shot.</summary>
     public bool Punched, GuardDead;
+    /// <summary>The file on the computer by the door to -16, as whoever was last at the keyboard left it.</summary>
+    public string Script = DoorScript.Original;
     /// <summary>The three lines in the plant room of -14 (one bit each, set is open), how much of the hall is alight, and how full the room is.</summary>
     public int Lines = Deep.StartMask;
     public float Fire = 1f, Pool = 1f;
@@ -349,7 +351,7 @@ public partial class World : Node3D
         }
     }
 
-    public static uint LayerOf(int level) => level == 0 ? 1u : level == 1 ? 4u : level == 2 ? 16u : level == 3 ? 32u : level == 4 ? 64u : level == 5 ? 128u : level == 6 ? 256u : 512u;
+    public static uint LayerOf(int level) => level == 0 ? 1u : level == 1 ? 4u : level == 2 ? 16u : level == 3 ? 32u : level == 4 ? 64u : level == 5 ? 128u : level == 6 ? 256u : level == 7 ? 512u : 1024u;
 
     /// <summary>A stair cell is lit from the two levels it joins; anything else gives 0.</summary>
     public static uint StairMask(int x, int y, int l)
@@ -718,6 +720,8 @@ public partial class World : Node3D
         if (Deep.Burning(x, y, l)) return -1;   // the sprinkler main is where a lamp would be
         // the first hall of -15: light where you arrive and light at the two doorways, and not much between
         if (l == Odd.Level && x == Odd.HallX && y >= 3) return y == 19 || y == 10 ? 0 : y == 13 || y == 4 ? 1 : -1;
+        // the hall to the door of -16: one lamp on the way, a bad one at the door, and the screen does the rest
+        if (l == Odd.Level && x <= 5) return x == 4 ? 0 : x == 1 && y == 10 ? 1 : -1;
         if (Map.Mod3(x + 2 * y) != 0) return -1;
         if (l == Map.StartCell.Z && x == Map.StartCell.X && y == Map.StartCell.Y + 1) return 1;   // the lamp outside your cell stutters
         float r = Map.Rand(x, y, l, 3);
@@ -749,7 +753,7 @@ public partial class World : Node3D
                 bool alongX = !Map.Solid(Map.At(cx - 1, cy, l)) || !Map.Solid(Map.At(cx + 1, cy, l));
                 node.AddChild(new Lamp { State = state, Mask = layer, Position = new Vector3(0, 3, 0), Rotation = new Vector3(0, alongX ? 0 : Mathf.Pi / 2, 0) });
             }
-            float h = Map.Rand(cx, cy, l, 31);
+            float h = l == Odd.Level && cx <= 2 ? 1 : Map.Rand(cx, cy, l, 31);   // nothing is left lying in front of that door
             var jitter = new Vector3(Map.Rand(cx, cy, l, 32) - 0.5f, 0, Map.Rand(cx, cy, l, 33) - 0.5f) * 1.6f;
             float spin = Map.Rand(cx, cy, l, 34) * Mathf.Tau;
             if (h < 0.08f) Place(node, "papers", jitter * 0.5f, spin, false);
@@ -857,6 +861,23 @@ public partial class World : Node3D
             AddBox(body, PropBox["desk"], new Vector3(-0.98f, PropBox["desk"].Y / 2, 0), Mathf.Pi / 2);
             Place(node, "chair", new Vector3(-0.15f, 0, 0.2f), Mathf.Pi / 2 + 0.5f);
             AddBox(body, PropBox["chair"], new Vector3(-0.15f, PropBox["chair"].Y / 2, 0.2f), 0.5f);
+        }
+        if (key == Terminal.Cell)
+        {
+            // against the end wall of the recess, facing whoever comes round the corner
+            node.AddChild(new Terminal { Layer = layer, Position = new Vector3(0, 0, Half - 0.12f), Rotation = new Vector3(0, Mathf.Pi, 0) });
+            Power.Wire(node, Power.Count, new Vector3(-0.16f, 2.72f, Half - 0.14f), new Vector3(-0.16f, 2.72f, -Half), layer, 0.008f);
+        }
+        if (key == Terminal.Cell + new Vector3I(0, -1, 0))
+        {
+            Power.Wire(node, Power.Count, new Vector3(-0.16f, 2.72f, Half), new Vector3(-0.16f, 2.72f, 0), layer, 0.008f);
+            Power.Wire(node, Power.Count, new Vector3(-0.16f, 2.72f, 0), new Vector3(Half, 2.72f, 0), layer, 0.008f);
+        }
+        if (key == Code.DoorCells[Code.Script])
+        {
+            // the same cable, to the frame of the door it holds shut
+            Power.Wire(node, Power.Count, new Vector3(-Half, 2.72f, 0), new Vector3(-0.135f, 2.72f, 0), layer, 0.008f);
+            Power.Wire(node, Power.Count, new Vector3(-0.135f, 2.72f, 0), new Vector3(-0.135f, 2.14f, 0), layer, 0.008f);
         }
         if (key == Odd.GuardCell) node.AddChild(new Guard { Position = new Vector3(0.9f, 0, -0.3f) });
         if (Array.IndexOf(Odd.Tables, key) >= 0)
@@ -1281,7 +1302,8 @@ public partial class World : Node3D
         Fixed("rifle", Odd.Tables[2], new Vector3(0, 0.762f, 0));
         Fixed("riflemag", Odd.Tables[2], new Vector3(0.15f, 0.762f, -0.5f));
         Fixed("riflemag", Odd.Tables[0], new Vector3(-0.1f, 0.762f, 0.4f));
-        Fixed("ammobox", Odd.Tables[0], new Vector3(0.1f, 0.762f, -0.35f));
+        Fixed("ammobox", Odd.Tables[0], new Vector3(0.1f, 0.762f, -0.47f));
+        Fixed("book_csharp", Odd.Tables[0], new Vector3(0.02f, 0.762f, -0.02f));
         for (int i = 0; i < 2; i++) Put("riflemag", Gallery);
         for (int i = 0; i < 2; i++) Put("ammobox", Gallery);
         for (int i = 0; i < 2; i++) Put("magazine", Gallery);

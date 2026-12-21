@@ -5,7 +5,7 @@ using Godot;
 
 namespace Nothing;
 
-public enum GameState { Menu, Playing, Inspecting, Inventory, Reading, Paused, Map, Panel, Keypad }
+public enum GameState { Menu, Playing, Inspecting, Inventory, Reading, Paused, Map, Panel, Keypad, Computer }
 
 public static class Game
 {
@@ -250,6 +250,8 @@ public partial class Main : Node3D
             _world.CodesOpen[Code.Joke] = data.Code3;
             _world.Punched = data.Punched;
             _world.GuardDead = data.GuardDead;
+            _world.CodesOpen[Code.Script] = data.Code4;
+            if (data.Script != null) _world.Script = data.Script;
             _world.Lines = data.Lines;
             _world.Fire = Mathf.Clamp(data.Fire, 0, 1);
             _world.Pool = Mathf.Clamp(data.Pool, 0, 1);
@@ -393,6 +395,8 @@ public partial class Main : Node3D
         d.Code3 = _world.CodesOpen[Code.Joke];
         d.Punched = _world.Punched;
         d.GuardDead = _world.GuardDead;
+        d.Code4 = _world.CodesOpen[Code.Script];
+        d.Script = _world.Script == DoorScript.Original ? null : _world.Script;
         d.Lines = _world.Lines;
         d.Fire = _world.Fire;
         d.Pool = _world.Pool;
@@ -604,6 +608,7 @@ public partial class Main : Node3D
         else if (Game.State == GameState.Map) CloseMap();
         else if (Game.State == GameState.Panel) ClosePanel();
         else if (Game.State == GameState.Keypad) CloseKeypad();
+        else if (Game.State == GameState.Computer) CloseComputer();
         else if (Game.State == GameState.Reading) { CloseBook(); _justFound = true; EndInspect(); }
         else if (Game.State == GameState.Inspecting) { _justFound = true; EndInspect(); }
         if (_player.Gun.Drawn) _player.Gun.SetDrawn(false);
@@ -743,6 +748,33 @@ public partial class Main : Node3D
         _world.CodesOpen[door] = true;
         Net.SendCode(door);
         _hud.Flash(door == Code.Joke ? "Thirteen, and fourteen. It was written on the wall. The bolts go back anyway." : door == Code.Last ? "Fourteen, and eighteen. It counted them for him. The bolts go back." : "Seventeen, and seventeen. The bolts go back one after another.");
+    }
+
+    // ------------------------------------------------------------------ the door to -16, and the machine that holds it
+    public void OpenComputer()
+    {
+        Game.State = GameState.Computer;
+        _hud.MoveChild(_hud.Computer, -1);
+        _hud.Computer.Open();
+        Input.MouseMode = Input.MouseModeEnum.Visible;
+        Sfx.Flat("key_beep", -14f, 0.6f);
+    }
+
+    void CloseComputer()
+    {
+        _hud.Computer.Close();
+        Game.State = GameState.Playing;
+        Input.MouseMode = Input.MouseModeEnum.Captured;
+    }
+
+    /// <summary>The file was asked whether the door is locked, and said no.</summary>
+    public void ScriptAccepted()
+    {
+        if (Game.State == GameState.Computer) CloseComputer();
+        if (_world.CodesOpen[Code.Script]) return;
+        _world.CodesOpen[Code.Script] = true;
+        Net.SendCode(Code.Script);
+        _hud.Flash("The door asks its file, and the file says no. Round the corner, the bolts go back.");
     }
 
     /// <summary>Whatever it was has gone through the door to -15, and shut it.</summary>
@@ -964,6 +996,13 @@ public partial class Main : Node3D
                 else if (key == Key.Backspace || key == Key.Delete) _hud.Keypad.Press("back");
                 else if (key == Key.Enter || key == Key.KpEnter) _hud.Keypad.Press("enter");
                 break;
+            case GameState.Computer:
+                // every other key belongs to whoever is typing
+                if (key == Key.Escape) CloseComputer();
+                else if (key == Key.F5) _hud.Computer.Run();
+                else if (key == Key.F8) _hud.Computer.Restore();
+                else handled = false;
+                break;
             case GameState.Panel:
                 if (key == Key.E || key == Key.Escape || key == Key.Tab) ClosePanel();
                 else if (key >= Key.Key1 && key <= Key.Key6) ThrowBreaker((int)(key - Key.Key1));
@@ -1086,6 +1125,12 @@ public partial class Main : Node3D
             Go(21 * Map.Cell, 8.3f * Map.Cell, 0, 8, 6, true);
             await Frames(50);
             await Shot(dir, "i_funny_gun");
+            GetTree().Quit();
+            return;
+        }
+        if (dir.EndsWith("term"))
+        {
+            await RunTermTest(dir);
             GetTree().Quit();
             return;
         }
@@ -1504,6 +1549,125 @@ public partial class Main : Node3D
         bool dark = Lamp.All.Count > 0;
         var before = Snapshot();
         GD.Print($"LASER TEST: breakers saved as {before.Breakers} (lights, turrets and both laser circuits off = {63 - 1 - 2 - 8 - 16})  {(before.Breakers == 36 && dark ? "ok" : "FAILED")}");
+    }
+
+    /// <summary>-15: the book about C#, the hall, the door with no pad, the computer, and the stair it opens.</summary>
+    async Task RunTermTest(string dir)
+    {
+        string o = DoorScript.Original;
+        const string Head = "class D { bool Locked() { ", Tail = " } }";
+        // what the machine makes of a file: 'L' locked, 'O' open, 'X' it does not make sense
+        var cases = new (string source, char want)[]
+        {
+            (o, 'L'),
+            (o.Replace("itIsLoose = true", "itIsLoose = false"), 'L'),
+            (o.Replace("howls = 18", "howls = 13"), 'O'),
+            (o.Replace("word = \"please\"", "word = \"now\""), 'O'),
+            (o.Replace("howls < 14", "howls > 14"), 'O'),
+            (o.Replace("left = 17;", "left = 16;"), 'L'),
+            (o.Replace("left = 17;", "left = 17"), 'X'),
+            (o.Replace("itIsLoose = true", "itIsLoose = True"), 'X'),
+            (o.Replace("howls < 14", "howls = 14"), 'X'),
+            (o.Replace("int howls = 18", "bool howls = 18"), 'X'),
+            (o.Replace("Tampered())", "tampered())"), 'X'),
+            (o + "}", 'X'),
+            (Head + "return false;" + Tail, 'O'),
+            (Head + "while (true) { } return false;" + Tail, 'X'),
+            (Head + "return Locked();" + Tail, 'X'),
+            (Head + "return true && false || false;" + Tail, 'O'),
+            (Head + "return !(1 + 2 * 3 == 7);" + Tail, 'O'),
+            (Head + "return \"a\" + 1 == \"a1\";" + Tail, 'L'),
+            (Head + "int n = 0; while (n < 5) { n++; } if (n == 5) { return false; } else { return true; }" + Tail, 'O'),
+            (Head + "if (false) { return false; }" + Tail, 'X'),
+            ("class D { int n = 3; bool Big(int k) { return k > n; } bool Locked() { return Big(2 + 2); } }", 'L'),
+            ("class D { bool locked() { return false; } }", 'X'),
+        };
+        var wrong = new List<int>();
+        for (int i = 0; i < cases.Length; i++)
+        {
+            var v = DoorScript.Ask(cases[i].source);
+            if ((!v.Ran ? 'X' : v.Locked ? 'L' : 'O') != cases[i].want) wrong.Add(i);
+        }
+        var semi = DoorScript.Ask(o.Replace("left = 17;", "left = 17"));
+        GD.Print($"TERM TEST: {(wrong.Count == 0 && semi.Line == 11 ? $"the machine reads all {cases.Length} files as it should" : "FAILED")}  wrong=[{string.Join(",", wrong)}] line={semi.Line}");
+
+        // the book, on the first table of the white room
+        var book = _world.Lying("book_csharp").FirstOrDefault();
+        Go(12 * Map.Cell + 1.3f, 7 * Map.Cell, 90, -28, 7, false);
+        await Frames(60);
+        await Shot(dir, "a_table");
+        int pages = 0;
+        if (book != null && _world.Pickups.TryGetValue(book.Id, out var lying))
+        {
+            lying.Interact(_player);
+            await Frames(20);
+            await Shot(dir, "b_book");
+            OpenBook();
+            for (int i = 0; i < Items.Books["csharp"].Spreads.Length; i++)
+            {
+                await Frames(20);
+                await Shot(dir, $"c_spread{i + 1}");
+                pages++;
+                TurnPage(1);
+            }
+            CloseBook();
+            _justFound = true;
+            EndInspect();
+        }
+        GD.Print($"TERM TEST: {(book != null && book.Cell == Odd.Tables[0] && pages == 4 ? "the book is on the table in the white room, and has four spreads" : "FAILED")}  book={(book == null ? "none" : book.Cell.ToString())} pages={pages}");
+
+        // the hall, the door and the recess
+        Go(7 * Map.Cell, 8 * Map.Cell, 90, -2, 7, false);
+        await Frames(60);
+        await Shot(dir, "d_hall");
+        Go(1 * Map.Cell, 9 * Map.Cell, 180, -4, 7, false);
+        await Frames(60);
+        await Shot(dir, "e_corner");
+        Go(2 * Map.Cell - 1.4f, 10 * Map.Cell, -90, -6, 7, false);
+        await Frames(40);
+        await Shot(dir, "f_door");
+        bool door = _player.Target is CodeDoor;
+        _player.Target?.Interact(_player);
+        Go(1 * Map.Cell, 11 * Map.Cell - 0.55f, 180, -16, 7, false);
+        await Frames(40);
+        await Shot(dir, "g_computer");
+        bool aimed = _player.Target is Terminal;
+        _player.Target?.Interact(_player);
+        await Frames(20);
+        bool sat = Game.State == GameState.Computer;
+        await Shot(dir, "h_screen");
+        _hud.Computer.Run();
+        await Frames(10);
+        bool still = !_world.CodesOpen[Code.Script];
+        await Shot(dir, "i_locked");
+        _hud.Computer.Source = o.Replace("left = 17;", "left = 17");
+        _hud.Computer.Run();
+        await Frames(10);
+        await Shot(dir, "j_refused");
+        _hud.Computer.Source = o.Replace("itIsLoose = true", "itIsLoose = false");
+        _hud.Computer.Run();
+        await Frames(100);
+        bool trap = !_world.CodesOpen[Code.Script] && Game.State == GameState.Computer;
+        _hud.Computer.Source = cases[2].source;
+        _hud.Computer.Run();
+        await Frames(10);
+        await Shot(dir, "k_answer");
+        await Until(() => _world.CodesOpen[Code.Script], 4);
+        bool left = Game.State == GameState.Playing && _world.Script == cases[2].source;
+        GD.Print($"TERM TEST: {(door && aimed && sat && still && trap && _world.CodesOpen[Code.Script] && left ? "the door has no pad; the computer keeps it shut as found, and as trapped, and lets go when the file says so" : "FAILED")}  door={door} aimed={aimed} sat={sat} still={still} trap={trap} open={_world.CodesOpen[Code.Script]} left={left}");
+
+        // through it, and down
+        Go(2 * Map.Cell - 1.4f, 10 * Map.Cell, -90, -6, 7, false);
+        await Frames(220);
+        await Shot(dir, "l_open");
+        Input.ActionPress("forward");
+        await Until(() => _player.GlobalPosition.X > 5.3f * Map.Cell, 16);
+        Input.ActionRelease("forward");
+        await Frames(30);
+        await Shot(dir, "m_below");
+        var saved = Snapshot();
+        bool below = Map.LevelOf(_player.GlobalPosition.Y) == 8 && _player.IsOnFloor();
+        GD.Print($"TERM TEST: {(below && saved.Code4 && saved.Script == _world.Script ? "the stair goes down to -16, and the door and its file are saved" : "FAILED")}  level={Map.LevelOf(_player.GlobalPosition.Y)} pos={_player.GlobalPosition} saved={saved.Code4}");
     }
 
     async Task RunCodeTest(string dir)
