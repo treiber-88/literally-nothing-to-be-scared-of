@@ -207,17 +207,19 @@ public partial class Gun : Node3D
                 return;
             }
         }
-        // the other player is not bulletproof
-        var mate = Game.Main.Net.Mate;
-        if (mate != null && IsInstanceValid(mate))
+        // the other players are not bulletproof: the bullet stops in the first one it meets
+        Mate struck = null;
+        float nearest = float.MaxValue;
+        foreach (var mate in Game.Main.Net.Others)
         {
             float along = Turret.BodyHit(from, dir, mate.GlobalPosition, reach);
-            if (along >= 0)
-            {
-                Game.Main.Net.SendHit(Rifle ? 75 : 34, from);
-                Sfx.At(from + dir * along, Sfx.Pick("hurt", 2), -2f, 1f, 8f);
-                return;
-            }
+            if (along >= 0 && along < nearest) { nearest = along; struck = mate; }
+        }
+        if (struck != null)
+        {
+            Game.Main.Net.SendHit(struck.Peer, Rifle ? 75 : 34, from);
+            Sfx.At(from + dir * nearest, Sfx.Pick("hurt", 2), -2f, 1f, 8f);
+            return;
         }
         if (hit.Count > 0 && hit["collider"].AsGodotObject() is TurretBody tb) tb.Turret.Damage(Rifle ? RifleDamage : 1, true);
         if (hit.Count > 0) Strike(hit["position"].AsVector3(), hit["normal"].AsVector3(), hit["collider"].AsGodotObject() as Node3D);

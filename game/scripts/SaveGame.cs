@@ -16,6 +16,8 @@ public class SaveData
     public List<int> Taken = new();
     public List<(Vector3I key, bool open, int sign)> Doors = new();
     public string When = "";
+    /// <summary>What the player called this save.</summary>
+    public string Name = "";
     public List<Spawn> Dropped = new();
     /// <summary>The map so far: for each level, a string of 0s and 1s, one per cell.</summary>
     public List<string> Seen = new();
@@ -40,10 +42,11 @@ public class SaveData
     public int RifleLoaded, RifleReserve;
 }
 
-/// <summary>Three save slots, each a small JSON file in the user data folder.</summary>
+/// <summary>Save slots, each a small JSON file in the user data folder, each with a name of the player's choosing.</summary>
 public static class SaveGame
 {
-    public const int Slots = 3;
+    public const int Slots = 60;
+    public const int NameLength = 40;
     public static string Path(int slot) => $"user://save{slot}.json";
     public static bool Exists(int slot) => FileAccess.FileExists(Path(slot));
 
@@ -61,6 +64,7 @@ public static class SaveGame
         {
             ["version"] = 1,
             ["when"] = d.When,
+            ["name"] = d.Name,
             ["pos"] = new Godot.Collections.Array { d.Pos.X, d.Pos.Y, d.Pos.Z },
             ["yaw"] = d.Yaw, ["pitch"] = d.Pitch,
             ["torch"] = d.Torch, ["drawn"] = d.Drawn, ["pistol"] = d.HasPistol,
@@ -114,6 +118,7 @@ public static class SaveGame
                 d.Doors.Add((new Vector3I(a[0].AsInt32(), a[1].AsInt32(), a[2].AsInt32()), a[3].AsInt32() != 0, a[4].AsInt32()));
             }
             // saves from before there was a map, or anything could be put down, have neither of these
+            if (r.ContainsKey("name")) d.Name = r["name"].AsString();
             if (r.ContainsKey("dropped")) d.Dropped.AddRange(SpawnsFrom(r["dropped"].AsGodotArray()));
             if (r.ContainsKey("health")) d.Health = r["health"].AsSingle();
             if (r.ContainsKey("breakers")) d.Breakers = r["breakers"].AsInt32();
@@ -177,8 +182,12 @@ public static class SaveGame
         var d = Read(slot);
         if (d == null) return Exists(slot) ? "unreadable" : "empty";
         int things = d.Counts.Values.Sum();
-        return $"{d.When}   \u00b7   {Map.Names[Map.LevelOf(d.Pos.Y)].Replace("  ", " ")}   \u00b7   {things} thing{(things == 1 ? "" : "s")} carried";
+        string name = d.Name.Length > 0 ? d.Name + "   \u00b7   " : "";
+        return $"{name}{d.When}   \u00b7   {Map.Names[Map.LevelOf(d.Pos.Y)].Replace("  ", " ")}   \u00b7   {things} thing{(things == 1 ? "" : "s")} carried";
     }
+
+    /// <summary>What a slot is called, or nothing if it is empty or was never named.</summary>
+    public static string NameOf(int slot) => Read(slot)?.Name ?? "";
 
     public static void Delete(int slot)
     {

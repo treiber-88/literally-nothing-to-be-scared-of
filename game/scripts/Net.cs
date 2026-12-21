@@ -5,7 +5,8 @@ using Godot;
 namespace Nothing;
 
 /// <summary>
-/// Two-player co-op. One machine hosts, the other joins by address. Each machine builds the
+/// Co-op for any number of players. One machine hosts, the others join by address (what one guest
+/// sends, the host passes on to the rest). Each machine builds the
 /// building for itself (it is the same building: the plan and every random choice are fixed),
 /// and only what the players do to it is sent: where they are, doors, pickups, shots.
 /// What each of you sees out of the corner of your eye is not sent. That is yours alone.
@@ -13,7 +14,16 @@ namespace Nothing;
 public partial class Net : Node
 {
     public const int Port = 24565;
-    public Mate Mate;
+    /// <summary>ENet will not take more than this many guests. Nothing in the game sets a limit below it.</summary>
+    public const int MostGuests = 4095;
+    /// <summary>Everyone else in the building, by the number their machine has on the network.</summary>
+    public readonly Dictionary<int, Mate> Mates = new();
+    public IEnumerable<Mate> Others => Mates.Values.Where(m => IsInstanceValid(m));
+    /// <summary>Any one of them (the self-test has only one).</summary>
+    public Mate Mate => Others.FirstOrDefault();
+    /// <summary>Which player this machine is, for numbering what it puts down: the host is 0, guests are counted off as they arrive.</summary>
+    public int Seat;
+    int _seats;
     public int PosesReceived, DoorEvents, ShotsHeard, TakesReceived, DropsReceived, ThrowsSeen, HitsTaken, TurretEvents, BreakerEvents, ValveEvents;   // counters for the self-test
     readonly Dictionary<int, Thrown> _flying = new();
 
@@ -43,8 +53,10 @@ public partial class Net : Node
     {
         Close();
         var peer = new ENetMultiplayerPeer();
-        var err = peer.CreateServer(Port, 1);
+        var err = peer.CreateServer(Port, MostGuests);
         if (err == Error.Ok) Multiplayer.MultiplayerPeer = peer;
+        Seat = 0;
+        _seats = 0;
         return err;
     }
 
@@ -61,18 +73,24 @@ public partial class Net : Node
     {
         if (Multiplayer.MultiplayerPeer is ENetMultiplayerPeer p) p.Close();
         Multiplayer.MultiplayerPeer = new OfflineMultiplayerPeer();
-        DropMate();
+        foreach (int id in Mates.Keys.ToList()) DropMate(id);
+        Seat = 0;
     }
 
-    void DropMate()
+    void DropMate(int id)
     {
-        if (Mate != null && IsInstanceValid(Mate)) Mate.QueueFree();
-        Mate = null;
+        if (Mates.Remove(id, out var mate) && IsInstanceValid(mate)) mate.QueueFree();
     }
 
     void OnPeerConnected(long id)
     {
-        if (!Multiplayer.IsServer() || World.I == null) return;
+        if (World.I == null || Game.Main.Session == null) return;
+        if (!Multiplayer.IsServer())
+        {
+            // a guest hears about the other guests too; the host is the one who tells them about the building
+            if (id != 1) Game.Hud?.Flash("Someone else is in the building now.");
+            return;
+        }
         // tell the newcomer what the building has already lost and which doors have moved
         var doors = new Godot.Collections.Array<int>();
         foreach (var kv in World.I.DoorStates)
@@ -82,19 +100,21 @@ public partial class Net : Node
         }
         RpcId(id, nameof(Welcome), new Godot.Collections.Array<int>(World.I.Taken), doors, SaveGame.SpawnsTo(World.I.Dropped.Values),
             new Godot.Collections.Array<int>(World.I.TurretHp.SelectMany(kv => new[] { kv.Key, kv.Value })), World.I.BreakerMask, World.I.Valve, World.I.Water,
-            (World.I.CodesOpen[0] ? 1 : 0) | (World.I.CodesOpen[1] ? 2 : 0) | (World.I.Sealed ? 4 : 0) | (World.I.CodesOpen[2] ? 8 : 0) | (World.I.Punched ? 16 : 0) | (World.I.GuardDead ? 32 : 0), World.I.Lines, World.I.Fire, World.I.Pool);
+            (World.I.CodesOpen[0] ? 1 : 0) | (World.I.CodesOpen[1] ? 2 : 0) | (World.I.Sealed ? 4 : 0) | (World.I.CodesOpen[2] ? 8 : 0) | (World.I.Punched ? 16 : 0) | (World.I.GuardDead ? 32 : 0), World.I.Lines, World.I.Fire, World.I.Pool, 1 + _seats++ % MostGuests);
         Game.Hud?.Flash("Someone else is in the building now.");
     }
 
     void OnPeerDisconnected(long id)
     {
-        DropMate();
-        if (Multiplayer.IsServer()) Game.Hud?.Flash("You are alone again.");
+        DropMate((int)id);
+        if (id == 1 || Game.Main.Session == null) return;   // the host going is the end of the game, and is said elsewhere
+        Game.Hud?.Flash(PeerCount == 0 ? "You are alone again." : "Someone has left the building.");
     }
 
     [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
-    void Welcome(Godot.Collections.Array<int> taken, Godot.Collections.Array<int> doors, Godot.Collections.Array dropped, Godot.Collections.Array<int> turrets, int breakers, int valve, float water, int codes, int lines, float fire, float pool)
+    void Welcome(Godot.Collections.Array<int> taken, Godot.Collections.Array<int> doors, Godot.Collections.Array dropped, Godot.Collections.Array<int> turrets, int breakers, int valve, float water, int codes, int lines, float fire, float pool, int seat)
     {
+        Seat = seat;
         var d = new SaveData();
         d.Taken.AddRange(taken);
         d.Dropped.AddRange(SaveGame.SpawnsFrom(dropped));
@@ -148,9 +168,10 @@ public partial class Net : Node
         if (PeerCount > 0) Rpc(nameof(Threw), id, item, from, push, spin);
     }
 
-    public void SendHit(int amount, Vector3 from)
+    /// <summary>Only the one who was shot is told.</summary>
+    public void SendHit(int peer, int amount, Vector3 from)
     {
-        if (PeerCount > 0) Rpc(nameof(Hit), amount, from);
+        if (PeerCount > 0) RpcId(peer, nameof(Hit), amount, from);
     }
 
     public void SendTurret(int id, int hp)
@@ -204,13 +225,14 @@ public partial class Net : Node
     {
         if (World.I == null || Game.Main.Session == null) return;
         PosesReceived++;
-        if (Mate == null || !IsInstanceValid(Mate))
+        int who = Multiplayer.GetRemoteSenderId();
+        if (!Mates.TryGetValue(who, out var mate) || !IsInstanceValid(mate))
         {
-            Mate = new Mate();
-            Game.Main.Session.AddChild(Mate);
-            Mate.Snap(pos, yaw);
+            Mates[who] = mate = new Mate { Peer = who };
+            Game.Main.Session.AddChild(mate);
+            mate.Snap(pos, yaw);
         }
-        Mate.Target(pos, yaw, pitch, (flags & 1) != 0, (flags & 2) != 0);
+        mate.Target(pos, yaw, pitch, (flags & 1) != 0, (flags & 2) != 0);
     }
 
     [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
@@ -342,7 +364,7 @@ public partial class Net : Node
         if (World.I == null || player == null) return;
         ShotsHeard++;
         Sfx.At(from, Sfx.Pick("shot", 3), 6f, (float)GD.RandRange(0.96, 1.04), 22f, 6000f);
-        if (Mate != null && IsInstanceValid(Mate)) Mate.Flash();
+        if (Mates.TryGetValue(Multiplayer.GetRemoteSenderId(), out var shooter) && IsInstanceValid(shooter)) shooter.Flash();
         Ambience.I?.Startle();
         var hit = player.GetWorld3D().DirectSpaceState.IntersectRay(PhysicsRayQueryParameters3D.Create(from, from + dir * 70f, 1));
         if (hit.Count > 0) player.Gun.Strike(hit["position"].AsVector3(), hit["normal"].AsVector3(), hit["collider"].AsGodotObject() as Node3D);
@@ -355,6 +377,8 @@ public partial class Net : Node
 /// </summary>
 public partial class Mate : Node3D
 {
+    /// <summary>The number of their machine on the network.</summary>
+    public int Peer;
     const float Hip = 0.935f;
 
     Vector3 _to;

@@ -117,7 +117,7 @@ public partial class Turret : Node3D
         return GetWorld3D().DirectSpaceState.IntersectRay(q).Count == 0;
     }
 
-    /// <summary>The nearest person it can see: you, or the other player.</summary>
+    /// <summary>The nearest person it can see: you, or one of the others.</summary>
     void Look()
     {
         _sees = false;
@@ -129,11 +129,11 @@ public partial class Turret : Node3D
             var chest = player.GlobalPosition + Vector3.Up * 1.15f;
             if (CanSee(chest)) { _sees = true; _local = true; _aimAt = chest; best = Eye.DistanceTo(chest); }
         }
-        var mate = Game.Main.Net.Mate;
-        if (mate != null && IsInstanceValid(mate))
+        foreach (var mate in Game.Main.Net.Others)
         {
             var chest = mate.GlobalPosition + Vector3.Up * 1.15f;
-            if (Eye.DistanceTo(chest) < best && CanSee(chest)) { _sees = true; _local = false; _aimAt = chest; }
+            float far = Eye.DistanceTo(chest);
+            if (far < best && CanSee(chest)) { _sees = true; _local = false; _aimAt = chest; best = far; }
         }
     }
 
@@ -233,8 +233,8 @@ public partial class Turret : Node3D
             Game.Main.Hurt(Big ? 24 : 9, from);
             return;
         }
-        var mate = Game.Main.Net.Mate;
-        if (mate != null && IsInstanceValid(mate) && BodyHit(from, dir, mate.GlobalPosition, reach) >= 0) return;
+        foreach (var mate in Game.Main.Net.Others)
+            if (BodyHit(from, dir, mate.GlobalPosition, reach) >= 0) return;
         if (hit.Count > 0) player.Gun.Strike(hit["position"].AsVector3(), hit["normal"].AsVector3(), hit["collider"].AsGodotObject() as Node3D);
     }
 

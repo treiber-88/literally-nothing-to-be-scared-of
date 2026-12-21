@@ -24,7 +24,7 @@ public static class Game
 
     public const int KitRounds = 20;
 
-    /// <summary>What everyone has to begin with in a two-player game.</summary>
+    /// <summary>What everyone has to begin with in a multiplayer game.</summary>
     public static void StartingKit()
     {
         var pistol = Items.All["pistol"];
@@ -159,8 +159,42 @@ public partial class Main : Node3D
         }
         else if (host) HostGame(0);
         else if (join != null) JoinGame(join);
-        else ToMenu("");
+        else
+        {
+            ToMenu("");
+            PlayIntro();
+        }
         if (mptest != null) RunNetTest(mptest, host);
+    }
+
+    // ------------------------------------------------------------------ title music
+    AudioStreamPlayer _music;
+    Backdrop _backdrop;
+
+    /// <summary>The title music: once, when the game is opened, and never again until it is opened again.</summary>
+    void PlayIntro()
+    {
+        if (_testing) return;
+        _music = new AudioStreamPlayer { Stream = Sfx.Get("intro_music"), VolumeDb = -4f };
+        AddChild(_music);
+        var mine = _music;
+        mine.Finished += () =>
+        {
+            mine.QueueFree();
+            if (_music == mine) _music = null;
+        };
+        _music.Play();
+    }
+
+    /// <summary>Lets the music die away as the player goes in, so the building is heard on its own.</summary>
+    void FadeIntro()
+    {
+        if (_music == null) return;
+        var mine = _music;
+        _music = null;
+        var tween = CreateTween();
+        tween.TweenProperty(mine, "volume_db", -60f, 2.5f);
+        tween.TweenCallback(Callable.From(() => { if (IsInstanceValid(mine)) mine.QueueFree(); }));
     }
 
     // ------------------------------------------------------------------ starting and leaving a game
@@ -183,6 +217,12 @@ public partial class Main : Node3D
     public void StartGame(SaveData data, bool guest = false)
     {
         EndSession();
+        FadeIntro();
+        if (_backdrop != null)
+        {
+            _backdrop.QueueFree();
+            _backdrop = null;
+        }
         Game.Order.Clear();
         Game.Counts.Clear();
         Game.HasPistol = Game.HasRifle = false;
@@ -289,7 +329,7 @@ public partial class Main : Node3D
         }
         if (slot > 0) StartFromSlot(slot, true);
         else StartGame(null);
-        _hud?.Flash($"Hosting at {Net.LocalAddress()}. Waiting for the other player.");
+        _hud?.Flash($"Hosting at {Net.LocalAddress()}. Waiting for the others.");
     }
 
     public void JoinGame(string address)
@@ -307,6 +347,11 @@ public partial class Main : Node3D
         {
             GD.Print($"TO MENU: {status}");
             return;
+        }
+        if (_backdrop == null)
+        {
+            _backdrop = new Backdrop { Name = "Backdrop" };
+            AddChild(_backdrop);
         }
         _menu.Visible = true;
         _menu.ShowMain();
@@ -356,7 +401,18 @@ public partial class Main : Node3D
         return d;
     }
 
-    public bool Save(int slot)
+    public bool MenuOpen => _menu != null && _menu.Visible;
+
+    /// <summary>Back from the list of slots to the pause screen.</summary>
+    public void CloseSaveScreen()
+    {
+        _menu.Visible = false;
+        _menu.SetStatus("");
+        _hud?.SetPauseText(PauseText());
+    }
+
+    /// <summary>name: what to call it. Left out (the quick save), the slot keeps the name it has.</summary>
+    public bool Save(int slot, string name = null)
     {
         if (_player == null) return false;
         if (_guest)
@@ -369,9 +425,12 @@ public partial class Main : Node3D
             _hud.Flash("Not while falling.");
             return false;
         }
-        bool ok = SaveGame.Write(slot, Snapshot());
+        var data = Snapshot();
+        data.Name = (name ?? SaveGame.NameOf(slot)).Trim();
+        if (data.Name.Length > SaveGame.NameLength) data.Name = data.Name.Substring(0, SaveGame.NameLength);
+        bool ok = SaveGame.Write(slot, data);
         if (ok) _slot = slot;
-        _hud.Flash(ok ? $"Saved to slot {slot}." : "The save could not be written.");
+        _hud.Flash(!ok ? "The save could not be written." : data.Name.Length > 0 ? $"Saved to slot {slot}: {data.Name}." : $"Saved to slot {slot}.");
         return ok;
     }
 
@@ -379,11 +438,10 @@ public partial class Main : Node3D
     {
         string t = "Paused\n\nEsc   resume";
         if (_guest) t += "\n\n(Only the host can save.)";
-        else
-            for (int i = 1; i <= SaveGame.Slots; i++)
-                t += $"\n{i}   save to slot {i}   ({SaveGame.Describe(i)})";
+        else t += $"\n\nS   save the game\nF5   save again to slot {_slot}";
         t += "\n\nQ   leave to the main menu";
-        if (Net.Hosting) t += $"\n\nHosting at {Net.LocalAddress()}, port {Net.Port}. " + (Net.PeerCount > 0 ? "The other player is here." : "Nobody has joined yet.");
+        int others = Net.PeerCount;
+        if (Net.Hosting) t += $"\n\nHosting at {Net.LocalAddress()}, port {Net.Port}. " + (others == 0 ? "Nobody has joined yet." : others == 1 ? "One other player is here." : $"{others} other players are here.");
         else if (Net.Joined) t += "\n\nPlaying in the host's building.";
         return t;
     }
@@ -813,6 +871,16 @@ public partial class Main : Node3D
             return;
         }
         if (Game.State == GameState.Menu || _player == null) return;
+        if (_menu.Visible)
+        {
+            // the list of save slots is up over the pause screen: the keys belong to it (a name may have a Q in it)
+            if (ev is InputEventKey esc && esc.Pressed && !esc.Echo && esc.PhysicalKeycode == Key.Escape)
+            {
+                CloseSaveScreen();
+                GetViewport().SetInputAsHandled();
+            }
+            return;
+        }
         if (ev is InputEventMouseButton click)
         {
             if (click.Pressed && click.ButtonIndex == MouseButton.Left && Game.State == GameState.Playing && Input.MouseMode == Input.MouseModeEnum.Captured)
@@ -860,9 +928,14 @@ public partial class Main : Node3D
                 break;
             case GameState.Paused:
                 if (key == Key.Escape) { Game.State = GameState.Playing; Input.MouseMode = Input.MouseModeEnum.Captured; }
-                else if (key >= Key.Key1 && key <= Key.Key3)
+                else if (key == Key.S && !_guest && !_testing)
                 {
-                    if (Save((int)(key - Key.Key1) + 1)) _hud.SetPauseText(PauseText());
+                    _menu.Visible = true;
+                    _menu.ShowSave();
+                }
+                else if (key == Key.F5)
+                {
+                    if (Save(_slot)) _hud.SetPauseText(PauseText());
                 }
                 else if (key == Key.Q)
                 {
@@ -1263,6 +1336,15 @@ public partial class Main : Node3D
         _testing = true;
         await Frames(30);
         await Shot(dir, "menu");
+        _menu.Visible = false;
+        await Frames(2);
+        await Shot(dir, "backdrop");
+        await Frames(400);
+        await Shot(dir, "backdrop_later");
+        StartGame(null);
+        await Frames(30);
+        await Shot(dir, "then_playing");
+        GD.Print($"MENU TEST: backdrop gone={_backdrop == null} world={World.I != null && World.I.GetParent() == Session}");
         GetTree().Quit();
     }
 
@@ -1494,7 +1576,7 @@ public partial class Main : Node3D
 
         // the armoury: the rifle, and the twenty rounds there are for it
         var rifle = _world.Lying("rifle").FirstOrDefault();
-        var mags = _world.Lying("riflemag");
+        var mags = _world.Lying("riflemag").Where(s => s.Cell.Z == 6).ToList();
         bool placed = rifle != null && mags.Count == 1 && rifle.Cell.Z == 6 && Map.At(rifle.Cell.X, rifle.Cell.Y, 6) == 'A' && Map.At(mags[0].Cell.X, mags[0].Cell.Y, 6) == 'A';
         int pistolRounds = _world.Lying("ammobox").Concat(_world.Lying("magazine")).Concat(_world.Lying("rounds")).Count(s => s.Cell.Z == 6 && Map.At(s.Cell.X, s.Cell.Y, 6) == 'A');
         GD.Print($"DEEP TEST: {(placed && pistolRounds >= 8 ? "a rifle and one magazine of twenty in the armoury of -14, with pistol ammunition" : "FAILED")}  rifle={(rifle == null ? "none" : rifle.Cell.ToString())} mags={mags.Count} pistol lots={pistolRounds}");
@@ -1595,6 +1677,26 @@ public partial class Main : Node3D
         Go(19 * Map.Cell, 15.1f * Map.Cell, 0, 2, 6, true);
         await Frames(60);
         await Shot(dir, "k_plant");
+        // the tank in the floor: seen from the dry part of the room, stood in, reached up out of, and walked out of
+        Go(16.2f * Map.Cell, 16.6f * Map.Cell, -62, -14, 6, true);
+        await Frames(40);
+        await Shot(dir, "k1_tank");
+        Go(17.2f * Map.Cell, 14.2f * Map.Cell, -90, -22, 6, true);
+        await Frames(40);
+        await Shot(dir, "k2_tank_wall");
+        Go(19 * Map.Cell, 14.2f * Map.Cell, 0, 0, 6, true);
+        await Frames(40);
+        float stood = _player.GlobalPosition.Y - Map.FloorY(6);
+        AimAt(Map.Center(19, 14, 6) + new Vector3(0, 1.15f, -Map.Cell / 2 + 0.7f));
+        await Frames(10);
+        bool reach = _player.Target is SprayWheel;
+        await Shot(dir, "k3_in_tank");
+        _player.Teleport(_player.GlobalPosition, 180, 0);
+        Input.ActionPress("forward");
+        await Until(() => _player.GlobalPosition.Z > 17 * Map.Cell, 10);
+        Input.ActionRelease("forward");
+        float climbed = _player.GlobalPosition.Y - Map.FloorY(6);
+        GD.Print($"DEEP TEST: {(stood < -0.7f && reach && climbed > -0.05f ? "the tank is knee deep, the wheels can be reached from in it, and the slope leads back out" : "FAILED the tank")}  stood={stood:0.00} reach={reach} climbed={climbed:0.00}");
         bool start = _world.Lines == Deep.StartMask && !_world.Spraying;
         TurnLine(Deep.Feed);
         TurnLine(Deep.Main);
@@ -1922,7 +2024,8 @@ public partial class Main : Node3D
         _player.Gun.Fire();
         await Frames(30);
         var pos = _player.GlobalPosition;
-        bool saved = Save(slot);
+        bool saved = Save(slot, "The save test");
+        bool named = SaveGame.NameOf(slot) == "The save test" && Save(slot) && SaveGame.NameOf(slot) == "The save test";
         string described = SaveGame.Describe(slot);
 
         StartGame(null);                       // a new game wipes everything
@@ -1930,7 +2033,7 @@ public partial class Main : Node3D
         await Frames(10);
         StartFromSlot(slot, false);            // and the save brings it back
         await Frames(30);
-        bool ok = saved && wiped
+        bool ok = saved && named && wiped
             && _player.GlobalPosition.DistanceTo(pos) < 0.05f
             && Mathf.Abs(Mathf.Wrap(_player.RotationDegrees.Y - 90, -180, 180)) < 0.5f
             && Mathf.Abs(Mathf.RadToDeg(_player.Pitch) - 10) < 0.5f
@@ -1999,7 +2102,7 @@ public partial class Main : Node3D
             EndInspect();
             Discard(Items.All["can"], true);
             ThrowBreaker(System.Array.IndexOf(Power.BoxOrder, Power.LaserA));
-            GD.Print($"NET TEST HOST: acted (took item {id}), guest poses received={Net.PosesReceived} mate={(Net.Mate != null)}");
+            GD.Print($"NET TEST HOST: acted (took item {id}), guest poses received={Net.PosesReceived} others in the building={Net.Others.Count()} peers={Net.PeerCount}");
             // wait for the guest's pickup itself, not for a number of frames: the two instances run at different rates
             await Until(() => Net.TakesReceived >= 1, 90);
             GD.Print($"NET TEST HOST: {(Net.PosesReceived > 20 && Net.TakesReceived == 1 ? "saw the guest move and take something" : "FAILED to see the guest")}  takes from guest={Net.TakesReceived}");
@@ -2021,7 +2124,7 @@ public partial class Main : Node3D
             bool fought = Net.HitsTaken >= 1 && Game.Health < 100 && Net.ThrowsSeen >= 1 && _world.Dropped.Count >= 1;
             GD.Print($"NET TEST GUEST: {(Net.BreakerEvents >= 1 && !_world.Breakers[Power.LaserA] ? "saw the host throw a breaker" : "FAILED to see the breaker thrown")}");
             GD.Print($"NET TEST GUEST: {(fought ? "was shot by the host, and saw the can they threw land" : "FAILED the shooting and throwing part")}  hits={Net.HitsTaken} health={Game.Health:0} throws={Net.ThrowsSeen} lying about={_world.Dropped.Count}");
-            GD.Print($"NET TEST GUEST: {(ok ? "saw the host move, take the book, work a door and fire" : "FAILED")}  poses={Net.PosesReceived} takes={Net.TakesReceived} doors={Net.DoorEvents} shots={Net.ShotsHeard} mate={(Net.Mate != null)}");
+            GD.Print($"NET TEST GUEST: {(ok ? "saw the host move, take the book, work a door and fire" : "FAILED")}  poses={Net.PosesReceived} takes={Net.TakesReceived} doors={Net.DoorEvents} shots={Net.ShotsHeard} others in the building={Net.Others.Count()} peers={Net.PeerCount} seat={Net.Seat}");
             // and the other direction: the guest takes something, the host should lose it too
             var mine = _world.Pickups.Values.FirstOrDefault();
             if (mine != null)

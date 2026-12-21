@@ -3,7 +3,7 @@ using Godot;
 
 namespace Nothing;
 
-/// <summary>The title screen: new game, load, host, join, quit.</summary>
+/// <summary>The title screen: new game, load, multiplayer, quit. Also the list of save slots that comes up over the pause screen.</summary>
 public partial class Menu : CanvasLayer
 {
     VBoxContainer _box;
@@ -17,7 +17,8 @@ public partial class Menu : CanvasLayer
     public override void _Ready()
     {
         Layer = 10;
-        var bg = new ColorRect { Color = new Color(0.012f, 0.014f, 0.013f) };
+        // the room behind shows through, darkened enough that the words can be read
+        var bg = new ColorRect { Color = new Color(0.012f, 0.014f, 0.013f, 0.55f), MouseFilter = Control.MouseFilterEnum.Ignore };
         bg.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         AddChild(bg);
 
@@ -28,10 +29,13 @@ public partial class Menu : CanvasLayer
         title.AddThemeColorOverride("font_color", new Color(0.70f, 0.72f, 0.66f));
         AddChild(title);
 
-        _box = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Begin };
-        _box.AnchorLeft = 0.30f; _box.AnchorRight = 0.70f; _box.AnchorTop = 0.40f; _box.AnchorBottom = 0.86f;
+        // the lists of slots are longer than the screen, so everything sits in something that scrolls
+        var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true };
+        scroll.AnchorLeft = 0.20f; scroll.AnchorRight = 0.80f; scroll.AnchorTop = 0.40f; scroll.AnchorBottom = 0.86f;
+        AddChild(scroll);
+        _box = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Begin, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         _box.AddThemeConstantOverride("separation", 6);
-        AddChild(_box);
+        scroll.AddChild(_box);
 
         _status = new Label { HorizontalAlignment = HorizontalAlignment.Center, AutowrapMode = TextServer.AutowrapMode.WordSmart };
         _status.AnchorLeft = 0.1f; _status.AnchorRight = 0.9f; _status.AnchorTop = 0.88f; _status.AnchorBottom = 0.96f;
@@ -51,11 +55,11 @@ public partial class Menu : CanvasLayer
         }
     }
 
-    Button Add(string text, Action action, bool enabled = true)
+    Button Add(string text, Action action, bool enabled = true, int size = 25)
     {
-        var b = new Button { Text = text, Flat = true, Disabled = !enabled, FocusMode = Control.FocusModeEnum.All };
+        var b = new Button { Text = text, Flat = true, Disabled = !enabled, FocusMode = Control.FocusModeEnum.All, ClipText = true };
         b.AddThemeFontOverride("font", Serif);
-        b.AddThemeFontSizeOverride("font_size", 25);
+        b.AddThemeFontSizeOverride("font_size", size);
         b.AddThemeColorOverride("font_color", Pale);
         b.AddThemeColorOverride("font_hover_color", Colors.White);
         b.AddThemeColorOverride("font_focus_color", Colors.White);
@@ -91,20 +95,38 @@ public partial class Menu : CanvasLayer
         _focused = false;
         Add("New game", () => Game.Main.StartGame(null));
         Add("Load game", ShowLoad);
-        Add("Host a two-player game", ShowHost);
-        Add("Join a two-player game", ShowJoin);
+        Add("Multiplayer", ShowMultiplayer);
         Add("Quit", () => GetTree().Quit());
+    }
+
+    void ShowMultiplayer()
+    {
+        Clear();
+        _focused = false;
+        Add("Start a multiplayer game", ShowHost);
+        Add("Join a multiplayer game", ShowJoin);
+        Add("Back", ShowMain);
+    }
+
+    /// <summary>A row for every slot that has something in it. Returns how many there were.</summary>
+    int SlotRows(string before, Action<int> chosen)
+    {
+        int found = 0;
+        for (int i = 1; i <= SaveGame.Slots; i++)
+        {
+            int slot = i;
+            if (SaveGame.Read(i) == null) continue;
+            found++;
+            Add($"{before}{i}.   {SaveGame.Describe(i)}", () => chosen(slot), true, 20);
+        }
+        return found;
     }
 
     void ShowLoad()
     {
         Clear();
         _focused = false;
-        for (int i = 1; i <= SaveGame.Slots; i++)
-        {
-            int slot = i;
-            Add($"Slot {i}:   {SaveGame.Describe(i)}", () => Game.Main.StartFromSlot(slot, false), SaveGame.Read(i) != null);
-        }
+        if (SlotRows("", slot => Game.Main.StartFromSlot(slot, false)) == 0) Note("Nothing has been saved yet.");
         Add("Back", ShowMain);
     }
 
@@ -112,21 +134,53 @@ public partial class Menu : CanvasLayer
     {
         Clear();
         _focused = false;
-        Note($"The other player joins at  {Net.LocalAddress()}  (port {Net.Port}, UDP).\nOn the same network that address works as it is. Over the internet, forward the port on your router and give them your public address.");
-        Add("Host a new game", () => Game.Main.HostGame(0));
+        Note($"The others join at  {Net.LocalAddress()}  (port {Net.Port}, UDP). As many as like can come, at any time.\nOn the same network that address works as it is. Over the internet, forward the port on your router and give them your public address.");
+        Add("Start a new game", () => Game.Main.HostGame(0));
+        SlotRows("Start from slot ", slot => Game.Main.HostGame(slot));
+        Add("Back", ShowMultiplayer);
+    }
+
+    /// <summary>Over the pause screen: every slot, to pick the one to save into.</summary>
+    public void ShowSave()
+    {
+        Clear();
+        _focused = false;
+        SetStatus("Esc   back to the game");
+        Note("Save to which slot?");
         for (int i = 1; i <= SaveGame.Slots; i++)
         {
             int slot = i;
-            if (SaveGame.Read(i) != null) Add($"Host from slot {i}:   {SaveGame.Describe(i)}", () => Game.Main.HostGame(slot));
+            Add($"{i}.   {SaveGame.Describe(i)}", () => ShowName(slot), true, 20);
         }
-        Add("Back", ShowMain);
+        Add("Back", () => Game.Main.CloseSaveScreen());
+    }
+
+    /// <summary>The slot is chosen: now what to call it.</summary>
+    void ShowName(int slot)
+    {
+        Clear();
+        _focused = true;
+        bool used = SaveGame.Exists(slot);
+        Note(used ? $"Slot {slot} has a game in it already, which this will replace.\nA name for the new one:" : $"A name for slot {slot}:");
+        var name = new LineEdit { Text = SaveGame.NameOf(slot), PlaceholderText = "(no name)", Alignment = HorizontalAlignment.Center, MaxLength = SaveGame.NameLength };
+        name.AddThemeFontSizeOverride("font_size", 24);
+        _box.AddChild(name);
+        Callable.From(() => { if (IsInstanceValid(name) && name.IsInsideTree()) { name.GrabFocus(); name.SelectAll(); } }).CallDeferred();
+        void Done()
+        {
+            Game.Main.Save(slot, name.Text);
+            Game.Main.CloseSaveScreen();
+        }
+        name.TextSubmitted += _ => Done();
+        Add("Save", Done);
+        Add("Back", ShowSave);
     }
 
     void ShowJoin()
     {
         Clear();
         _focused = false;
-        Note("Address of the player who is hosting:");
+        Note("Address of the player who started the game:");
         string last = "";
         if (FileAccess.FileExists("user://last_address.txt"))
         {
@@ -145,7 +199,7 @@ public partial class Menu : CanvasLayer
         {
             Game.Main.Net.Close();
             SetStatus("");
-            ShowMain();
+            ShowMultiplayer();
         });
     }
 

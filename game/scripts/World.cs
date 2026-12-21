@@ -250,8 +250,9 @@ public partial class World : Node3D
     int _dropCount;
 
     // ------------------------------------------------------------------ things put down again
-    /// <summary>Host and guest number their own, so the two never collide.</summary>
-    public int NextDropId() => 1000 + 2 * _dropCount++ + (Game.Main.Net.Joined ? 1 : 0);
+    /// <summary>Every player numbers their own, with their seat in the low part, so no two ever collide.</summary>
+    const int DropStride = 4096;
+    public int NextDropId() => 1000 + DropStride * _dropCount++ + Game.Main.Net.Seat;
 
     public static Vector3I KeyOf(Vector3 pos)
     {
@@ -262,7 +263,7 @@ public partial class World : Node3D
     public void AddDropped(Spawn s)
     {
         Dropped[s.Id] = s;
-        _dropCount = Math.Max(_dropCount, (s.Id - 1000) / 2 + 1);
+        _dropCount = Math.Max(_dropCount, (s.Id - 1000) / DropStride + 1);
         if (!_spawns.TryGetValue(s.Cell, out var list)) _spawns[s.Cell] = list = new List<Spawn>();
         list.Add(s);
         if (_cells.TryGetValue(s.Cell, out var node) && IsInstanceValid(node))
@@ -487,8 +488,28 @@ public partial class World : Node3D
         bool pit = c == 'j';   // the air over the cistern: no floor here, the one 4 m down belongs to the level below
         if (!Map.Solid(c))
         {
-            if (!Map.Stair(c) && !pit) Place(node, "floor", Vector3.Zero, (Map.Hash(cx, cy, l, 1) % 4) * Mathf.Pi / 2, false);
-            if (c != 'v' && !pit) AddBox(body, new Vector3(3, 0.5f, 3), new Vector3(0, -0.25f, 0));
+            bool tank = Deep.TankCell(cx, cy, l), ramp = Deep.RampCell(cx, cy, l);
+            if (ramp)
+            {
+                // the floor tips down northwards into the tank: its south edge stays where the room's floor is
+                float tilt = -Mathf.Atan(Deep.PoolDepth / Map.Cell), stretch = Mathf.Sqrt(Map.Cell * Map.Cell + Deep.PoolDepth * Deep.PoolDepth) / Map.Cell;
+                var slab = Place(node, "floor", new Vector3(0, -Deep.PoolDepth / 2, 0), 0, false);
+                slab.Rotation = new Vector3(tilt, 0, 0);
+                slab.Scale = new Vector3(1, 1, stretch);
+                var up = new Vector3(0, Mathf.Cos(tilt), Mathf.Sin(tilt));
+                body.AddChild(new CollisionShape3D
+                {
+                    Shape = new BoxShape3D { Size = new Vector3(3, 0.5f, Map.Cell * stretch) },
+                    Position = new Vector3(0, -Deep.PoolDepth / 2, 0) - up * 0.25f,
+                    Rotation = new Vector3(tilt, 0, 0),
+                });
+            }
+            else
+            {
+                float sunk = tank ? Deep.PoolDepth : 0;
+                if (!Map.Stair(c) && !pit) Place(node, "floor", new Vector3(0, -sunk, 0), (Map.Hash(cx, cy, l, 1) % 4) * Mathf.Pi / 2, false);
+                if (c != 'v' && !pit) AddBox(body, new Vector3(3, 0.5f, 3), new Vector3(0, -0.25f - sunk, 0));
+            }
             if (c != '^' && c != 'o') Place(node, "ceiling", Vector3.Zero, 0, false);
         }
         if (pit) BuildPit(node, body, cx, cy, l);
@@ -527,7 +548,7 @@ public partial class World : Node3D
     /// <summary>
     /// Nobody is left stuck for want of a bomb: every so often, if you carry none and none is lying
     /// anywhere on your level, one is left at the nearest cache you are not standing at.
-    /// In a two-player game the host does this for both.
+    /// In a multiplayer game the host does this for everyone.
     /// </summary>
     public bool Resupply(float dt, bool now = false)
     {
@@ -1001,7 +1022,7 @@ public partial class World : Node3D
     {
         var result = new List<Prop>();
         char c = Map.At(x, y, l);
-        if (!RoomProps.TryGetValue(c, out var options)) return result;
+        if (!RoomProps.TryGetValue(c, out var options) || Nothing.Deep.Sunk(x, y, l)) return result;   // nothing stands in the tank
 
         if (IsCentre(x, y, l))
         {
@@ -1248,7 +1269,7 @@ public partial class World : Node3D
         for (int i = 0; i < 4; i++) Put("rounds", s => Deepest(s) && (HallS(s) || s.Zone == 'I'));
         for (int i = 0; i < 2; i++) Put("bomb", s => Deepest(s) && In(s, "AI"));
         Put("bomb", s => Deepest(s) && s.Zone == 'P');
-        for (int i = 0; i < 2; i++) Put("can", s => Deepest(s) && In(s, "IF"));
+        for (int i = 0; i < 2; i++) Put("can", s => Deepest(s) && In(s, "IF") && !Nothing.Deep.Sunk(s.Cell.X, s.Cell.Y, s.Cell.Z));
         for (int i = 0; i < 2; i++) Put("chunk", s => Deepest(s) && HallS(s));
         // level -15: the book nobody is to read, the court record, another rifle, and what the white room has on its tables
         AddSlots(7);

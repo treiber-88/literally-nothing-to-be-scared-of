@@ -185,7 +185,7 @@ public static class Items
                 },
                 new BookSpread
                 {
-                    Left = "THE PLANT ROOM.\n\nThe main cracked in the winter and the room has stood knee deep since. Good. That is all the water the hall will ever need, and it is already down here.\n\nThree lines come off the wall, and a wheel on each.\n\nBLUE drinks from the room.\n\nRED goes down to the sump.\n\nYELLOW climbs to the heads over the south hall.",
+                    Left = "THE PLANT ROOM.\n\nThe main cracked in the winter and the tank in the floor there has stood brim full since. Good. That is all the water the hall will ever need, and it is already down here.\n\nThree lines come off the wall, and a wheel on each.\n\nBLUE drinks from the tank.\n\nRED goes down to the sump.\n\nYELLOW climbs to the heads over the south hall.",
                     Right = "Now understand water. Water is lazy. It will always go down before it will go up, and it will go nowhere at all if it is not let in.\n\nWhoever was here before me left the red wheel open, and so every drop that came into those pipes went straight down the sump, and the hall burned.\n\nLet it in. Take away the way down. Leave it only the way up, and it will go up, complaining.\n\n[i]And leave the wheels alone afterwards. The hall remembers how to burn.[/i]",
                 },
             },

@@ -14,7 +14,7 @@ Needs a graphics card with Vulkan support. Built and tested on a GTX 1650.
 - `play.bat` starts the game, `setup.bat` is the one-time setup it calls, and `rebuild.bat` regenerates all art and sound (needs Python with numpy/scipy/Pillow and Blender 5.2; not needed just to play).
 - `game/` is the Godot project. The floor plan is the text grid in `game/scripts/Map.cs`.
 - `art/make_textures.py` paints the textures (on top of CC0 scans in `art/textures_cc0/`).
-- `art/make_sounds.py` synthesizes every sound.
+- `art/make_sounds.py` synthesizes every sound, and the title music that plays once when the game is opened.
 - `art/build_kit.py` builds every 3D model in Blender (headless) and exports `game/assets/kit.glb`.
 - `tools/` holds the Godot download and is not committed.
 

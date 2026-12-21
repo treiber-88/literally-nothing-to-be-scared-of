@@ -152,10 +152,10 @@ public partial class MapView : Control
 
         if (!any) Words("You have not been there.", origin + new Vector2(Map.W, Map.H) * cs / 2, px + 6, new Color(Ink, 0.8f), cs * 20);
 
-        // the other player, then you
-        var mate = Game.Main.Net.Mate;
-        if (mate != null && IsInstanceValid(mate) && Map.LevelOf(mate.GlobalPosition.Y) == Level)
-            DrawArc(At(mate.GlobalPosition), cs * 0.26f, 0, Mathf.Tau, 20, Red, 2f);
+        // the other players, then you
+        foreach (var mate in Game.Main.Net.Others)
+            if (Map.LevelOf(mate.GlobalPosition.Y) == Level)
+                DrawArc(At(mate.GlobalPosition), cs * 0.26f, 0, Mathf.Tau, 20, Red, 2f);
         if (Map.LevelOf(player.GlobalPosition.Y) == Level)
         {
             var p = At(player.GlobalPosition);

@@ -23,7 +23,16 @@ public static class Deep
     /// <summary>The band on each line, as one of Power.Colours: blue, red, yellow.</summary>
     public static readonly int[] Colour = { 2, 0, 1 };
     public static readonly float[] WheelX = { -0.8f, 0f, 0.8f };
+    /// <summary>
+    /// The tank let into the floor of the plant room: six cells against the north wall, under the three lines,
+    /// this deep, and a row of three more south of them where the floor slopes back up out of it.
+    /// </summary>
     public const float PoolDepth = 0.75f;
+    /// <summary>Where the water stands, against the floor of the room: full it is level with the floor, drunk dry a film is left on the bottom.</summary>
+    public const float PoolFull = -0.03f, PoolEmpty = -0.70f;
+    public static bool TankCell(int x, int y, int l) => l == Level && x >= 18 && x <= 20 && y >= 14 && y <= 15;
+    public static bool RampCell(int x, int y, int l) => l == Level && x >= 18 && x <= 20 && y == 16;
+    public static bool Sunk(int x, int y, int l) => TankCell(x, y, l) || RampCell(x, y, l);
 
     public static bool Burning(int x, int y, int l) => l == Level && x == FireCell.X && Mathf.Abs(y - FireCell.Y) <= 1;
 }
@@ -242,7 +251,10 @@ public partial class Blaze : Node3D
     }
 }
 
-/// <summary>The water standing in the plant room: knee deep, and lower while the sprinklers are drinking it.</summary>
+/// <summary>
+/// The water in the tank in the plant room floor, and the sides of the tank. Sits at the middle of the room;
+/// the tank is the nine metres east of that and runs from the north wall to the top of the slope.
+/// </summary>
 public partial class Pool : Node3D
 {
     public uint Layer = 256;
@@ -261,28 +273,50 @@ public partial class Pool : Node3D
         {
             AlbedoColor = new Color(0.012f, 0.020f, 0.016f, 0.93f), Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
             Roughness = 0.12f, Metallic = 0.25f, MetallicSpecular = 0.9f,
-            NormalEnabled = true, NormalTexture = ripples, NormalScale = 0.16f, Uv1Scale = new Vector3(6, 4, 4),
+            NormalEnabled = true, NormalTexture = ripples, NormalScale = 0.16f, Uv1Scale = new Vector3(3, 3, 3),
         };
         _surface = new MeshInstance3D
         {
-            Mesh = new PlaneMesh { Size = new Vector2(17.76f, 11.76f), Material = _mat },
+            Mesh = new PlaneMesh { Size = new Vector2(8.88f, 8.88f), Material = _mat },
             Layers = Layer, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
         };
         AddChild(_surface);
+
+        // the sides of the tank: poured concrete, the same as the floor it is cut into
+        Material side = null;
+        if (Kit.Mesh("floor").SurfaceGetMaterial(0) is BaseMaterial3D floor)
+        {
+            var m = (BaseMaterial3D)floor.Duplicate();
+            m.Uv1Triplanar = true;
+            m.Uv1WorldTriplanar = true;
+            m.Uv1Scale = Vector3.One / 3f;
+            side = m;
+        }
+        var body = new StaticBody3D();
+        AddChild(body);
+        void Side(Vector3 size, Vector3 at)
+        {
+            AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = size, Material = side }, Position = at, Layers = Layer });
+            body.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = size }, Position = at });
+        }
+        float h = Deep.PoolDepth + 0.1f, mid = -h / 2 - 0.004f;
+        Side(new Vector3(9.24f, h, 0.24f), new Vector3(4.5f, mid, -6f));     // under the north wall
+        Side(new Vector3(0.24f, h, 9f), new Vector3(9f, mid, -1.5f));        // under the east wall
+        Side(new Vector3(0.24f, h, 9f), new Vector3(0f, mid, -1.5f));        // the kerb the rest of the room stops at
     }
 
     public override void _Process(double delta)
     {
         var world = World.I;
         if (world == null) return;
-        float dt = (float)delta, y = Mathf.Lerp(0.03f, Deep.PoolDepth, world.Pool);
-        _surface.Position = new Vector3(0, y, 0);
+        float dt = (float)delta, y = Mathf.Lerp(Deep.PoolEmpty, Deep.PoolFull, world.Pool);
+        _surface.Position = new Vector3(4.44f, y, -1.44f);
         _mat.Uv1Offset += new Vector3(0.010f, 0.006f, 0) * dt * (world.Spraying && world.Pool > 0 ? 4f : 1f);
         _told -= dt;
         var player = Player.I;
         if (player == null || _told > 0 || world.Pool < 0.5f || Game.State != GameState.Playing) return;
         var p = ToLocal(player.GlobalPosition);
-        if (Mathf.Abs(p.X) > 8.8f || Mathf.Abs(p.Z) > 5.8f || p.Y < -0.5f || p.Y > 2) return;
+        if (p.X < 0 || p.X > 9 || p.Z < -6 || p.Z > 1.5f || p.Y > -0.4f || p.Y < -1.5f) return;
         _told = 60f;
         Game.Hud.Flash("The water is to your knees and very cold. Something under it gets out of your way.");
     }
@@ -307,6 +341,13 @@ public partial class Manifold : Node3D
             AddChild(pipe);
             Power.Wire(this, Deep.Colour[i], new Vector3(x, 1.84f, 0.18f), new Vector3(x, 1.98f, 0.18f), Layer, 0.074f);
             AddChild(new SprayWheel { Index = i, Layer = Layer, Position = new Vector3(x, 1.15f, 0.585f) });
+            // and on down past the floor, into the tank
+            int paint = Kit.SurfaceOf("valve_pipe", "door");
+            AddChild(new MeshInstance3D
+            {
+                Mesh = new CylinderMesh { TopRadius = 0.07f, BottomRadius = 0.07f, Height = Deep.PoolDepth + 0.1f, RadialSegments = 16, Material = paint >= 0 ? Kit.Mesh("valve_pipe").SurfaceGetMaterial(paint) : null },
+                Position = new Vector3(x, -(Deep.PoolDepth + 0.1f) / 2 + 0.03f, 0.18f), Layers = Layer,
+            });
         }
     }
 }

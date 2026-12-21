@@ -222,7 +222,7 @@ void fragment() {
         bool playing = Game.State == GameState.Playing;
         _dot.Visible = playing;
         _prompt.Visible = playing;
-        _paused.Visible = Game.State == GameState.Paused;
+        _paused.Visible = Game.State == GameState.Paused && !Game.Main.MenuOpen;
         var gun = Player.I?.Gun;
         _ammo.Visible = playing && gun != null && gun.Drawn;
         _bars.Visible = playing;

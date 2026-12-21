@@ -765,6 +765,233 @@ def make_odd():
         write(f"punch_{i + 1}", wet(x, IR_ROOM, 0.25, 1.2), 0.92)
 
 
+# ---------------------------------------------------------------- title music
+def write_stereo(name, left, right, peak=0.9):
+    x = np.stack([left, right], axis=1).astype(np.float64)
+    x = x / np.abs(x).max() * peak
+    with wave.open(os.path.join(OUT, name + ".wav"), "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(SR)
+        w.writeframes((x * 32767).astype(np.int16).tobytes())
+
+
+def hz(note):
+    """'D4', 'Eb5', 'C#3' -> frequency."""
+    names = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
+    semi = names[note[0]] + note.count("#") - note.count("b")
+    octave = int(note[-1])
+    return 440.0 * 2 ** ((semi - 9) / 12 + octave - 4)
+
+
+def old_piano(f, dur, r, hard=1.0):
+    """An upright nobody has tuned in decades: stiff strings, two per note, not agreeing."""
+    tt = t(dur)
+    out = np.zeros_like(tt)
+    B = 0.0004 * (f / 220) ** 0.8
+    for cents, amp in ((-r.uniform(3, 9), 1.0), (r.uniform(2, 8), 0.8)):
+        fs = f * 2 ** (cents / 1200)
+        for k in range(1, 15):
+            fk = k * fs * np.sqrt(1 + B * k * k)
+            if fk > 9000:
+                break
+            a = amp / k ** (1.9 - 0.5 * hard) * (0.35 if k == 7 else 1.0)
+            decay = (3.4 if f < 200 else 2.4) / (1 + 0.32 * (k - 1)) * (260 / max(f, 130)) ** 0.35
+            out += a * np.sin(2 * np.pi * fk * tt + r.uniform(0, 6.28)) * (0.75 * np.exp(-tt / decay) + 0.25 * np.exp(-tt / (decay * 3.5)))
+    out *= np.minimum(tt / 0.004, 1.0)
+    knock = bp(r.standard_normal(len(tt)), 200, 2400) * np.exp(-tt / 0.012) * 0.25 * hard
+    out = out / np.abs(out).max() + knock
+    fade = int(0.3 * SR)
+    out[-fade:] *= np.linspace(1, 0, fade)
+    return out
+
+
+def bowed(f, dur, r, voices=5, spread=9.0, cutoff=1100.0, attack=3.0, release=4.0):
+    """A handful of players holding one note, none quite together."""
+    tt = t(dur)
+    out = np.zeros_like(tt)
+    for _ in range(voices):
+        fv = f * 2 ** (r.uniform(-spread, spread) / 1200)
+        vib = 1 + 0.0035 * np.sin(2 * np.pi * r.uniform(4.3, 5.6) * tt + r.uniform(0, 6.28)) * np.minimum(tt / 2.5, 1)
+        drift = 1 + 0.002 * np.sin(2 * np.pi * r.uniform(0.05, 0.17) * tt + r.uniform(0, 6.28))
+        ph = 2 * np.pi * np.cumsum(fv * vib * drift) / SR + r.uniform(0, 6.28)
+        v = np.zeros_like(tt)
+        for k in range(1, int(min(24, 5000 / f)) + 1):
+            v += np.sin(k * ph) / k
+        out += v * (0.8 + 0.2 * np.sin(2 * np.pi * r.uniform(0.2, 0.6) * tt + r.uniform(0, 6.28)))
+    out = lp(out, cutoff, 2)
+    e = np.minimum(tt / attack, 1.0) ** 1.5 * np.minimum((dur - tt) / release, 1.0) ** 1.5
+    return out / np.abs(out).max() * e
+
+
+def far_voice(notes, r):
+    """Somebody a long way off singing one vowel. notes: (start, glide seconds, frequency)."""
+    dur = notes[-1][0] + 7.0
+    tt = t(dur)
+    f = np.full_like(tt, notes[0][2])
+    for at, glide, target in notes[1:]:
+        prev = f[int(at * SR) - 1]
+        k = np.clip((tt - at) / glide, 0, 1)
+        k = k * k * (3 - 2 * k)
+        f = np.where(tt >= at, prev + (target - prev) * k, f)
+    vib = 1 + 0.008 * np.sin(2 * np.pi * 5.1 * tt + 0.6 * np.sin(2 * np.pi * 0.31 * tt)) * np.minimum(tt / 1.5, 1)
+    ph = 2 * np.pi * np.cumsum(f * vib) / SR
+    src = sum(np.sin(k * ph) / k ** 1.2 for k in range(1, 9))
+    src += lp(r.standard_normal(len(tt)), 3000) * 0.12       # breath
+    v = bp(src, 300, 520) * 1.0 + bp(src, 800, 1150) * 0.45 + bp(src, 2500, 3100) * 0.06
+    e = np.minimum(tt / 3.0, 1.0) * np.minimum((dur - tt) / 6.0, 1.0) ** 2
+    e *= 0.75 + 0.25 * np.sin(2 * np.pi * 0.11 * tt)
+    return v / np.abs(v).max() * e
+
+
+def struck_iron(f, dur, r):
+    ratios = (1.0, 2.76, 5.40, 8.93, 11.34, 13.1)
+    return modes([f * q * r.uniform(0.995, 1.005) for q in ratios],
+                 [dur * 0.5 / (1 + 0.6 * i) for i in range(len(ratios))],
+                 [1.0, 0.55, 0.3, 0.16, 0.1, 0.06], dur) * np.minimum(t(dur) / 0.003, 1)
+
+
+def tape(x, r, depth=0.0016):
+    """Slow wow, as if the only copy of this had been left somewhere damp."""
+    n = len(x)
+    tt = np.arange(n) / SR
+    wob = depth * (np.sin(2 * np.pi * 0.43 * tt + r.uniform(0, 6)) + 0.5 * np.sin(2 * np.pi * 1.9 * tt + r.uniform(0, 6)))
+    pos = np.arange(n) + np.cumsum(wob)
+    return np.interp(pos, np.arange(n), x, right=0.0)
+
+
+def make_intro():
+    """Title music: about a minute and a half, D minor that keeps leaning the wrong way."""
+    r = np.random.default_rng(1517)
+    dur = 92.0
+    n = int(dur * SR)
+    tt = np.arange(n) / SR
+    L = np.zeros(n)
+    R = np.zeros(n)
+
+    def put(x, at, gain, pan=0.0):
+        place(L, x * gain * np.sqrt(0.5 * (1 - pan)), at)
+        place(R, x * gain * np.sqrt(0.5 * (1 + pan)), at)
+
+    # --- the floor: a low D that beats against itself, and the air of a big empty place
+    drone = np.zeros(n)
+    for f, a in ((36.71, 1.0), (36.95, 0.8), (73.42, 0.45), (73.90, 0.35), (110.3, 0.12)):
+        drone += a * np.sin(2 * np.pi * f * tt + r.uniform(0, 6.28))
+    drone *= 0.55 + 0.45 * np.sin(2 * np.pi * tt / 23.0 - 1.2) ** 2
+    air = shaped_noise(n, lambda f: np.exp(-((np.log(f / 300)) ** 2) / 1.4), 77)
+    air *= 0.5 + 0.5 * np.sin(2 * np.pi * tt / 31.0) ** 2
+    whole = np.minimum(tt / 7.0, 1.0) ** 2 * np.minimum((dur - tt) / 12.0, 1.0) ** 2
+    put(drone * whole, 0, 0.11)
+    put(air * whole, 0, 0.035, -0.3)
+    put(np.roll(air, n // 3) * whole, 0, 0.035, 0.3)
+
+    # --- strings: each chord is the last one with a note pushed a semitone off
+    strings_l = np.zeros(n)
+    strings_r = np.zeros(n)
+    chords = (
+        (10.0, 15.0, ("D3", "A3", "F4", "A4")),             # D minor, plainly
+        (22.0, 13.0, ("D3", "Bb3", "Eb4", "G4")),           # E flat over the D: the floor tilts
+        (33.0, 15.0, ("D3", "A3", "C#4", "F4", "E5")),      # minor with a major seventh
+        (46.0, 12.5, ("D3", "Ab3", "D4", "F4", "B4")),      # the tritone
+        (54.0, 5.2, ("D3", "Eb3", "A3", "Bb3", "F#4", "C#5", "G5")),   # everything at once, swelling
+        (62.0, 22.0, ("D3", "A3", "D4", "F4")),             # and back, with nothing resolved
+    )
+    for ci, (at, length, notes) in enumerate(chords):
+        swell = ci == 4
+        for ni, nm in enumerate(notes):
+            v = bowed(hz(nm), length, r, cutoff=2600.0 if swell else 900.0 + 500.0 * (ci % 2),
+                      attack=4.6 if swell else 4.0, release=0.5 if swell else 5.0)
+            pan = (ni / (len(notes) - 1) - 0.5) * 1.3
+            g = (2.2 if swell else 0.6) / len(notes) ** 0.5
+            place(strings_l, v * g * np.sqrt(0.5 * (1 - pan)), at)
+            place(strings_r, v * g * np.sqrt(0.5 * (1 + pan)), at)
+    # one very high note that slides, slowly, the wrong way
+    hi = t(20.0)
+    fh = hz("A6") * 2 ** (-0.9 * (hi / 20.0) ** 2 / 12)
+    ph = 2 * np.pi * np.cumsum(fh * (1 + 0.004 * np.sin(2 * np.pi * 5.6 * hi))) / SR
+    glass = (np.sin(ph) + 0.3 * np.sin(2 * ph)) * np.sin(np.pi * hi / 20.0) ** 2
+    place(strings_l, glass * 0.035, 36.0)
+    place(strings_r, np.roll(glass, 700) * 0.035, 36.0)
+
+    # --- the piano: a four-note figure that will not finish properly
+    piano = np.zeros(n)
+    tune = (
+        (7.0, "A4", 0.7), (9.3, "D5", 0.8), (11.6, "F5", 0.85), (13.9, "E5", 1.0),
+        (19.0, "A4", 0.7), (21.3, "D5", 0.8), (23.6, "F5", 0.85), (25.9, "Eb5", 1.0),
+        (26.0, "D2", 0.9),
+        (33.0, "F5", 0.8), (35.3, "E5", 0.75), (37.6, "D5", 0.75), (39.9, "C#5", 1.0),
+        (40.0, "D2", 0.8), (40.05, "A2", 0.5),
+        (45.0, "Bb4", 0.7), (47.3, "A4", 0.7), (49.6, "Ab4", 1.0),
+        # after the hit: the same figure from the top of the keyboard, slower, like a music box running down
+        (64.0, "A5", 0.55), (67.2, "D6", 0.6), (70.6, "F6", 0.6), (74.4, "E6", 0.7),
+        (79.0, "D2", 1.0), (79.04, "D1", 0.8),
+    )
+    for at, nm, vel in tune:
+        place(piano, old_piano(hz(nm), 9.0, r, hard=vel) * vel, at + r.uniform(-0.03, 0.03))
+    piano = tape(piano, r)
+    # each held note is answered by itself, backwards, arriving just before the next phrase
+    ghost = np.zeros(n)
+    for at, nm in ((17.2, "E5"), (31.2, "Eb5"), (43.4, "C#5")):
+        g = old_piano(hz(nm), 3.2, r, hard=0.4)[::-1] * np.linspace(0, 1, int(3.2 * SR)) ** 2
+        place(ghost, g, at - 1.6)
+
+    # --- a voice, far away, on the fifth, sagging to the tritone
+    voice = far_voice(((0.0, 0, hz("A5")), (6.5, 1.8, hz("Bb5")), (11.0, 2.2, hz("A5")), (16.0, 5.0, hz("Ab5"))), r)
+
+    # --- iron: something struck in another part of the building
+    iron = np.zeros(n)
+    for at, f, g in ((28.6, 98.0, 0.8), (52.0, 87.3, 0.6), (84.0, 73.4, 0.5)):
+        place(iron, struck_iron(f, 9.0, r) * g, at)
+
+    # --- the hit: the swell is cut off by a door, a long way down
+    boom = t(5.0)
+    hit = np.sin(2 * np.pi * (34 + 46 * np.exp(-boom / 0.05)) * boom) * np.exp(-boom / 0.9)
+    hit += lp(r.standard_normal(len(boom)), 220) * np.exp(-boom / 0.25) * 0.8
+    slam = lp(slam_dry(905), 1500, 1)
+
+    ir_l = reverb_ir(6.5, 1900, 0.035)
+    ir_r = reverb_ir(6.5, 1900, 0.041)
+
+    def room(x, mix):
+        a = fftconvolve(x, ir_l)[:n]
+        b = fftconvolve(x, ir_r)[:n]
+        k = np.abs(x).max() / (max(np.abs(a).max(), np.abs(b).max()) + 1e-9)
+        return x * (1 - mix) + a * k * mix, x * (1 - mix) + b * k * mix
+
+    for src, mix, gain, at in ((piano, 0.55, 0.50, 0), (ghost, 0.8, 0.16, 0), (iron, 0.85, 0.20, 0)):
+        a, b = room(src, mix)
+        L[:] += a * gain
+        R[:] += b * gain
+    vbuf = np.zeros(n)
+    place(vbuf, voice, 34.0)
+    a, b = room(vbuf, 0.9)
+    L += a * 0.18
+    R += b * 0.13
+    a, b = room(strings_l, 0.45)
+    L += a * 0.55
+    R += b * 0.18
+    a, b = room(strings_r, 0.45)
+    L += a * 0.18
+    R += b * 0.55
+    hbuf = np.zeros(n)
+    place(hbuf, hit, 59.2)
+    place(hbuf, slam * 0.7, 59.2)
+    a, b = room(hbuf, 0.6)
+    L += a * 0.6
+    R += b * 0.6
+    # the last thing heard: a door closing, further off still
+    dbuf = np.zeros(n)
+    place(dbuf, lp(slam_dry(906), 700, 1), 86.5)
+    a, b = room(dbuf, 0.92)
+    L += a * 0.16
+    R += b * 0.12
+
+    fade = np.minimum((dur - tt) / 4.0, 1.0)
+    L = np.tanh(hp(L, 22) * fade / np.abs(L).max() * 1.6)
+    R = np.tanh(hp(R, 22) * fade / np.abs(R).max() * 1.6)
+    write_stereo("intro_music", L, R, 0.85)
+
+
 if __name__ == "__main__":
     make_doors()
     make_steps()
@@ -777,4 +1004,5 @@ if __name__ == "__main__":
     make_water()
     make_deep()
     make_odd()
+    make_intro()
     print("done ->", os.path.abspath(OUT), len(os.listdir(OUT)), "files")
