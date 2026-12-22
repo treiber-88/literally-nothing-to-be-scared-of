@@ -100,7 +100,7 @@ public partial class Net : Node
         }
         RpcId(id, nameof(Welcome), new Godot.Collections.Array<int>(World.I.Taken), doors, SaveGame.SpawnsTo(World.I.Dropped.Values),
             new Godot.Collections.Array<int>(World.I.TurretHp.SelectMany(kv => new[] { kv.Key, kv.Value })), World.I.BreakerMask, World.I.Valve, World.I.Water,
-            (World.I.CodesOpen[0] ? 1 : 0) | (World.I.CodesOpen[1] ? 2 : 0) | (World.I.Sealed ? 4 : 0) | (World.I.CodesOpen[2] ? 8 : 0) | (World.I.Punched ? 16 : 0) | (World.I.GuardDead ? 32 : 0) | (World.I.CodesOpen[Code.Script] ? 64 : 0) | (World.I.CodesOpen[Code.Slide] ? 128 : 0), World.I.Lines, World.I.Fire, World.I.Pool, 1 + _seats++ % MostGuests);
+            (World.I.CodesOpen[0] ? 1 : 0) | (World.I.CodesOpen[1] ? 2 : 0) | (World.I.Sealed ? 4 : 0) | (World.I.CodesOpen[2] ? 8 : 0) | (World.I.Punched ? 16 : 0) | (World.I.GuardDead ? 32 : 0) | (World.I.CodesOpen[Code.Script] ? 64 : 0) | (World.I.CodesOpen[Code.Slide] ? 128 : 0) | (Wiring.Code << 8), World.I.Lines, World.I.Fire, World.I.Pool, 1 + _seats++ % MostGuests);
         Game.Hud?.Flash("Someone else is in the building now.");
     }
 
@@ -130,6 +130,7 @@ public partial class Net : Node
         d.GuardDead = (codes & 32) != 0;
         d.Code4 = (codes & 64) != 0;
         d.Code5 = (codes & 128) != 0;
+        d.Lift = codes >> 8;
         d.Lines = lines;
         d.Fire = fire;
         d.Pool = pool;
@@ -209,6 +210,21 @@ public partial class Net : Node
     public void SendLines(int mask, float fire, float pool)
     {
         if (PeerCount > 0) Rpc(nameof(LinesSet), mask, fire, pool);
+    }
+
+    public void SendLift(int code)
+    {
+        if (PeerCount > 0) Rpc(nameof(LiftSet), code);
+    }
+
+    /// <summary>Somebody else has been in the elevator's supply box.</summary>
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void LiftSet(int code)
+    {
+        if (World.I == null) return;
+        bool was = Wiring.Powered;
+        Wiring.Set(code);
+        if (Wiring.Powered != was) Game.Hud?.Flash(Wiring.Powered ? "Somewhere below, a motor runs up. The elevator has power." : "The elevator has lost its power.");
     }
 
     public void SendBreakers(int mask)

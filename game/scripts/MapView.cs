@@ -42,7 +42,8 @@ public partial class MapView : Control
         },
         new() { ['w'] = "The white room", ['g'] = "Do not enter", ['S'] = "Stores", ['E'] = "Evidence" },
         new() { ['A'] = "Armoury", ['M'] = "Mess", ['S'] = "Stores", ['B'] = "Boilers", ['K'] = "Kennels", ['q'] = "The long room", ['z'] = "The slide" },
-        new() { ['u'] = "The slide" },
+        new() { ['u'] = "The slide", ['m'] = "Computer room", ['s'] = "Machines", ['l'] = "Elevator room", ['e'] = "Elevator" },
+        new() { ['e'] = "Elevator" },
     };
 
     static readonly Color Ink = new(0.15f, 0.10f, 0.06f);
@@ -149,7 +150,7 @@ public partial class MapView : Control
                         queue.Enqueue(new Vector2I(nx, ny));
                     }
                 }
-                if (Labels[Level].TryGetValue(c, out string name)) Words(name, origin + sum / n * cs, px, new Color(Ink, 0.85f));
+                if (Labels[Level].TryGetValue(c, out string name) || (c == 'e' && (name = "Elevator") != null)) Words(name, origin + sum / n * cs, px, new Color(Ink, 0.85f));
             }
 
         if (!any) Words("You have not been there.", origin + new Vector2(Map.W, Map.H) * cs / 2, px + 6, new Color(Ink, 0.8f), cs * 20);

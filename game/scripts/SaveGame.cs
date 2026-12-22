@@ -39,6 +39,8 @@ public class SaveData
     public bool Code4;
     /// <summary>The door to the slide, and whether the shooting in the first hall of -16 has happened.</summary>
     public bool Code5, Crossfire;
+    /// <summary>The elevator's supply box: where each wire is, the disconnect, and whether it runs (Wiring.Code).</summary>
+    public int Lift = Wiring.Found;
     public string Script;
     /// <summary>The three lines in the plant room of -14, the fire in the hall, and the water in the room.</summary>
     public int Lines = Deep.StartMask;
@@ -83,7 +85,7 @@ public static class SaveGame
             ["health"] = d.Health,
             ["breakers"] = d.Breakers,
             ["valve"] = d.Valve, ["water"] = d.Water, ["code"] = d.Code,
-            ["sealed"] = d.Sealed, ["code2"] = d.Code2, ["punched"] = d.Punched, ["code3"] = d.Code3, ["code4"] = d.Code4, ["code5"] = d.Code5, ["crossfire"] = d.Crossfire, ["script"] = d.Script ?? "", ["guard"] = d.GuardDead, ["lines"] = d.Lines, ["fire"] = d.Fire, ["pool"] = d.Pool,
+            ["sealed"] = d.Sealed, ["code2"] = d.Code2, ["punched"] = d.Punched, ["code3"] = d.Code3, ["code4"] = d.Code4, ["code5"] = d.Code5, ["crossfire"] = d.Crossfire, ["lift"] = d.Lift, ["script"] = d.Script ?? "", ["guard"] = d.GuardDead, ["lines"] = d.Lines, ["fire"] = d.Fire, ["pool"] = d.Pool,
             ["rifle"] = d.HasRifle, ["rifleDrawn"] = d.RifleDrawn, ["rifleLoaded"] = d.RifleLoaded, ["rifleReserve"] = d.RifleReserve,
             ["seen"] = new Godot.Collections.Array(d.Seen.Select(s => (Variant)s)),
         };
@@ -137,6 +139,7 @@ public static class SaveGame
             if (r.ContainsKey("code4")) d.Code4 = r["code4"].AsBool();
             if (r.ContainsKey("code5")) d.Code5 = r["code5"].AsBool();
             if (r.ContainsKey("crossfire")) d.Crossfire = r["crossfire"].AsBool();
+            if (r.ContainsKey("lift")) d.Lift = r["lift"].AsInt32();
             if (r.ContainsKey("script") && r["script"].AsString().Length > 0) d.Script = r["script"].AsString();
             if (r.ContainsKey("guard")) d.GuardDead = r["guard"].AsBool();
             if (r.ContainsKey("lines")) d.Lines = r["lines"].AsInt32();

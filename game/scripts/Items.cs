@@ -171,6 +171,35 @@ public static class Items
             },
         };
 
+        BookItem("electricity", "\u201cOn Electricity\u201d", "A yellow book with a burn across one corner. A works manual, written by somebody who had seen what happens, for people who had not yet.");
+        Books["electricity"] = new Book
+        {
+            Title = "On Electricity",
+            Spreads = new[]
+            {
+                new BookSpread
+                {
+                    Left = "WHAT COMES DOWN THE PIPE.\n\nThe elevator is fed at four hundred and eighty volts, three phase. Five wires come out of the conduit into its box, and every one of them has a job.\n\nThree are PHASES. They are the ones that do the work, and the ones that kill. Each is live against the other two and against anything you are standing on.\n\nOne is the NEUTRAL. The small things in the box, the coil and the relays, send their current home along it.\n\nOne is the GROUND. It carries nothing at all until the day something goes wrong, and on that day it is the only wire in the box that is on your side.",
+                    Right = "HOW TO TELL THEM APART.\n\nBy colour. At this voltage the colours are not the ones in a house, and a man who wires this box like a house does it once.\n\nBROWN      phase A\nORANGE     phase B\nYELLOW     phase C\n\nB, O, Y. In that order. Say it until it is the only order you know.\n\nGREY       the neutral\nGREEN      the ground\n\nGrey is not a phase, however much it looks like something that ought to be. Green is the ground everywhere, in every building, at every voltage. If you remember one thing, remember green.",
+                },
+                new BookSpread
+                {
+                    Left = "WHERE THEY GO.\n\nOn the rail at the bottom of the box are four terminals, stamped L1, L2, L3 and N, and beside them a bar of bare copper for the ground.\n\nBrown to L1. Orange to L2. Yellow to L3.\nGrey to N.\nGreen to the bar.\n\nOne wire under each screw. A screw holds one wire. Put a second under it and the first comes out, and then you have a live end loose in a steel box, which is the worst thing there is to have.",
+                    Sketch = "wiring",
+                },
+                new BookSpread
+                {
+                    Left = "WHY THE ORDER MATTERS.\n\nA three-phase motor turns because the three phases arrive one after another, round and round: A, then B, then C, then A again. The motor follows them.\n\nSwap any two and they arrive the other way round. The motor runs perfectly, backwards, and the car goes down when it is told to go up. There is a relay in the box whose only work is to notice this and let go.\n\nBut move all three along one place, so that brown is on L2, orange on L3 and yellow on L1, and they still arrive in the same order. The motor cannot tell. I mention it because it has saved me from undoing three screws more than once.",
+                    Right = "BEFORE YOU PUT A HAND IN.\n\nOpen the disconnect. Handle DOWN is open, and open is dead. Handle UP is closed, and closed is live, all of it, every screw.\n\nThere is no careful way to move a live wire. Open it, do the work, take your hands out, and only then close it.\n\nClosing it is the test. If you were right it holds, and the motor runs up. If you were wrong it tells you at once, and what it tells you is worth listening to, because it is different for each mistake.\n\n[i]A wire you believe is dead is the only kind that has ever killed anybody.[/i]",
+                },
+                new BookSpread
+                {
+                    Left = "WHAT IT IS TELLING YOU.\n\nA bang, and the handle is thrown open:\na phase is touching something it should never touch. It is loose, or it is on the ground bar. Look for brown, orange or yellow in the wrong place.\n\nA crack from the control board, and it trips:\na phase is on N. The small things were given the whole voltage.\n\nIt holds a moment, then trips quietly:\ngrey and green have changed places. Current is coming home on the ground.",
+                    Right = "It closes and nothing happens:\nthe green is not on the bar. The box will not start without a ground, and it is right.\n\nIt closes and the contactor chatters:\nthe grey is not on N.\n\nIt closes, the motor starts, and lets go again:\neverything is in its place but two phases are crossed. Open it. Swap any two of brown, orange and yellow. Close it.\n\nIt closes and stays closed, and you can hear the motor settle:\nleave it alone. Shut the door of the box if it still has one, and go and see whether the elevator agrees.",
+                },
+            },
+        };
+
         Books["dontread"] = new Book
         {
             Title = "DON'T READ ME",

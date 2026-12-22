@@ -1280,8 +1280,74 @@ def make_slide():
         write(f"ricochet_{i + 1}", wet(x, IR_ROOM, 0.3, 0.6), 0.85)
 
 
+def make_lift():
+    """Level -17: the elevator (its doors, its motor, the chime), the disconnect in its box, and the room full of computers."""
+    r = np.random.default_rng(1717)
+    # the chime when it arrives: two notes, the second lower
+    n = int(1.6 * SR)
+    tt = np.arange(n) / SR
+    x = np.zeros(n)
+    for at, f in ((0.0, 880.0), (0.42, 698.5)):
+        m = n - int(at * SR)
+        tm = np.arange(m) / SR
+        note = (np.sin(2 * np.pi * f * tm) + 0.35 * np.sin(2 * np.pi * f * 2.76 * tm) * np.exp(-tm / 0.12) + 0.15 * np.sin(2 * np.pi * f * 5.4 * tm) * np.exp(-tm / 0.05)) * np.exp(-tm / 0.45)
+        x[int(at * SR):] += note * np.minimum(tm / 0.002, 1)
+    write("lift_ding", wet(x, IR_ROOM, 0.25, 0.8), 0.7)
+    # the doors: a motor, rollers on a track, and the leaves meeting
+    n = int(1.5 * SR)
+    tt = np.arange(n) / SR
+    k = tt / tt[-1]
+    motor = np.sin(2 * np.pi * np.cumsum(90 + 60 * np.sin(np.pi * k) ** 0.5) / SR) * 0.25 * np.sin(np.pi * k) ** 0.3
+    roll = bp(r.standard_normal(n), 300, 2600) * 0.5 * np.sin(np.pi * np.clip(k / 0.92, 0, 1)) ** 0.4 * (0.7 + 0.3 * np.sin(2 * np.pi * 23 * tt))
+    thump = np.zeros(n)
+    m = int(0.25 * SR)
+    th = modes([82, 140, 310, 620], [0.09, 0.06, 0.03, 0.02], [1, 0.7, 0.4, 0.2], 0.25) + lp(r.standard_normal(m), 900) * env(m, 0.0005, 0.02) * 0.6
+    place(thump, th, int(1.22 * SR))
+    write("lift_door", wet(motor + roll + thump * 1.1, IR_ROOM, 0.2, 0.5), 0.8)
+    # the ride: a loop of motor hum, rope and guide shoes
+    n = int(4.0 * SR)
+    tt = np.arange(n) / SR
+    hum = sum(np.sin(2 * np.pi * f * tt + ph) * a for f, a, ph in ((60, 1.0, 0), (120, 0.7, 1.0), (180, 0.35, 2.0), (240, 0.2, 0.5), (360, 0.1, 1.2)))
+    rumble = shaped_noise(n, lambda f: np.exp(-((np.log(f / 70)) ** 2) / 0.7), 1701)
+    shoes = shaped_noise(n, lambda f: np.exp(-((np.log(f / 1400)) ** 2) / 1.0), 1702) * (0.6 + 0.4 * np.sin(2 * np.pi * tt * 1.5))
+    write("lift_hum", hum * 0.5 + rumble * 0.9 + shoes * 0.16, 0.8)
+    # the big disconnect going over, and then coming back by itself with a bang
+    n = int(0.5 * SR)
+    x = modes([140, 260, 480, 950, 1900], [0.06, 0.05, 0.03, 0.02, 0.012], [1, 0.8, 0.6, 0.4, 0.25], 0.5)
+    x += bp(r.standard_normal(n), 400, 6000) * env(n, 0.0004, 0.012) * 1.2
+    write("disconnect", wet(x, IR_ROOM, 0.2, 0.4), 0.85)
+    n = int(1.1 * SR)
+    tm = np.arange(n) / SR
+    arc = hp(r.standard_normal(n), 1200) * np.exp(-tm / 0.05) * (0.6 + 0.4 * np.sign(np.sin(2 * np.pi * 120 * tm))) * 1.6
+    bang = lp(r.standard_normal(n), 500) * np.exp(-tm / 0.07) * 1.8 + np.sin(2 * np.pi * (60 + 80 * np.exp(-tm / 0.03)) * tm) * np.exp(-tm / 0.09) * 1.4
+    clack = np.zeros(n)
+    place(clack, x * 0.8, int(0.05 * SR))
+    write("trip", wet(arc + bang + clack, IR_ROOM, 0.35, 0.9), 0.95)
+    # the contactor pulling in and the motor running up
+    n = int(3.2 * SR)
+    tm = np.arange(n) / SR
+    f = 20 + 100 * (1 - np.exp(-tm / 0.7))
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    up = (np.sin(ph) + 0.5 * np.sin(2 * ph) + 0.25 * np.sin(3 * ph)) * np.minimum(tm / 0.4, 1) * np.minimum((tm[-1] - tm) / 0.8, 1) * 0.6
+    whine = np.sin(2 * np.pi * np.cumsum(f * 9) / SR) * 0.08 * np.minimum(tm / 0.8, 1) * np.minimum((tm[-1] - tm) / 0.8, 1)
+    thunk = np.zeros(n)
+    place(thunk, modes([95, 180, 420], [0.08, 0.05, 0.03], [1, 0.7, 0.4], 0.3), 0)
+    write("motor_up", wet(up + whine + thunk * 1.2, IR_ROOM, 0.3, 1.0), 0.8)
+    # a room full of fans and disks
+    n = int(5.0 * SR)
+    tt = np.arange(n) / SR
+    fans = shaped_noise(n, lambda f: np.exp(-((np.log(f / 600)) ** 2) / 1.8), 1711)
+    blades = sum(np.sin(2 * np.pi * f * tt) * a for f, a in ((118.0, 0.20), (236.0, 0.12), (291.0, 0.10), (582.0, 0.05)))
+    whine = sum(np.sin(2 * np.pi * f * tt) * a for f, a in ((4200.0, 0.012), (6900.0, 0.006)))
+    write("server_hum", fans * 0.8 + blades + whine, 0.7)
+
+
 if __name__ == "__main__":
     import sys
+    if "lift" in sys.argv[1:]:
+        make_lift()
+        print("lift done")
+        sys.exit()
     if "slide" in sys.argv[1:]:
         make_slide()
         print("slide done")
@@ -1307,4 +1373,5 @@ if __name__ == "__main__":
     make_battle()
     make_chase()
     make_slide()
+    make_lift()
     print("done ->", os.path.abspath(OUT), len(os.listdir(OUT)), "files")

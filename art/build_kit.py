@@ -71,7 +71,7 @@ for v in "abcde":
     tex_mat(f"wall_{v}", f"wall_{v}_col.jpg", f"wall_{v}_nrm.jpg", f"wall_{v}_orm.jpg")
 for n in ("floor", "ceiling", "door", "bars", "steel", "locker", "plate", "mattress", "grip", "can"):
     tex_mat(n, f"{n}_col.jpg", f"{n}_nrm.jpg", f"{n}_orm.jpg")
-BOOK_TAGS = ["liar", "door", "catalogue", "zeno", "visitors", "kennel", "minutes", "stairs", "ship", "round", "pipes", "seventeen", "orientation", "containment", "incident", "petrov", "water", "dontread", "trial", "csharp"]
+BOOK_TAGS = ["liar", "door", "catalogue", "zeno", "visitors", "kennel", "minutes", "stairs", "ship", "round", "pipes", "seventeen", "orientation", "containment", "incident", "petrov", "water", "dontread", "trial", "csharp", "electricity"]
 for b in BOOK_TAGS:
     tex_mat(f"cover_{b}", f"book_{b}_col.jpg", "book_nrm.jpg", "book_orm.jpg")
 tex_mat("pages", "pages_col.jpg")
@@ -99,6 +99,16 @@ flat_mat("keys", (0.20, 0.19, 0.16), 0.0, 0.6)
 flat_mat("screen", (0.004, 0.012, 0.006), 0.0, 0.10, emission=((0.10, 0.55, 0.22), 0.5))
 flat_mat("lens", (0.25, 0.01, 0.01), 0.0, 0.15, emission=((1.0, 0.06, 0.03), 5.0))
 flat_mat("pilot", (0.95, 0.55, 0.12), 0.0, 0.25, emission=((1.0, 0.55, 0.12), 4.0))
+# level -17: modern machines, and the five wires of a 480 V supply (also in game/scripts/Elevator.cs)
+flat_mat("plastic_dark", (0.016, 0.017, 0.02), 0.0, 0.42)
+flat_mat("plastic_grey", (0.42, 0.43, 0.42), 0.0, 0.55)
+flat_mat("glass_dark", (0.004, 0.005, 0.007), 0.0, 0.06)
+flat_mat("led_green", (0.1, 0.9, 0.3), 0.0, 0.3, emission=((0.15, 1.0, 0.35), 4.0))
+flat_mat("led_amber", (0.9, 0.55, 0.1), 0.0, 0.3, emission=((1.0, 0.55, 0.10), 4.0))
+flat_mat("led_blue", (0.2, 0.45, 1.0), 0.0, 0.3, emission=((0.25, 0.5, 1.0), 4.0))
+WIRES = [("brown", (0.20, 0.09, 0.035)), ("orange", (0.85, 0.30, 0.02)), ("yellow", (0.85, 0.68, 0.03)), ("grey", (0.36, 0.36, 0.36)), ("green", (0.02, 0.36, 0.07))]
+for wname, wcol in WIRES:
+    flat_mat(f"wire_{wname}", wcol, 0.0, 0.5)
 # the six circuits out of the breaker box; game/scripts/Power.cs uses the same colours
 CABLES = [(0.55, 0.03, 0.02), (0.75, 0.55, 0.03), (0.04, 0.14, 0.60), (0.04, 0.38, 0.09), (0.75, 0.75, 0.70), (0.33, 0.07, 0.50)]
 for i, c in enumerate(CABLES):
@@ -1775,6 +1785,202 @@ def slide():
         finish(name, mb, bevel=0.0015, smooth=50, default_scale=1.5)
 
 
+# ------------------------------------------------------------------ level -17: the computer room, the elevator and its box
+# Where the glass of each screen is, is also in game/scripts/Elevator.cs (Screens): change one, change the other.
+LIFT_TERMS = [-0.24, -0.13, -0.02, 0.09, 0.30]       # L1 L2 L3 N and the ground bar, across the box
+LIFT_RAIL_Z, LIFT_GLAND = 1.16, (-0.10, -0.07, 1.90)   # game/scripts/Elevator.cs draws the wires between these
+
+
+def seventeen():
+    # ---- a desk against the wall with two flat monitors, a keyboard and the machine under it. Origin on the floor at the wall face.
+    mb = MB()
+    top = 0.74
+    mb.box((1.60, 0.75, 0.03), (0, -0.375, top - 0.015), "plastic_grey")
+    for sx in (-1, 1):
+        mb.box((0.04, 0.68, top - 0.03), (sx * 0.76, -0.375, (top - 0.03) / 2), "steel")
+        mb.box((0.06, 0.72, 0.02), (sx * 0.76, -0.375, 0.01), "steel")
+    mb.box((1.48, 0.018, 0.34), (0, -0.05, 0.50), "plastic_grey")
+    mb.box((1.30, 0.10, 0.05), (0, -0.10, top - 0.07), "plastic_dark")                 # the tray the cables lie in
+    for sx, ang in ((-0.31, 12), (0.31, -12)):
+        rot = R(0, 0, ang)
+        c = Vector((sx, -0.26, 0))
+        mb.box((0.24, 0.17, 0.012), c + Vector((0, 0.02, top + 0.006)), "plastic_dark", rot=rot)
+        mb.box((0.045, 0.03, 0.20), c + rot @ Vector((0, 0.035, 0)) + Vector((0, 0, top + 0.10)), "plastic_dark", rot=rot)
+        mb.box((0.56, 0.024, 0.335), c + Vector((0, 0, 1.085)), "plastic_dark", rot=rot)
+        mb.box((0.535, 0.004, 0.31), c + rot @ Vector((0, -0.0125, 0)) + Vector((0, 0, 1.085)), "glass_dark", rot=rot)
+        mb.box((0.10, 0.02, 0.10), c + rot @ Vector((0, 0.022, 0)) + Vector((0, 0, 1.06)), "plastic_dark", rot=rot)
+    kr = R(4, 0, 2)
+    kc = Vector((0.02, -0.53, top + 0.012))
+    mb.box((0.43, 0.14, 0.016), kc, "plastic_dark", rot=kr)
+    for row in range(5):
+        mb.box((0.40, 0.019, 0.006), kc + kr @ Vector((0, 0.05 - row * 0.025, 0.011)), "keys", rot=kr)
+    mb.ball((0.031, 0.05, 0.018), (0.34, -0.53, top + 0.014), "plastic_dark", n=12, rings=7)
+    mb.box((0.24, 0.20, 0.003), (0.34, -0.53, top + 0.0015), "black")
+    mb.box((0.19, 0.44, 0.42), (-0.52, -0.38, 0.23), "plastic_dark")                    # the tower
+    mb.box((0.15, 0.006, 0.36), (-0.52, -0.603, 0.23), "gunmetal")
+    mb.cyl(0.007, 0.006, (-0.47, -0.607, 0.40), "led_blue", axis="y", n=8)
+    mb.box((0.012, 0.004, 0.004), (-0.50, -0.607, 0.40), "led_green")
+    mb.box((0.11, 0.005, 0.012), (-0.52, -0.607, 0.34), "black")
+    for i in range(3):                                                                   # cables down the back
+        mb.seg((-0.3 + i * 0.3, -0.07, top - 0.06), (-0.45, -0.12, 0.42), 0.006, 0.006, "black", n=5)
+    mb.box((0.21, 0.297, 0.002), (-0.52, -0.50, top + 0.001), "paper", rot=R(0, 0, 14))
+    mb.cyl(0.038, 0.09, (0.58, -0.30, top + 0.045), "plastic_grey", n=12)               # a mug nobody is coming back for
+    finish("pc_desk", mb, bevel=0.003, smooth=40, default_scale=1.0)
+
+    # ---- two big flat screens on brackets above head height, tipped down. Origin on the floor at the wall face.
+    mb = MB()
+    tilt = R(10, 0, 0)
+    for sx in (-0.50, 0.50):
+        c = Vector((sx, -0.07, 2.0))
+        mb.box((0.92, 0.03, 0.54), c, "plastic_dark", rot=tilt)
+        mb.box((0.89, 0.004, 0.51), c + tilt @ Vector((0, -0.016, 0)), "glass_dark", rot=tilt)
+        mb.box((0.20, 0.07, 0.20), (sx, -0.03, 2.0), "gunmetal")
+        mb.seg((sx, -0.02, 2.2), (sx, -0.02, 2.98), 0.008, 0.008, "black", n=5)
+    finish("wall_screens", mb, bevel=0.003, smooth=40)
+
+    # ---- the big screen. Origin on the floor at the wall face, under its middle.
+    mb = MB()
+    mb.box((5.74, 0.07, 2.14), (0, -0.045, 1.65), "plastic_dark")
+    mb.box((5.60, 0.004, 2.00), (0, -0.082, 1.65), "glass_dark")
+    for x in (-2.0, 0.0, 2.0):
+        mb.box((0.16, 0.02, 1.2), (x, -0.008, 1.65), "gunmetal")
+        mb.seg((x, -0.02, 2.72), (x, -0.02, 2.98), 0.012, 0.012, "black", n=6)
+    mb.box((0.30, 0.012, 0.05), (2.5, -0.086, 0.61), "plastic_grey")                     # the maker's plate nobody can read
+    mb.cyl(0.006, 0.004, (2.74, -0.083, 0.61), "led_green", axis="y", n=8)
+    finish("big_screen", mb, bevel=0.004, smooth=40)
+
+    # ---- a rack of machines. Origin on the floor at the wall face; its doors are toward -Y.
+    mb = MB()
+    mb.box((0.60, 0.95, 2.00), (0, -0.495, 1.0), "plastic_dark")
+    mb.box((0.62, 0.97, 0.04), (0, -0.495, 2.02), "gunmetal")
+    for sx in (-1, 1):
+        mb.box((0.03, 0.02, 1.96), (sx * 0.285, -0.975, 1.0), "gunmetal")
+    rr = random.Random(17)
+    for u in range(15):
+        z = 0.14 + u * 0.125
+        kind = rr.random()
+        if kind < 0.15:
+            mb.box((0.52, 0.006, 0.105), (0, -0.972, z), "black")                         # an empty bay
+            continue
+        mb.box((0.52, 0.012, 0.105), (0, -0.975, z), "gunmetal" if kind < 0.7 else "plastic_grey")
+        mb.box((0.30, 0.004, 0.06), (-0.08, -0.983, z), "black")
+        for j in range(rr.randint(2, 6)):
+            mb.box((0.011, 0.004, 0.011), (0.12 + j * 0.022, -0.983, z + rr.choice((-0.025, 0.0, 0.025))), rr.choice(("led_green", "led_green", "led_green", "led_amber", "led_blue")))
+    for x in (-0.15, 0.0, 0.15):
+        mb.seg((x, -0.40, 2.04), (x * 0.4, -0.25, 2.98), 0.014, 0.014, "black", n=6)
+    finish("server_rack", mb, bevel=0.003, smooth=40)
+
+    # ---- a chair on five castors. Origin on the floor under the column.
+    mb = MB()
+    for i in range(5):
+        a = i * 2 * math.pi / 5
+        mb.seg((0, 0, 0.09), (0.30 * math.cos(a), 0.30 * math.sin(a), 0.055), 0.022, 0.017, "plastic_dark", n=6)
+        mb.cyl(0.028, 0.03, (0.30 * math.cos(a), 0.30 * math.sin(a), 0.028), "black", axis="x", n=10, rot=R(0, 0, math.degrees(a) + 90))
+    mb.cyl(0.028, 0.34, (0, 0, 0.26), "steel", n=10)
+    mb.box((0.46, 0.46, 0.07), (0, 0, 0.465), "black")
+    mb.box((0.30, 0.30, 0.03), (0, 0, 0.42), "plastic_dark")
+    mb.box((0.06, 0.03, 0.34), (0, 0.24, 0.60), "plastic_dark", rot=R(-8, 0, 0))
+    mb.box((0.42, 0.05, 0.50), (0, 0.27, 0.90), "black", rot=R(-8, 0, 0))
+    for sx in (-1, 1):
+        mb.box((0.03, 0.03, 0.20), (sx * 0.25, 0.04, 0.58), "plastic_dark")
+        mb.box((0.05, 0.26, 0.03), (sx * 0.25, 0.02, 0.69), "plastic_dark")
+    finish("office_chair", mb, bevel=0.006, smooth=40)
+
+    # ---- the elevator. Origin on the floor at the middle of the car; the doors are toward -Y.
+    mb = MB()   # the wall the doors are in
+    for sx in (-1, 1):
+        mb.box((0.90, 0.20, 3.0), (sx * 1.05, -1.40, 1.5), "locker")
+        mb.box((0.07, 0.24, 2.10), (sx * 0.635, -1.40, 1.05), "steel")
+    mb.box((1.20, 0.20, 0.90), (0, -1.40, 2.55), "locker")
+    mb.box((1.34, 0.24, 0.07), (0, -1.40, 2.135), "steel")
+    mb.box((1.20, 0.22, 0.012), (0, -1.40, 0.006), "plate")
+    mb.box((0.11, 0.012, 0.24), (0.85, -1.506, 1.10), "steel")                          # the plate the call button is on
+    mb.cyl(0.026, 0.012, (0.85, -1.516, 1.10), "gunmetal", axis="y", n=14)
+    mb.box((0.36, 0.03, 0.14), (0, -1.512, 2.38), "plastic_dark")                        # where the number shows, outside
+    mb.box((0.36, 0.03, 0.14), (0, -1.288, 2.30), "plastic_dark")                        # and inside
+    finish("lift_front", mb, bevel=0.004, smooth=40, default_scale=1.3)
+
+    mb = MB()   # one leaf of the doors. Origin at the bottom of its middle.
+    mb.box((0.61, 0.04, 2.10), (0, 0, 1.05), "steel")
+    mb.box((0.50, 0.006, 1.90), (0, -0.022, 1.07), "steel")
+    mb.box((0.012, 0.05, 2.10), (0.299, 0, 1.05), "black")
+    mb.box((0.012, 0.05, 2.10), (-0.299, 0, 1.05), "black")
+    finish("lift_leaf", mb, bevel=0.003, smooth=40, default_scale=0.9)
+
+    mb = MB()   # the inside of the car
+    for sx in (-1, 1):
+        mb.box((0.02, 2.58, 2.5), (sx * 1.29, 0.0, 1.25), "steel")
+        mb.box((0.70, 0.02, 2.5), (sx * 0.95, -1.29, 1.25), "steel")
+        mb.seg((sx * 1.22, -0.95, 0.95), (sx * 1.22, 1.05, 0.95), 0.02, 0.02, "bars", n=8)
+        for y in (-0.8, 0.9):
+            mb.seg((sx * 1.22, y, 0.95), (sx * 1.28, y, 0.95), 0.012, 0.012, "bars", n=6)
+        mb.box((0.012, 2.58, 0.22), (sx * 1.275, 0, 0.11), "gunmetal")
+        for y in (-0.43, 0.43):
+            mb.box((0.006, 0.008, 2.5), (sx * 1.278, y, 1.25), "black")
+        mb.box((0.50, 1.60, 0.012), (sx * 0.62, 0, 2.494), "tube")
+    mb.box((2.60, 0.02, 2.5), (0, 1.29, 1.25), "steel")
+    mb.box((1.20, 0.02, 0.42), (0, -1.29, 2.31), "steel")
+    mb.seg((-1.05, 1.22, 0.95), (1.05, 1.22, 0.95), 0.02, 0.02, "bars", n=8)
+    for x in (-0.9, 0.9):
+        mb.seg((x, 1.22, 0.95), (x, 1.28, 0.95), 0.012, 0.012, "bars", n=6)
+    for x in (-0.43, 0.43):
+        mb.box((0.008, 0.006, 2.5), (x, 1.278, 1.25), "black")
+    mb.box((2.60, 0.012, 0.22), (0, 1.275, 0.11), "gunmetal")
+    mb.box((2.60, 2.60, 0.05), (0, 0, 2.525), "locker")
+    mb.box((2.60, 2.60, 0.012), (0, 0, 0.006), "plate")
+    mb.box((0.26, 0.014, 0.66), (-0.95, -1.273, 1.27), "gunmetal")                      # the panel the buttons are on
+    mb.box((0.20, 0.004, 0.06), (-0.95, -1.264, 1.55), "paper")
+    finish("lift_cab", mb, bevel=0.003, smooth=40, default_scale=1.1)
+
+    # ---- the elevator's supply box, as somebody left it. Origin on the floor at the wall face.
+    mb = MB()
+    cz = 1.40
+    mb.box((0.80, 0.02, 1.10), (0, -0.01, cz), "locker")
+    for sx in (-1, 1):
+        mb.box((0.02, 0.24, 1.10), (sx * 0.39, -0.12, cz), "locker")
+    for sz in (-1, 1):
+        mb.box((0.80, 0.24, 0.02), (0, -0.12, cz + sz * 0.54), "locker")
+    mb.box((0.72, 0.008, 1.00), (0, -0.026, cz), "plate")
+    th = math.radians(118)
+    hinge = Vector((-0.40, -0.245, cz))
+    out = Vector((math.cos(th), -math.sin(th), 0))
+    mb.box((0.78, 0.016, 1.08), hinge + out * 0.39 + Vector((0, 0, -0.035)), "locker", rot=R(0, 5, -118))   # the door, off its top hinge
+    mb.cyl(0.013, 0.10, (-0.40, -0.245, cz - 0.38), "steel", n=8)
+    mb.box((0.60, 0.012, 0.035), (-0.02, -0.036, LIFT_RAIL_Z), "steel")                  # the rail the terminals sit on
+    names = 0
+    for i, x in enumerate(LIFT_TERMS[:4]):
+        mb.box((0.085, 0.07, 0.10), (x, -0.07, LIFT_RAIL_Z), "plastic_grey")
+        mb.cyl(0.013, 0.012, (x, -0.108, LIFT_RAIL_Z + 0.02), "brass", axis="y", n=10)
+        mb.box((0.06, 0.004, 0.022), (x, -0.107, LIFT_RAIL_Z - 0.032), "paper")
+    gx = LIFT_TERMS[4]
+    mb.box((0.13, 0.022, 0.035), (gx, -0.045, LIFT_RAIL_Z), "copper")                    # the ground bar
+    for dx in (-0.04, 0.0, 0.04):
+        mb.cyl(0.009, 0.012, (gx + dx, -0.06, LIFT_RAIL_Z), "brass", axis="y", n=8)
+    mb.box((0.18, 0.11, 0.30), (0.22, -0.08, 1.66), "black")                             # the disconnect
+    mb.box((0.14, 0.004, 0.05), (0.22, -0.137, 1.78), "paper")
+    mb.box((0.22, 0.12, 0.18), (-0.18, -0.085, 1.62), "plastic_grey")                    # the contactor
+    mb.box((0.16, 0.02, 0.06), (-0.18, -0.15, 1.62), "black")
+    for dx in (-0.06, 0.0, 0.06):
+        mb.cyl(0.008, 0.01, (-0.18 + dx, -0.148, 1.69), "brass", axis="y", n=8)
+        mb.seg((-0.18 + dx, -0.10, 1.53), (LIFT_TERMS[0] + 0.11 + dx, -0.06, LIFT_RAIL_Z + 0.34), 0.005, 0.005, "black", n=5)
+    mb.box((0.12, 0.09, 0.12), (0.0, -0.07, 1.62), "plastic_dark")                       # the relay that watches the phases
+    mb.cyl(0.006, 0.006, (0.03, -0.117, 1.65), "gunmetal", axis="y", n=8)
+    mb.cyl(0.045, 0.10, (LIFT_GLAND[0], LIFT_GLAND[1], 1.97), "gunmetal", n=14)          # the gland, and the conduit up from it
+    mb.cyl(0.032, 1.0, (LIFT_GLAND[0], LIFT_GLAND[1], 2.50), "gunmetal", n=12)
+    mb.cyl(0.026, 0.9, (0.39 + 0.45, -0.06, 1.75), "gunmetal", axis="x", n=10)           # and the one away to the motor
+    # what the last attempt did to it
+    mb.box((0.34, 0.003, 0.30), (0.0, -0.032, LIFT_RAIL_Z + 0.10), "black", rot=R(0, 12, 0))
+    mb.box((0.20, 0.003, 0.42), (0.26, -0.033, LIFT_RAIL_Z + 0.16), "black", rot=R(0, -20, 0))
+    mb.box((0.5, 0.2, 0.004), (0.05, -0.12, cz + 0.552), "black")
+    mb.box((0.30, 0.004, 0.14), (-0.16, -0.031, 1.02), "ammobox")
+    finish("lift_box", mb, bevel=0.004, smooth=40, default_scale=1.2)
+
+    mb = MB()   # the handle of the disconnect. Origin at its pivot; it sticks out along -Y.
+    mb.box((0.05, 0.09, 0.03), (0, -0.045, 0), "steel")
+    mb.box((0.07, 0.03, 0.05), (0, -0.10, 0), "lens")
+    finish("lift_handle", mb, bevel=0.004)
+
+
 arch()
 props()
 pickups()
@@ -1786,6 +1992,7 @@ cistern()
 deep()
 terminal()
 slide()
+seventeen()
 
 names = sorted(o.name for o in bpy.context.scene.objects)
 tris = sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in bpy.context.scene.objects)

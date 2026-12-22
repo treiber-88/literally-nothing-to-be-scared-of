@@ -39,6 +39,12 @@ public static class Kit
                         m.Emission = new Color(1.0f, 0.55f, 0.14f);
                         m.EmissionEnergyMultiplier = 3.0f;
                     }
+                    if (m.ResourceName.StartsWith("led_"))
+                    {
+                        m.EmissionEnabled = true;
+                        m.Emission = m.AlbedoColor;
+                        m.EmissionEnergyMultiplier = 3.5f;
+                    }
                     if (m.ResourceName == "tube")
                     {
                         m.EmissionEnabled = true;

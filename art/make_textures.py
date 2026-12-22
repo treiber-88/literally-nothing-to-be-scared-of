@@ -1160,6 +1160,173 @@ def make_odd():
     Image.fromarray((np.clip(out, 0, 1) * 255).astype(np.uint8), "RGBA").save(os.path.join(UI, "door_sign.png"))
 
 
+def sketch_wiring():
+    k = Sketch(seed=91)
+    # five wires down out of the conduit, and where each one lands
+    k.line([(150, 40), (450, 40)], w=5.0, passes=3)
+    k.line([(150, 40), (150, 78)], w=3.0)
+    k.line([(450, 40), (450, 78)], w=3.0)
+    xs = [110, 200, 290, 380, 490]
+    tops = [205, 255, 300, 345, 395]
+    names = ["L1", "L2", "L3", "N", ""]
+    wires = ["brown", "orange", "yellow", "grey", "green"]
+    for i, x in enumerate(xs):
+        k.curve(lambda t, i=i, x=x: (tops[i] + (x - tops[i]) * (3 * t * t - 2 * t * t * t), 78 + 300 * t), 0, 1, w=2.6, passes=2)
+        k.line([(x - 34, 378), (x + 34, 378), (x + 34, 440), (x - 34, 440), (x - 34, 378)], w=2.4)
+        k.ellipse(x, 409, 11, 11, w=2.0)
+        k.line([(x - 8, 409), (x + 8, 409)], w=2.0, passes=1)
+        k.text((x - 20, 448), names[i], 30)
+        k.text((x - 34 - (10 if i == 4 else 0), 300 - (i % 2) * 34), wires[i], 22)
+    # the mark for ground: three bars, each shorter
+    for j, half in enumerate((26, 17, 8)):
+        k.line([(490 - half, 462 + j * 13), (490 + half, 462 + j * 13)], w=3.0, passes=2)
+    k.text((96, 520), "B  O  Y   in that order", 30)
+    k.arrow((120, 506), (290, 506))
+    return k.mask()
+
+
+def make_seventeen():
+    """Level -17: what is on the monitors in the computer room. (The big screen is make_bigscreen.)"""
+    mono = ["consola.ttf", "cour.ttf", "lucon.ttf"]
+    W, H = 512, 288
+    rng = random.Random(1717)
+
+    def blank(tint):
+        im = Image.new("RGB", (W, H), tuple(int(c * 14) for c in tint))
+        return im, ImageDraw.Draw(im)
+
+    def done(im, name):
+        a = np.asarray(im).astype(np.float32) / 255.0
+        a = np.clip(a + gaussian_filter(a, (3, 3, 0)) * 0.5, 0, 1)             # the glow round anything lit
+        yy = np.arange(H, dtype=np.float32)[:, None, None]
+        a *= 0.90 + 0.10 * np.sin(yy * math.pi)                                # the rows of the panel
+        Image.fromarray((a * 255).astype(np.uint8)).save(os.path.join(UI, name))
+
+    green, cyan, amber, white, red = (90, 255, 140), (110, 220, 255), (255, 190, 70), (225, 230, 235), (255, 80, 70)
+    f12, f14, f22 = font(mono, 12), font(mono, 14), font(mono, 22)
+
+    # 1: a log that has been scrolling for a long time
+    im, d = blank((0.2, 1, 0.4))
+    lines = ["lift-ctl    phase monitor: NO SUPPLY", "lift-ctl    car at -17, doors closed", "cam-mux     cam01..08  carrier lost",
+             "cam-mux     cam19..25  carrier lost", "door-16     Locked() -> see file", "env         -17 air 11.2C  rh 71%",
+             "lift-ctl    retry in 600 s", "hvac        fan 3 bearing temp HIGH", "watch       no operator for 6204 d", "lift-ctl    phase monitor: NO SUPPLY",
+             "cam-mux     cam17 motion  (slide foot)", "store       /var/log 98% full", "lift-ctl    retry in 600 s", "watch       no operator for 6204 d",
+             "env         -17 air 11.2C  rh 72%", "lift-ctl    phase monitor: NO SUPPLY", "cam-mux     cam16 motion", "_"]
+    for i, ln in enumerate(lines):
+        d.text((10, 8 + i * 15), f"{3 + i // 7:02d}:{(i * 7) % 60:02d}:{(i * 23) % 60:02d}  {ln}", fill=red if "NO SUPPLY" in ln else green, font=f12)
+    done(im, "screen_1.png")
+
+    # 2: loads, as bars
+    im, d = blank((0.3, 0.8, 1))
+    d.text((12, 8), "POWER  BY  LEVEL      kW", fill=cyan, font=f14)
+    for i in range(10):
+        y = 34 + i * 24
+        v = [0.62, 0.55, 0.18, 0.71, 0.40, 0.33, 0.48, 0.52, 0.80, 0.07][i]
+        d.text((12, y), f"-{9 + i:02d}", fill=white, font=f14)
+        d.rectangle((56, y + 2, 56 + 380, y + 14), outline=(40, 90, 110))
+        d.rectangle((56, y + 2, 56 + int(380 * v), y + 14), fill=amber if v > 0.75 else cyan)
+        d.text((446, y), f"{v * 96:5.1f}", fill=white, font=f14)
+    done(im, "screen_2.png")
+
+    # 3: a plan of a level, with something marked on it
+    im, d = blank((0.2, 1, 0.5))
+    d.text((12, 8), "LEVEL -17   PLAN", fill=green, font=f14)
+    for (a, b, c, e) in ((40, 220, 480, 220), (40, 220, 40, 250), (480, 60, 480, 220), (80, 80, 160, 200), (220, 80, 340, 200), (380, 80, 470, 200)):
+        if a == c or b == e:
+            d.line((a, b, c, e), fill=green, width=2)
+        else:
+            d.rectangle((a, b, c, e), outline=green, width=2)
+    for x, y, col in ((120, 140, amber), (280, 140, cyan), (425, 140, cyan), (100, 60, red)):
+        d.ellipse((x - 5, y - 5, x + 5, y + 5), fill=col)
+    d.text((70, 204), "LIFT RM", fill=amber, font=f12)
+    d.text((232, 204), "THIS ROOM", fill=cyan, font=f12)
+    d.text((388, 204), "SERVERS", fill=cyan, font=f12)
+    d.text((112, 52), "LIFT  - NO POWER", fill=red, font=f12)
+    done(im, "screen_3.png")
+
+    # 4: three traces; one of them is flat
+    im, d = blank((0.3, 0.9, 1))
+    d.text((12, 8), "SUPPLY   L1   L2   L3      480 V", fill=cyan, font=f14)
+    for j, col in enumerate((amber, cyan, green)):
+        y0 = 80 + j * 70
+        d.line((10, y0, W - 10, y0), fill=(30, 60, 70))
+        pts = [(x, y0 - (0 if j == 2 else 26 * math.sin((x / 40.0) + j * 2.094)) + rng.uniform(-1, 1)) for x in range(10, W - 10, 3)]
+        d.line(pts, fill=col, width=2)
+    d.text((300, 232), "L3  0 V   OPEN", fill=red, font=f14)
+    done(im, "screen_4.png")
+
+    # 5: the doors, as a table
+    im, d = blank((0.9, 0.9, 1))
+    d.rectangle((0, 0, W, 26), fill=(30, 60, 110))
+    d.text((10, 5), "LEVEL   DOORS   SHUT   FORCED   LAST OPENED", fill=white, font=f14)
+    for i in range(10):
+        y = 34 + i * 24
+        if i % 2:
+            d.rectangle((0, y - 3, W, y + 19), fill=(16, 18, 24))
+        d.text((10, y), f" -{9 + i:02d}     {[41, 37, 12, 29, 22, 15, 9, 14, 5, 3][i]:3d}    {[17, 22, 9, 20, 22, 11, 8, 9, 2, 3][i]:3d}     {[2, 0, 1, 0, 0, 3, 1, 0, 0, 0][i]:2d}       {['today', 'today', '14 d', 'today', '3 d', 'today', 'today', 'today', 'today', 'never'][i]}", fill=amber if i == 9 else white, font=f14)
+    done(im, "screen_5.png")
+
+    # 6: nobody is logged in
+    im, d = blank((0.5, 0.6, 1))
+    d.rectangle((126, 84, 386, 204), outline=(120, 150, 200), width=2)
+    d.text((166, 100), "SESSION LOCKED", fill=white, font=f22)
+    d.text((150, 140), "user   j.petrov", fill=cyan, font=f14)
+    d.text((150, 164), "pass   ________", fill=cyan, font=f14)
+    d.text((148, 216), "locked for 6204 days", fill=(120, 130, 150), font=f12)
+    done(im, "screen_6.png")
+
+
+def make_bigscreen():
+    """The big screen in the computer room of -17: one camera for the way into each of the twenty-five levels.
+    Pictures of the ones that exist are taken in the game (run it with --shots=<...>/art/feeds) and kept in
+    art/feeds as feed_NN.png; a level with no picture gets no signal."""
+    mono = ["consolab.ttf", "consola.ttf", "courbd.ttf"]
+    TW, TH, COLS, ROWS = 400, 250, 7, 4
+    out = np.zeros((TH * ROWS, TW * COLS, 3), np.float32)
+    rng = np.random.default_rng(2525)
+    f20, f16, f40 = font(mono, 20), font(mono, 15), font(mono, 40)
+    for n in range(1, 26):
+        r, c = divmod(n - 1, COLS)
+        path = os.path.join(HERE, "feeds", f"feed_{n:02d}.png")
+        live = os.path.exists(path)
+        if live:
+            im = Image.open(path).convert("L").resize((TW, TH), Image.LANCZOS)
+            a = np.asarray(im).astype(np.float32) / 255.0
+            a = np.clip((a - 0.02) * 2.4, 0, 1) ** 0.8                           # a camera that sees better in the dark than you do
+            a = gaussian_filter(a, 0.7) + rng.normal(0, 0.035, a.shape)
+            tile_ = np.stack([a * 0.80, a * 0.95, a * 0.84], -1)
+        else:
+            a = np.clip(0.10 + rng.normal(0, 0.07, (TH, TW)), 0, 1)
+            a = a * (0.7 + 0.3 * np.sin(np.arange(TH)[:, None] * 0.9 + n))
+            tile_ = np.stack([a * 0.8, a * 0.85, a], -1)
+        yy = np.arange(TH, dtype=np.float32)[:, None, None]
+        tile_ = tile_ * (0.86 + 0.14 * np.sin(yy * math.pi * 0.5))
+        im = Image.fromarray((np.clip(tile_, 0, 1) * 255).astype(np.uint8))
+        d = ImageDraw.Draw(im)
+        d.rectangle((0, 0, TW - 1, TH - 1), outline=(8, 10, 9), width=3)
+        d.rectangle((8, 8, 118, 34), fill=(0, 0, 0))
+        d.text((14, 10), f"LVL -{n:02d}", fill=(235, 240, 235), font=f20)
+        d.text((TW - 86, 12), f"CAM {n:02d}", fill=(200, 210, 200), font=f16)
+        if live:
+            d.ellipse((14, TH - 28, 26, TH - 16), fill=(230, 40, 30))
+            d.text((32, TH - 30), "LIVE", fill=(230, 235, 230), font=f16)
+            d.text((TW - 150, TH - 30), f"03:{(n * 7) % 60:02d}:{(n * 13) % 60:02d} ENT", fill=(200, 210, 200), font=f16)
+        else:
+            box = d.textbbox((0, 0), "NO SIGNAL", font=f40)
+            d.text(((TW - box[2]) / 2, TH / 2 - 26), "NO SIGNAL", fill=(190, 195, 205), font=f40)
+        out[r * TH:(r + 1) * TH, c * TW:(c + 1) * TW] = np.asarray(im).astype(np.float32) / 255.0
+    # the last three places in the bottom row: what the board is, and (written on in the game) the state of the lift
+    im = Image.fromarray((out * 255).astype(np.uint8))
+    d = ImageDraw.Draw(im)
+    x0, y0 = TW * 4, TH * 3
+    d.rectangle((x0, y0, TW * COLS - 1, TH * ROWS - 1), fill=(6, 10, 14), outline=(8, 10, 9), width=3)
+    d.text((x0 + 24, y0 + 18), "ENTRANCES   LEVELS -01 TO -25", fill=(140, 220, 255), font=font(mono, 34))
+    d.text((x0 + 24, y0 + 64), "ONE CAMERA AT THE WAY IN TO EACH", fill=(120, 150, 170), font=f20)
+    d.line((x0 + 24, y0 + 100, TW * COLS - 24, y0 + 100), fill=(40, 70, 90), width=2)
+    d.text((x0 + 24, y0 + 116), "LIFT   -09 TO -18", fill=(200, 210, 215), font=font(mono, 30))
+    im.save(os.path.join(UI, "bigscreen.png"))
+
+
 def make_sixteen():
     """Level -16: the sum by the door to the slide, and the one word over each wall of lights."""
     def sayer(k):
@@ -1237,6 +1404,7 @@ SKETCHES = {
     "skull": sketch_skull,
     "gavel": sketch_gavel,
     "braces": sketch_braces,
+    "wiring": sketch_wiring,
 }
 
 BOOKS = [
@@ -1262,6 +1430,7 @@ BOOKS = [
     ("dontread", ["DON'T", "READ ME"], (0.45, 0.05, 0.05), "skull"),
     ("trial", ["THE COURT", "RECORD", "", "JUDGE RATTLES", "PRESIDING"], (0.16, 0.14, 0.26), "gavel"),
     ("csharp", ["C# CODE"], (0.07, 0.20, 0.10), "braces"),
+    ("electricity", ["ON", "ELECTRICITY"], (0.42, 0.30, 0.04), "wiring"),
 ]
 
 
@@ -1692,6 +1861,10 @@ if __name__ == "__main__":
         make_odd()
     if want("drawing") or want("sixteen"):
         make_sixteen()
+    if want("seventeen"):
+        make_seventeen()
+    if want("seventeen") or want("bigscreen"):
+        make_bigscreen()
     if want("drawing") or want("funny"):
         make_funny_gun()
     if want("small"):

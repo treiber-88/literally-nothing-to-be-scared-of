@@ -379,6 +379,7 @@ public partial class World : Node3D
         BuildSpawns();
         RouteCables();
         AddChild(new Slide());
+        AddChild(new LiftControl());
     }
 
     // ------------------------------------------------------------------ streaming
@@ -759,6 +760,7 @@ public partial class World : Node3D
 
         if (c == 'D')
         {
+            if (Lift.Doorway(key)) return;   // the recess in front of the elevator: its doors belong to the car
             bool ns = Map.DoorAxisNS(cx, cy, l);
             float yaw = ns ? 0 : Mathf.Pi / 2;
             Place(node, "doorwall", Vector3.Zero, yaw);
@@ -821,7 +823,7 @@ public partial class World : Node3D
             bool gallery = Map.Fold(c) == 'J';
             bool study = c == 'y';   // one lamp, over the desk, and it works
             // (the room at the top of the slide has one lamp, over the way onto it; the room at the bottom has no ceiling to hang one from)
-            bool lamp = c == 'u' ? false : c == 'z' ? key == Slide.TopCell + new Vector3I(0, -1, 0)
+            bool lamp = c == 'u' || c == 'e' || c == 'm' || c == 's' || c == 'l' ? false : c == 'z' ? key == Slide.TopCell + new Vector3I(0, -1, 0)
                 : study ? key == Deep.DeskCell : c == 'g' ? key == Odd.LampCell : c == 'w' ? Odd.WhiteLamp(cx, cy) : c != 'h' && ((cx + cy) % 2 == 0 || interview);
             if (lamp && c != 'o')
             {
@@ -913,6 +915,7 @@ public partial class World : Node3D
             AddBox(body, PropBox["table"], new Vector3(0, PropBox["table"].Y / 2, 0), Mathf.Pi / 2);
         }
         if (key == Deep.FireCell) node.AddChild(new Blaze { Layer = layer });
+        FurnishDeep(node, body, cx, cy, l, c, layer);
         // -16: the two walls of lights, and what was done to the ceiling over the crossing
         if (key == Sixteen.Across.cell) node.AddChild(new LightWall { Layer = layer, Position = new Vector3(0, 0, -Half + 0.12f) });
         if (key == Sixteen.Down.cell) node.AddChild(new LightWall { Down = true, Layer = layer, Position = new Vector3(-Half + 0.12f, 0, 0), Rotation = new Vector3(0, Mathf.Pi / 2, 0) });
@@ -1140,7 +1143,7 @@ public partial class World : Node3D
                 {
                     char c = Map.At(x, y, l);
                     var cell = new Vector3I(x, y, l);
-                    if (Map.Solid(c) || c == 'D' || Map.Stair(c) || c == 'z') continue;   // (z has no floor to leave anything on)
+                    if (Map.Solid(c) || c == 'D' || Map.Stair(c) || c == 'z' || c == 'e') continue;   // (z has no floor to leave anything on)
                     if (c == 'c')
                     {
                         var basis = new Basis(Vector3.Up, JailFrame(x, y, l));
@@ -1378,6 +1381,13 @@ public partial class World : Node3D
         // and at the foot of the slide
         Fixed("ammobox", new Vector3I(26, 18, 9), new Vector3(-0.7f, 0, 0.7f));
         Fixed("rounds", new Vector3I(28, 18, 9), new Vector3(0.6f, 0, 0.8f));
+        // -17: the book that says how the elevator's box should be, on a desk in the computer room; and a little to shoot with
+        Fixed("book_electricity", Seventeen.BookCell, Seventeen.BookAt);
+        Fixed("ammobox", new Vector3I(22, 20, 9), new Vector3(0.7f, 0, 0.8f));
+        Fixed("magazine", new Vector3I(4, 20, 9), new Vector3(-0.7f, 0, 0.7f));
+        Fixed("rounds", new Vector3I(10, 22, 9), new Vector3(0.3f, 0, 0.6f));
+        Fixed("bomb", new Vector3I(20, 22, 9), new Vector3(-0.2f, 0, -0.7f));
+        Fixed("rounds", new Vector3I(5, 19, 10), new Vector3(0.6f, 0, 0.2f));
         GD.Print($"World: {id} things to find, {Pistols()} of them pistols");
     }
 }

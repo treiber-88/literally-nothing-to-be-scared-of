@@ -5,7 +5,7 @@ using Godot;
 
 namespace Nothing;
 
-public enum GameState { Menu, Playing, Inspecting, Inventory, Reading, Paused, Map, Panel, Keypad, Computer }
+public enum GameState { Menu, Playing, Inspecting, Inventory, Reading, Paused, Map, Panel, Keypad, Computer, Wiring }
 
 public static class Game
 {
@@ -210,6 +210,7 @@ public partial class Main : Node3D
 
         Session = new Node3D { Name = "Session" };
         AddChild(Session);
+        Wiring.Reset();
         _world = new World();
         Session.AddChild(_world);
         if (data != null)
@@ -229,6 +230,7 @@ public partial class Main : Node3D
             _world.CodesOpen[Code.Script] = data.Code4;
             _world.CodesOpen[Code.Slide] = data.Code5;
             _world.Crossfire = data.Crossfire;
+            Wiring.Set(data.Lift);
             if (data.Script != null) _world.Script = data.Script;
             _world.Lines = data.Lines;
             _world.Fire = Mathf.Clamp(data.Fire, 0, 1);
@@ -377,6 +379,7 @@ public partial class Main : Node3D
         d.Code4 = _world.CodesOpen[Code.Script];
         d.Code5 = _world.CodesOpen[Code.Slide];
         d.Crossfire = _world.Crossfire;
+        d.Lift = Wiring.Code;
         d.Script = _world.Script == DoorScript.Original ? null : _world.Script;
         d.Lines = _world.Lines;
         d.Fire = _world.Fire;
@@ -405,7 +408,7 @@ public partial class Main : Node3D
             _hud.Flash("Only the host can save. This is their building.");
             return false;
         }
-        if (!_player.IsOnFloor() || _player.Riding)
+        if (!_player.IsOnFloor() || _player.Riding || Lift.Busy)
         {
             _hud.Flash("Not while falling.");
             return false;
@@ -621,6 +624,12 @@ public partial class Main : Node3D
     {
         // -17 is reached by the slide, and begins where it lets you off
         if (level == Slide.BottomCell.Z) return (Map.Center(Slide.BottomCell.X, Slide.BottomCell.Y, level) + new Vector3(-2.6f, 0, 2.6f), 180);
+        // and -18 by the elevator: you wake in the hall outside it
+        if (level > Slide.BottomCell.Z)
+        {
+            var (cab, dir) = Lift.Stops[^1];
+            return (Map.Center(cab.X + 2 * Map.Dirs[dir].X, cab.Y + 2 * Map.Dirs[dir].Y, level), 180);
+        }
         for (int l = level; l > 0; l--)
             foreach (var s in Map.StairTops)
                 if (s.Z == l - 1) return (Map.Center(s.X + 2, s.Y, l), -90);
@@ -636,10 +645,12 @@ public partial class Main : Node3D
         else if (Game.State == GameState.Panel) ClosePanel();
         else if (Game.State == GameState.Keypad) CloseKeypad();
         else if (Game.State == GameState.Computer) CloseComputer();
+        else if (Game.State == GameState.Wiring) CloseWiring();
         else if (Game.State == GameState.Reading) { CloseBook(); _justFound = true; EndInspect(); }
         else if (Game.State == GameState.Inspecting) { _justFound = true; EndInspect(); }
         if (_player.Gun.Drawn) _player.Gun.SetDrawn(false);
         Slide.I?.Stop();
+        Lift.Abort();
         var (wake, facing) = LevelStart(Map.LevelOf(_player.GlobalPosition.Y));
         _player.Teleport(wake, facing);
         _world.UpdateAround(_player.GlobalPosition, true);
@@ -777,6 +788,23 @@ public partial class Main : Node3D
         _world.CodesOpen[door] = true;
         Net.SendCode(door);
         _hud.Flash(door == Code.Slide ? "Nineteen across, and fifteen down. The bolts go back, and cold air comes up from under the door." : door == Code.Joke ? "Thirteen, and fourteen. It was written on the wall. The bolts go back anyway." : door == Code.Last ? "Fourteen, and eighteen. It counted them for him. The bolts go back." : "Seventeen, and seventeen. The bolts go back one after another.");
+    }
+
+    // ------------------------------------------------------------------ the elevator's supply box on -17
+    public void OpenWiring()
+    {
+        Game.State = GameState.Wiring;
+        _hud.MoveChild(_hud.Wires, -1);
+        _hud.Wires.Open();
+        Input.MouseMode = Input.MouseModeEnum.Visible;
+        Sfx.Flat("latch", -10f, 1.1f);
+    }
+
+    void CloseWiring()
+    {
+        _hud.Wires.Visible = false;
+        Game.State = GameState.Playing;
+        if (!_testing) Input.MouseMode = Input.MouseModeEnum.Captured;
     }
 
     // ------------------------------------------------------------------ the door to -16, and the machine that holds it
@@ -1034,6 +1062,10 @@ public partial class Main : Node3D
                 else if (key == Key.F8) _hud.Computer.Restore();
                 else handled = false;
                 break;
+            case GameState.Wiring:
+                if (key == Key.E || key == Key.Escape || key == Key.Tab) CloseWiring();
+                else if (!_hud.Wires.Key(key)) handled = false;
+                break;
             case GameState.Panel:
                 if (key == Key.E || key == Key.Escape || key == Key.Tab) ClosePanel();
                 else if (key >= Key.Key1 && key <= Key.Key6) ThrowBreaker((int)(key - Key.Key1));
@@ -1168,6 +1200,18 @@ public partial class Main : Node3D
         if (dir.EndsWith("deep"))
         {
             await RunDeepTest(dir);
+            GetTree().Quit();
+            return;
+        }
+        if (dir.EndsWith("seventeen"))
+        {
+            await RunSeventeenTest(dir);
+            GetTree().Quit();
+            return;
+        }
+        if (dir.EndsWith("feeds"))
+        {
+            await TakeFeeds(dir);
             GetTree().Quit();
             return;
         }
@@ -1759,6 +1803,187 @@ public partial class Main : Node3D
         var saved = Snapshot();
         bool below = Map.LevelOf(_player.GlobalPosition.Y) == 8 && _player.IsOnFloor();
         GD.Print($"TERM TEST: {(below && saved.Code4 && saved.Script == _world.Script ? "the stair goes down to -16, and the door and its file are saved" : "FAILED")}  level={Map.LevelOf(_player.GlobalPosition.Y)} pos={_player.GlobalPosition} saved={saved.Code4}");
+    }
+
+    /// <summary>
+    /// The pictures on the big screen of -17: what a camera at the way in to each level would see. Run with
+    /// --shots=(the repository)/art/feeds, then python art/make_textures.py bigscreen.
+    /// </summary>
+    async Task TakeFeeds(string dir)
+    {
+        float C = Map.Cell;
+        Turret.Blind = true;
+        _hud.Visible = false;
+        _player.Gun.Visible = false;
+        var views = new List<(int number, int level, float x, float z, float yaw, float pitch)> { (9, 0, 3 * C, 7 * C, -90, 2) };
+        foreach (var (number, level) in new[] { (10, 1), (11, 2), (12, 3), (13, 5), (14, 6), (15, 7), (16, 8) })
+        {
+            var top = Map.StairTops.First(t => t.Z == level - 1);
+            views.Add((number, level, (top.X + 2.6f) * C, top.Y * C, 90, 12));   // from the foot of the stair, looking back up it
+        }
+        views.Add((17, 9, 27 * C, 21.4f * C, 0, 2));
+        views.Add((18, 10, 5 * C, 18.7f * C, 0, 2));
+        foreach (var (number, level, x, z, yaw, pitch) in views)
+        {
+            Go(x, z, yaw, pitch, level, false);
+            await Frames(220);
+            await Shot(dir, $"feed_{number:00}");
+        }
+    }
+
+    /// <summary>Level -17: the computer room, the box, the elevator, and a ride down to -18 and up to -9.</summary>
+    async Task RunSeventeenTest(string dir)
+    {
+        const int L = Seventeen.Level;
+        float C = Map.Cell;
+        Turret.Blind = true;
+        Go(26 * C, 22 * C, 90, 0, L, false);
+        await Frames(300);
+        await Shot(dir, "a_main_hall");
+        Go(14 * C, 20.3f * C, 0, 4, L, false);
+        await Frames(200);
+        await Shot(dir, "b_computer_room");
+        Go(13.5f * C, 18.9f * C, 0, 8, L, false);
+        await Frames(40);
+        await Shot(dir, "c_big_screen");
+        Go(12.3f * C, 17.6f * C, 60, -6, L, false);
+        await Frames(40);
+        await Shot(dir, "d_desks");
+        var book = _world.Lying("book_electricity").FirstOrDefault();
+        bool aimedBook = false;
+        foreach (float pitch in new[] { -40f, -46f, -34f, -52f, -28f })
+        {
+            Go(15 * C - 0.5f, 19 * C + 1.35f, 0, pitch, L, false);
+            await Frames(12);
+            if (_player.Target is Pickup pk && pk.Spawn.Item == "book_electricity") { aimedBook = true; break; }
+        }
+        await Frames(30);
+        await Shot(dir, "e_book");
+        Go(21 * C, 20.2f * C, 0, 2, L, false);
+        await Frames(120);
+        await Shot(dir, "f_machines");
+        GD.Print($"SEVENTEEN TEST: {(book != null && book.Cell == Seventeen.BookCell && aimedBook && Items.Books.ContainsKey("electricity") ? "the book is on a desk in the computer room, where it can be picked up" : "FAILED")}  book={(book == null ? "none" : book.Cell.ToString())} aimed={aimedBook}");
+
+        // the elevator room: a dead button, and the box
+        Go(6.4f * C, 19.6f * C, 20, 2, L, false);
+        await Frames(200);
+        await Shot(dir, "g_elevator_room");
+        var doors = Lift.Frame(Lift.Home);
+        bool onButton = false;
+        foreach (float pitch in new[] { -16f, -20f, -24f, -28f, -12f })
+        {
+            var stand = doors * new Vector3(0.85f, 0, 2.85f);
+            _player.Teleport(stand, 0, pitch);
+            await Frames(8);
+            if (_player.Target is LiftButton) { onButton = true; break; }
+        }
+        _player.Target?.Interact(_player);
+        await Frames(30);
+        bool dead = Lift.Open < 0 && !Lift.Busy && !Wiring.Powered;
+        var hall9 = Lift.Frame(0) * new Vector3(0, 0, 6);
+        bool barred = Lift.Locked(Lift.Home, doors * new Vector3(0, 0, 6)) && Lift.Locked(0, hall9) && !Lift.Locked(Lift.Home, doors * new Vector3(0, 0, 2));
+        Go(3.98f * C, 18 * C, 90, -8, L, false);
+        await Frames(40);
+        await Shot(dir, "h_box");
+        bool aimedBox = _player.Target is WiringBox;
+        _player.Target?.Interact(_player);
+        await Frames(10);
+        bool opened = Game.State == GameState.Wiring;
+        await Shot(dir, "i_wiring_found");
+        GD.Print($"SEVENTEEN TEST: {(onButton && dead && barred && aimedBox && opened ? "without power the gates are locked and the call button does nothing; the box opens" : "FAILED")}  button={onButton} dead={dead} barred={barred} box={aimedBox} opened={opened}");
+
+        // as found: a phase hanging loose
+        Game.Health = 100;
+        _hud.Wires.Key(Key.Space);
+        await Frames(5);
+        bool tripped = !Wiring.Closed && Game.Health < 100;
+        // every wire in its place but two phases crossed
+        Game.Health = 100;
+        foreach (var (wire, at) in new[] { (Key.Key1, Key.Key7), (Key.Key2, Key.Key6), (Key.Key3, Key.Key8), (Key.Key4, Key.Key9), (Key.Key5, Key.Key0) })
+        {
+            _hud.Wires.Key(wire);
+            _hud.Wires.Key(at);
+        }
+        _hud.Wires.Key(Key.Space);
+        await Frames(5);
+        bool backwards = Wiring.Closed && !Wiring.Powered && Game.Health >= 100;
+        await Shot(dir, "j_wiring_crossed");
+        // moving a wire while it is live
+        _hud.Wires.Key(Key.Key1);
+        _hud.Wires.Key(Key.Key6);
+        bool shocked = Game.Health < 100 && Wiring.At[Wiring.Brown] == Wiring.L2;
+        Game.Health = 100;
+        _hud.Wires.Key(Key.Space);
+        _hud.Wires.Key(Key.Key1);
+        _hud.Wires.Key(Key.Key6);
+        _hud.Wires.Key(Key.Key2);
+        _hud.Wires.Key(Key.Key7);
+        _hud.Wires.Key(Key.Space);
+        await Frames(5);
+        bool right = Wiring.Powered && Game.Health >= 100;
+        await Shot(dir, "k_wiring_right");
+        // and the same order begun one place along, which a motor cannot tell from the first
+        _hud.Wires.Key(Key.Space);
+        foreach (var (wire, at) in new[] { (Key.Key3, Key.Key6), (Key.Key1, Key.Key7), (Key.Key2, Key.Key8) })
+        {
+            _hud.Wires.Key(wire);
+            _hud.Wires.Key(at);
+        }
+        _hud.Wires.Key(Key.Space);
+        bool shifted = Wiring.Powered && Wiring.At[Wiring.Brown] == Wiring.L2 && Wiring.At[Wiring.Yellow] == Wiring.L1;
+        int code = Wiring.Code;
+        Wiring.Set(Wiring.Found);
+        Wiring.Set(code);
+        bool kept = Wiring.Powered && Wiring.Code == code && !Lift.Locked(Lift.Home, doors * new Vector3(0, 0, 6)) && !Lift.Locked(0, hall9);
+        CloseWiring();
+        GD.Print($"SEVENTEEN TEST: {(tripped && backwards && shocked && right && shifted && kept ? "a loose phase trips it and hurts; crossed phases run it backwards; a live wire bites; the right order runs, begun at any terminal" : "FAILED")}  tripped={tripped} backwards={backwards} shocked={shocked} right={right} shifted={shifted} kept={kept}");
+        await Frames(30);
+        Go(5.1f * C, 18 * C, 90, -4, L, false);
+        await Frames(30);
+        await Shot(dir, "l_box_after");
+
+        // the elevator, now that it has power: called, ridden down to -18, and then up to -9
+        Lift.Call(Lift.Home);
+        await Until(() => Lift.Open == Lift.Home, 8);
+        await Frames(110);
+        Go(5.6f * C, 18.4f * C, 10, 2, L, false);
+        await Frames(30);
+        await Shot(dir, "m_doors_open");
+        _player.Teleport(doors * new Vector3(0.2f, 0.02f, -0.6f), 180, -4);
+        await Frames(30);
+        await Shot(dir, "n_inside");
+        _player.Teleport(doors * new Vector3(-0.5f, 0.02f, 0.1f), 150, -6);
+        await Frames(20);
+        await Shot(dir, "n2_buttons");
+        _player.Teleport(doors * new Vector3(0, 0.02f, -0.3f), 180, 0);
+        Lift.Press(9);
+        await Frames(140);
+        await Shot(dir, "o_doors_shut");
+        await Until(() => Lift.Rides == 1, 20);
+        bool down = Map.LevelOf(_player.GlobalPosition.Y) == 10 && Lift.Inside(9, _player.GlobalPosition);
+        await Frames(150);
+        await Shot(dir, "p_eighteen");
+        Input.ActionPress("forward");
+        await Until(() => Map.CellOf(_player.GlobalPosition).Y >= 17, 6);
+        Input.ActionRelease("forward");
+        var out18 = Map.CellOf(_player.GlobalPosition);
+        // up to the top: a different wall of the building, so the way out of the car is a different way
+        _player.Teleport(Lift.Frame(9) * new Vector3(0, 0.02f, -0.3f), 180, 0);
+        await Frames(20);
+        Lift.Press(0);
+        await Until(() => Lift.Rides == 2, 30);
+        bool up = Map.LevelOf(_player.GlobalPosition.Y) == 0 && Lift.Inside(0, _player.GlobalPosition);
+        await Frames(150);
+        await Shot(dir, "q_nine");
+        Input.ActionPress("forward");
+        await Until(() => Map.CellOf(_player.GlobalPosition).X <= 11, 6);
+        Input.ActionRelease("forward");
+        var out9 = Map.CellOf(_player.GlobalPosition);
+        await Frames(20);
+        Go(10.6f * C, 22 * C + 0.3f, -90, 2, 0, false);
+        await Frames(60);
+        await Shot(dir, "r_nine_outside");
+        GD.Print($"SEVENTEEN TEST: {(down && out18.Y >= 17 && up && out9.X <= 11 ? "rode down to -18 and walked out; rode up to -9 and walked out of that one too" : "FAILED")}  down={down} out18={out18} up={up} out9={out9} rides={Lift.Rides}");
     }
 
     /// <summary>Level -16: the shooting at the crossing, the lights, the second tripod, the door, and the slide to the bottom.</summary>

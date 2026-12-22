@@ -19,6 +19,7 @@ public partial class Hud : CanvasLayer
     PanelView _panel;
     public KeypadView Keypad;
     public TerminalView Computer;
+    public WiringView Wires;
     float _flashTime, _age, _titleAge;
     PanelContainer _award;
     Label _awardName, _awardWhat;
@@ -153,6 +154,9 @@ void fragment() {
         Computer = Anchored(new TerminalView { MouseFilter = Control.MouseFilterEnum.Stop }, 0, 0, 1, 1);
         Computer.Visible = false;
         AddChild(Computer);
+        Wires = Anchored(new WiringView { MouseFilter = Control.MouseFilterEnum.Stop }, 0, 0, 1, 1);
+        Wires.Visible = false;
+        AddChild(Wires);
 
         _paused = Text(0, 0.25f, 1, 0.75f, 24, pale, Serif);
         _paused.Text = "Paused";

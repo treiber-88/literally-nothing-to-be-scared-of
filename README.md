@@ -1,6 +1,6 @@
 # literally-nothing-to-be-scared-of
 
-First-person game set in an underground prison that only feels endless: levels -9, -10, (past the lasers) -11, -12 under its flooded cistern, the laboratory on -13, -14 under that, -15, -16, and the beginning of -17 at the bottom of a long slide, joined otherwise by staircases. Godot 4.8 (.NET) with C#.
+First-person game set in an underground prison that only feels endless: levels -9, -10, (past the lasers) -11, -12 under its flooded cistern, the laboratory on -13, -14 under that, -15, -16, -17 at the bottom of a long slide, and the beginning of -18, joined by staircases and, once it has power, an elevator. Godot 4.8 (.NET) with C#.
 
 ## Running it (Windows 10/11, 64-bit)
 
@@ -39,7 +39,9 @@ Bottom left of the screen: a life bar, and the rounds in the pistol and spare.
 
 Level -16 starts with a hall that another hall crosses. The first time you come near the crossing, people at both ends of the other hall are shooting at each other across it; when you get there both ends are empty and there are holes in the ceiling. There are guns on most of the ceilings, a second tripod in the long room on the east side (smaller, to fit under a ceiling; the same music), and a good deal more ammunition than on any level above. The last door wants a number. The writing by it says across + down = code, and two walls on the level have rows of small lights with one of those words beside each.
 
-Behind that door is the slide: a steel trough that winds round a column for seventeen turns and sixty-eight metres. You get on by walking onto it and you get off at the bottom, on -17. On the way down somebody shoots at you several times and misses, and in five rooms that open off the shaft there are dark figures fighting who do not look round. Level -17 is, so far, the room the slide lets you off in and a hall.
+Behind that door is the slide: a steel trough that winds round a column for seventeen turns and sixty-eight metres. You get on by walking onto it and you get off at the bottom, on -17. On the way down somebody shoots at you several times and misses, and in five rooms that open off the shaft there are dark figures fighting who do not look round.
+
+Off the main hall of -17 are three rooms. The computer room is lined with desks and monitors, and on its far wall is a big screen with a camera on the entrance of every level from -1 to -25; most of them have no signal. The elevator room holds the elevator, which stops at every level from -9 to -18. On each of those levels the way in to it is behind a barred gate with an electric lock, and neither the gates nor the car have power: the supply box on the wall of the elevator room has been pulled apart. It is a 480 volt three-phase supply, five wires and five terminals. Look in the box with **E**; click a wire and then a terminal (or **1**-**5** for a wire, **6 7 8 9 0** for a terminal, **X** to let it hang), and **Space** throws the disconnect. Wrong wiring trips, runs the motor backwards, or worse, and the box says which; wires moved while the disconnect is closed are live. *On Electricity*, on a desk in the computer room, says what goes where and why. With power the gates open on every level and the car can be called and ridden, down to -18, which so far is a hall.
 
 ## Achievements
 
