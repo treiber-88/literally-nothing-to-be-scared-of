@@ -266,8 +266,39 @@ public static class Map
         "################################", // 25
     };
 
-    /// <summary>What there is of -16 so far: the foot of the stair, and a hall.</summary>
+    /// <summary>Level -16: two halls that cross, guns on most of the ceilings, a long room with a tripod in it, and behind that the slide. z is the room the slide leaves from: it has no floor of its own.</summary>
     static readonly string[] Level16 =
+    {
+        "################################", //  0
+        "################################", //  1
+        "##############..........########", //  2  the north hall
+        "#############c.###D####.########", //  3
+        "#############c.#MMMMMM#.########", //  4  cells / the mess
+        "########AAAAAc.#MMMMMM#.#qqqqqq#", //  5  armoury / the long room, with the tripod at the north end of it
+        "########AAAAAc.#MMMMMM#.#qqqqqq#", //  6
+        "########AAAAAc.#MMMMMM#.#qqqqqq#", //  7
+        "########AAAAAc.#MMMMMM#.#qqqqqq#", //  8
+        "##########D###.###D####.#qqqqqq#", //  9
+        "###^^...................Dqqqqqq#", // 10  foot of the stair from -15; the first hall, crossed at x = 14
+        "##########D###.###D####.#qqqqqq#", // 11
+        "########SSSSSc.#BBBBBB#.#qqqqqq#", // 12  stores / boilers
+        "########SSSSSc.#BBBBBB#.#qqqqqq#", // 13
+        "########SSSSSc.#BBBBBB#.#qqqqqq#", // 14
+        "########SSSSSc.#BBBBBB#.###D####", // 15  the door with the pad on it
+        "#############c.#BBBBBB#.##zzz###", // 16  the room the slide goes down out of
+        "#############c.###D####.##zzz###", // 17
+        "##############..........##zzz###", // 18  the south hall
+        "##################D#############", // 19
+        "################KKKKKK##########", // 20  kennels
+        "################KKKKKK##########", // 21
+        "################KKKKKK##########", // 22
+        "################################", // 23
+        "################################", // 24
+        "################################", // 25
+    };
+
+    /// <summary>What there is of -17 so far. u is the foot of the slide: it has no ceiling, only the shaft.</summary>
+    static readonly string[] Level17 =
     {
         "################################", //  0
         "################################", //  1
@@ -275,30 +306,30 @@ public static class Map
         "################################", //  3
         "################################", //  4
         "################################", //  5
-        "#############.##################", //  6
-        "#############.##################", //  7
-        "#############.##################", //  8
-        "#############.##################", //  9
-        "###^^.........##################", // 10  foot of the stair from -15
-        "#############.##################", // 11
-        "#############.##################", // 12
-        "#############.##################", // 13
-        "#############.##################", // 14
+        "################################", //  6
+        "################################", //  7
+        "################################", //  8
+        "################################", //  9
+        "################################", // 10
+        "################################", // 11
+        "################################", // 12
+        "################################", // 13
+        "################################", // 14
         "################################", // 15
-        "################################", // 16
-        "################################", // 17
-        "################################", // 18
-        "################################", // 19
-        "################################", // 20
-        "################################", // 21
-        "################################", // 22
+        "##########################uuu###", // 16  the foot of the slide: open to the shaft above it
+        "##########################uuu###", // 17
+        "##########################uuu###", // 18
+        "###########################D####", // 19  the way on
+        "###########################.####", // 20
+        "###########################.####", // 21
+        "##################..........####", // 22  as far as it goes yet
         "################################", // 23
         "################################", // 24
         "################################", // 25
     };
 
-    public static readonly string[][] Levels = { Level9, Level10, Level11, Level12a, Level12, Level13, Level14, Level15, Level16 };
-    public static readonly string[] Names = { "LEVEL  \u22129", "LEVEL  \u221210", "LEVEL  \u221211", "LEVEL  \u221212  \u00b7  THE GALLERY", "LEVEL  \u221212", "LEVEL  \u221213  \u00b7  LABORATORY", "LEVEL  \u221214", "LEVEL  \u221215", "LEVEL  \u221216" };
+    public static readonly string[][] Levels = { Level9, Level10, Level11, Level12a, Level12, Level13, Level14, Level15, Level16, Level17 };
+    public static readonly string[] Names = { "LEVEL  \u22129", "LEVEL  \u221210", "LEVEL  \u221211", "LEVEL  \u221212  \u00b7  THE GALLERY", "LEVEL  \u221212", "LEVEL  \u221213  \u00b7  LABORATORY", "LEVEL  \u221214", "LEVEL  \u221215", "LEVEL  \u221216", "LEVEL  \u221217" };
     public const int W = 32, H = 26;
     public static int LevelCount => Levels.Length;
 
@@ -328,8 +359,18 @@ public static class Map
     public static char Fold(char c) => c == 'j' ? 'J' : c;
     public static bool Room(char c) => c != '#' && c != '.' && c != 'D' && c != 'c' && !Stair(c);
 
-    public static float FloorY(int l) => -l * Drop;
-    public static int LevelOf(float y) => Mathf.Clamp(Mathf.FloorToInt((-y + Drop / 2) / Drop), 0, Levels.Length - 1);
+    /// <summary>The last level that is simply 4 m under the one before. Below it is the slide, which goes down as far as this many more levels would.</summary>
+    public const int SlideLevel = 8, SlideGap = 16;
+
+    public static float FloorY(int l) => -(l <= SlideLevel ? l : l + SlideGap) * Drop;
+
+    /// <summary>Which level a height belongs to. All the way down the slide you are still on the level you left.</summary>
+    public static int LevelOf(float y)
+    {
+        int k = Mathf.FloorToInt((-y + Drop / 2) / Drop);
+        if (k > SlideLevel) k = k <= SlideLevel + SlideGap ? SlideLevel : k - SlideGap;
+        return Mathf.Clamp(k, 0, Levels.Length - 1);
+    }
     public static Vector3 Center(int x, int y, int l) => new(x * Cell, FloorY(l), y * Cell);
     public static Vector2I CellOf(Vector3 p) => new(Mathf.FloorToInt(p.X / Cell + 0.5f), Mathf.FloorToInt(p.Z / Cell + 0.5f));
 

@@ -17,7 +17,7 @@ public partial class Turret : Node3D
 {
     public const int FullHp = 3, BigHp = 12;
     /// <summary>The tripod in the cistern: the same thing, larger in every way.</summary>
-    public bool Big => Id == World.BigTurret;
+    public bool Big => World.IsBig(Id);
     float Range => Big ? 30f : 17f;
     float Turn => Big ? 1.5f : 2.3f;
 

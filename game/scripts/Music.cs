@@ -54,12 +54,15 @@ public partial class Music : Node
         _chase.Play();
     }
 
-    /// <summary>Is the player where the tripod is: on the gallery, or on the cistern floor under it?</summary>
+    /// <summary>Is the player where a tripod is, and is it alive: the cistern (gallery or floor), or the long room of -16?</summary>
     static bool WithTripod()
     {
         var player = Player.I;
         var world = World.I;
         if (player == null || world == null) return false;
+        // the second one, in the long room of -16
+        bool second = !(world.TurretHp.TryGetValue(World.BigTurret2, out int hp2) && hp2 <= 0);
+        if (second && Sixteen.InLongRoom(player.GlobalPosition)) return true;
         if (world.TurretHp.TryGetValue(World.BigTurret, out int hp) && hp <= 0) return false;
         int level = Map.LevelOf(player.GlobalPosition.Y);
         if (level == Cistern.Top) return true;

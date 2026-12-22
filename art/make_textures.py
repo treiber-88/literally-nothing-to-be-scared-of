@@ -1160,6 +1160,40 @@ def make_odd():
     Image.fromarray((np.clip(out, 0, 1) * 255).astype(np.uint8), "RGBA").save(os.path.join(UI, "door_sign.png"))
 
 
+def make_sixteen():
+    """Level -16: the sum by the door to the slide, and the one word over each wall of lights."""
+    def sayer(k):
+        def say(x, y, s, size):
+            for dx, dy in ((0, 0), (1.5, 1.0)):
+                k.text((x + dx, y + dy), s, size)
+        return say
+
+    k = Sketch(seed=81)
+    say = sayer(k)
+    say(110, 110, "across", 120)
+    say(250, 235, "+", 110)
+    say(150, 330, "down", 120)
+    k.line([(70, 470), (530, 462)], w=6.0, passes=3, jit=3.0)
+    say(120, 478, "= code", 104)
+    _wall_ink(k, 600, 81, "drawing_sum.png")
+
+    k = Sketch(seed=83)
+    say = sayer(k)
+    say(60, 200, "across", 150)
+    k.line([(70, 380), (530, 372)], w=6.0, passes=3, jit=3.0)
+    k.line([(530, 372), (470, 336)], w=6.0, passes=3, jit=3.0)
+    k.line([(530, 372), (474, 414)], w=6.0, passes=3, jit=3.0)
+    _wall_ink(k, 600, 83, "drawing_across.png")
+
+    k = Sketch(seed=85)
+    say = sayer(k)
+    say(90, 120, "down", 170)
+    k.line([(300, 320), (306, 540)], w=6.0, passes=3, jit=3.0)
+    k.line([(306, 540), (262, 480)], w=6.0, passes=3, jit=3.0)
+    k.line([(306, 540), (348, 478)], w=6.0, passes=3, jit=3.0)
+    _wall_ink(k, 600, 85, "drawing_down.png")
+
+
 def make_fur():
     """The rabbit on -15: off-white fur that has not been washed in a long time, and the paler fur of its front."""
     S = 512
@@ -1656,6 +1690,8 @@ if __name__ == "__main__":
         make_fur()
     if want("drawing") or want("odd"):
         make_odd()
+    if want("drawing") or want("sixteen"):
+        make_sixteen()
     if want("drawing") or want("funny"):
         make_funny_gun()
     if want("small"):

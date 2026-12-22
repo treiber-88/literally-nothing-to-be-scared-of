@@ -98,6 +98,7 @@ flat_mat("casing", (0.33, 0.31, 0.25), 0.0, 0.55)
 flat_mat("keys", (0.20, 0.19, 0.16), 0.0, 0.6)
 flat_mat("screen", (0.004, 0.012, 0.006), 0.0, 0.10, emission=((0.10, 0.55, 0.22), 0.5))
 flat_mat("lens", (0.25, 0.01, 0.01), 0.0, 0.15, emission=((1.0, 0.06, 0.03), 5.0))
+flat_mat("pilot", (0.95, 0.55, 0.12), 0.0, 0.25, emission=((1.0, 0.55, 0.12), 4.0))
 # the six circuits out of the breaker box; game/scripts/Power.cs uses the same colours
 CABLES = [(0.55, 0.03, 0.02), (0.75, 0.55, 0.03), (0.04, 0.14, 0.60), (0.04, 0.38, 0.09), (0.75, 0.75, 0.70), (0.33, 0.07, 0.50)]
 for i, c in enumerate(CABLES):
@@ -1496,6 +1497,284 @@ def terminal():
     finish("terminal", mb, bevel=0.003, smooth=40, default_scale=1.2)
 
 
+# ------------------------------------------------------------------ the slide under -16
+# All of these numbers are also in game/scripts/Slide.cs: change one, change the other.
+SL_RC, SL_HALF, SL_SHAFT, SL_COL = 2.7, 0.62, 3.5, 0.5        # centre line of the trough, half its width, the shaft, the column
+SL_K = 4.0 / (2 * math.pi)                                    # metres down for each radian round: 4 m a turn
+SL_DROP, SL_END_H = 68.0, 0.15                                # floor of -16 to floor of -17; how high the trough ends above that floor
+SL_T0, SL_EIN, SL_EOUT, SL_RUN = -0.5, 0.6, math.pi / 2, 1.6   # where it starts (flat), how long it takes to tip over, to level out, and the run-off
+SL_D = SL_DROP - SL_END_H
+SL_T1 = (SL_D - SL_K * SL_EOUT / 2) / SL_K + SL_EIN / 2
+SL_TE = SL_T1 + SL_EOUT
+SL_SEGS, SL_ROW = 48, 0.5                                     # the shaft wall is made of panels this many round and this tall
+SL_ROOMS = ((2, 1.9), (5, 4.4), (8, 0.9), (11, 3.4), (14, 5.6))   # the rooms off it: which turn, and how far round
+
+
+def sl_y(th):
+    """Height of the trough's floor (0 at the floor of -16, going down) when you are th radians round."""
+    if th <= 0:
+        return 0.0
+    if th < SL_EIN:
+        return -SL_K * th * th / (2 * SL_EIN)
+    if th <= SL_T1:
+        return -SL_K * (th - SL_EIN / 2)
+    if th < SL_TE:
+        u = th - SL_T1
+        return -(SL_K * (SL_T1 - SL_EIN / 2) + SL_K * (u - u * u / (2 * SL_EOUT)))
+    return -SL_D
+
+
+def sl_pt(r, th, z):
+    """Blender point at radius r, th radians round from north going east, height z. (Godot: x = r sin, z = -r cos.)"""
+    return Vector((r * math.sin(th), r * math.cos(th), z))
+
+
+def sl_room(turn, phi):
+    """The opening of one room: first and last panel round the shaft, and the height of its floor."""
+    c = round(phi / (2 * math.pi / SL_SEGS))
+    floor = math.floor((sl_y(2 * math.pi * turn + c * 2 * math.pi / SL_SEGS) + 0.95 - 1.45) / SL_ROW) * SL_ROW
+    return c - 3, c + 3, floor
+
+
+def slide():
+    seg = 2 * math.pi / SL_SEGS
+
+    def rz(th):
+        return R(0, 0, math.degrees(math.pi / 2 - th))        # local x points outward at th
+
+    # ---- the trough: one length of sheet steel all the way down, round a column
+    mb = MB()
+
+    def section(th, grow=0.0, d=0.0):
+        """The U of the trough where you are th round (d: metres along the run-off after the end)."""
+        ho_f = 1.0
+        if th < 0.15:
+            ho_f = 0.11
+        elif th < 0.7:
+            ho_f = 0.11 + 0.89 * (th - 0.15) / 0.55
+        hi_f = 1.0
+        if d > 0:
+            hi_f = ho_f = 1 - 0.85 * d / SL_RUN
+        g = grow
+        prof = []
+        for s, h, side in (
+                (-0.62 + 0, 0.36, -1), (-0.62, 0.10, -1), (-0.52, 0.0, 0), (0.52, 0.0, 0), (0.62, 0.10, 1), (0.62, 0.36, 1),
+                (0.62, 0.385, 1), (0.68, 0.385, 1), (0.68, 0.33, 1), (0.65, 0.33, 1), (0.65, 0.085, 1), (0.535, -0.03, 0),
+                (-0.535, -0.03, 0), (-0.65, 0.085, -1), (-0.65, 0.33, -1), (-0.68, 0.33, -1), (-0.68, 0.385, -1), (-0.62, 0.385, -1)):
+            f = ho_f if side > 0 else hi_f if side < 0 else 1.0
+            hh = h * f if h > 0 else h
+            # the flange at a joint is the same shape a little larger
+            if g:
+                s += g * (1 if s > 0 else -1) * (1 if abs(s) > 0.6 else 0.3)
+                hh += g * (1 if hh > 0.2 else -1 if hh <= 0.0 else 0)
+            prof.append((s, hh))
+        if d > 0:
+            base = sl_pt(SL_RC, SL_TE, sl_y(SL_TE)) + Vector((math.cos(SL_TE), -math.sin(SL_TE), 0)) * d
+            o = Vector((math.sin(SL_TE), math.cos(SL_TE), 0))
+            return [tuple(base + o * s + Vector((0, 0, h))) for s, h in prof]
+        z = sl_y(th)
+        return [tuple(sl_pt(SL_RC + s, th, z + h)) for s, h in prof]
+
+    steps = int((SL_TE - SL_T0) / (2 * math.pi / 64)) + 1
+    rings = [section(SL_T0 + (SL_TE - SL_T0) * i / steps) for i in range(steps + 1)]
+    rings += [section(SL_TE, d=SL_RUN * i / 6) for i in range(1, 7)]
+    mb.loft(rings, "steel")
+    # the joints: a flange round it every eighth of a turn, bolted
+    k = 1
+    while k * math.pi / 4 < SL_TE - 0.1:
+        th = k * math.pi / 4
+        mb.loft([section(th - 0.012, grow=0.022), section(th + 0.012, grow=0.022)], "bars")
+        z = sl_y(th)
+        for s in (-0.30, 0.0, 0.30):
+            mb.cyl(0.012, 0.05, sl_pt(SL_RC + s, th, z - 0.045), "gunmetal", axis="x", n=6, rot=rz(th + math.pi / 2))
+        k += 1
+    # the back of it, where you get on, and the plate from the ledge across to it
+    mb.box((1.36, 0.03, 0.40), sl_pt(SL_RC, SL_T0, 0.185), "steel", rot=rz(SL_T0))
+    plate = []
+    for i in range(9):
+        th = SL_T0 + (0.62 - SL_T0) * i / 8
+        plate.append([tuple(sl_pt(SL_RC + 0.64, th, sl_y(th) * 0 + 0.012)), tuple(sl_pt(SL_SHAFT + 0.12, th, 0.012)),
+                      tuple(sl_pt(SL_SHAFT + 0.12, th, -0.02)), tuple(sl_pt(SL_RC + 0.64, th, -0.02))])
+    mb.loft(plate[:3], "plate")
+    # the column, with a collar and an arm out to the trough every quarter turn
+    mb.cyl(SL_COL, SL_DROP + 3.0, (0, 0, 3.0 - (SL_DROP + 3.0) / 2), "locker", n=24)
+    k = 1
+    while k * math.pi / 2 < SL_TE - 0.2:
+        th = k * math.pi / 2
+        z = sl_y(th) - 0.03
+        mb.cyl(SL_COL + 0.05, 0.16, (0, 0, z - 0.07), "bars", n=24)
+        mb.box((SL_RC - 0.60 - SL_COL, 0.09, 0.11), sl_pt((SL_COL + SL_RC - 0.60) / 2, th, z - 0.055), "bars", rot=rz(th))
+        mb.box((0.10, 1.22, 0.012), sl_pt(SL_RC, th, z - 0.006), "bars", rot=rz(th + math.pi / 2))      # the saddle under the sheet
+        mb.seg(sl_pt(SL_COL, th, z - 0.95), sl_pt(SL_RC - 0.75, th, z - 0.10), 0.03, 0.03, "bars", n=8)
+        mb.cyl(SL_COL + 0.04, 0.10, (0, 0, z - 0.95), "bars", n=24)
+        k += 1
+    # a lamp on the column every turn, facing the way you have just come from
+    for n_turn in range(17):
+        th = 2 * math.pi * n_turn + math.pi
+        z = sl_y(th) + 2.0
+        mb.box((0.16, 0.10, 0.22), sl_pt(SL_COL + 0.04, th, z), "gunmetal", rot=rz(th + math.pi / 2))
+        mb.ball((0.05, 0.06, 0.085), sl_pt(SL_COL + 0.10, th, z), "pilot", n=10, rings=7)
+        for dz in (-0.05, 0.0, 0.05):
+            mb.box((0.15, 0.012, 0.012), sl_pt(SL_COL + 0.155, th, z + dz), "bars", rot=rz(th + math.pi / 2))
+        mb.seg(sl_pt(SL_COL + 0.02, th, z + 0.11), sl_pt(SL_COL + 0.02, th, z + 1.2), 0.012, 0.012, "black", n=6)
+
+    def uv_trough(co, n):
+        a = math.atan2(co.x, co.y)
+        guess = -co.z / SL_K + SL_EIN / 2
+        th = a + 2 * math.pi * round((guess - a) / (2 * math.pi))
+        r = math.hypot(co.x, co.y)
+        return (th * SL_RC / 1.5, (r - SL_RC + (co.z - sl_y(th))) / 1.5)
+
+    finish("slide", mb, uv={"steel": uv_trough, "locker": uv_tube(3, 1 / 2.0)}, smooth=50, default_scale=1.5, fix_normals=True)
+
+    # ---- the shaft: 64 m of poured wall, with five rooms opening off it
+    mb = MB()
+    rows = int((SL_DROP - 3.0 - 1.0) / SL_ROW)                 # from under the slab at the top to the ceiling of -17
+    top = -1.0
+    rooms = [sl_room(t, p) for t, p in SL_ROOMS]
+
+    def open_at(i, zc):
+        for a0, a1, fl in rooms:
+            if fl <= zc <= fl + 2.5 and (a0 <= i < a1 or a0 <= i - SL_SEGS < a1 or a0 <= i + SL_SEGS < a1):
+                return True
+        return False
+
+    b = len(mb.v)
+    for j in range(rows + 1):
+        for i in range(SL_SEGS):
+            mb.v.append(sl_pt(SL_SHAFT, i * seg, top - j * SL_ROW))
+    wall = mb.mi("wall_b")
+    for j in range(rows):
+        for i in range(SL_SEGS):
+            if open_at(i, top - (j + 0.5) * SL_ROW):
+                continue
+            i2 = (i + 1) % SL_SEGS
+            mb.f.append([b + j * SL_SEGS + i, b + (j + 1) * SL_SEGS + i, b + (j + 1) * SL_SEGS + i2, b + j * SL_SEGS + i2])
+            mb.m.append(wall)
+    # a steel band where each lift of concrete met the next
+    for j in range(0, rows, 8):
+        z = top - j * SL_ROW
+        ring = [[tuple(sl_pt(SL_SHAFT - 0.03, i * seg, z + dz)) for i in range(SL_SEGS)] for dz in (0.05, -0.05)]
+        bb = len(mb.v)
+        for rr in ring:
+            mb.v.extend(Vector(q) for q in rr)
+        km = mb.mi("bars")
+        for i in range(SL_SEGS):
+            if open_at(i, z + 0.01) or open_at(i, z - 0.01):
+                continue
+            i2 = (i + 1) % SL_SEGS
+            mb.f.append([bb + i, bb + SL_SEGS + i, bb + SL_SEGS + i2, bb + i2])
+            mb.m.append(km)
+    # the rooms: a floor, a ceiling, three walls, and the thickness of the shaft wall round the opening
+    for a0, a1, fl in rooms:
+        phi = (a0 + a1) / 2 * seg
+        o = Vector((math.sin(phi), math.cos(phi), 0))
+        tv = Vector((math.cos(phi), -math.sin(phi), 0))
+        near, far, half, high = 3.55, 8.0, 2.2, 2.5
+
+        def P(oo, tt, zz):
+            return tuple(o * oo + tv * tt + Vector((0, 0, fl + zz)))
+        mb.quad([P(near, -half, 0), P(near, half, 0), P(far, half, 0), P(far, -half, 0)], "floor")
+        mb.quad([P(near, -half, high), P(far, -half, high), P(far, half, high), P(near, half, high)], "ceiling")
+        mb.quad([P(far, -half, 0), P(far, half, 0), P(far, half, high), P(far, -half, high)], "wall_c")
+        mb.quad([P(near, -half, 0), P(far, -half, 0), P(far, -half, high), P(near, -half, high)], "wall_a")
+        mb.quad([P(near, half, 0), P(near, half, high), P(far, half, high), P(far, half, 0)], "wall_a")
+        # the reveal: from each panel edge of the opening back to the room
+        for i in range(a0, a1):
+            p0, p1 = sl_pt(SL_SHAFT, i * seg, 0), sl_pt(SL_SHAFT, (i + 1) * seg, 0)
+            t0, t1 = p0.dot(tv), p1.dot(tv)
+            mb.quad([(p0.x, p0.y, fl), (p1.x, p1.y, fl), P(near, t1, 0), P(near, t0, 0)], "floor")
+            mb.quad([(p0.x, p0.y, fl + high), P(near, t0, high), P(near, t1, high), (p1.x, p1.y, fl + high)], "ceiling")
+        for i, sgn in ((a0, 1), (a1, -1)):
+            p = sl_pt(SL_SHAFT, i * seg, 0)
+            t = p.dot(tv)
+            q = [(p.x, p.y, fl), P(near, t, 0), P(near, t, high), (p.x, p.y, fl + high)]
+            mb.quad(q if sgn > 0 else q[::-1], "wall_a")
+            # and the bit of front wall you can see past the corner
+            q = [P(near, t, 0), P(near, -half * sgn, 0), P(near, -half * sgn, high), P(near, t, high)]
+            mb.quad(q if sgn > 0 else q[::-1], "wall_a")
+        # a rail across the opening, because somebody once thought of it
+        for zz in (0.55, 1.05):
+            for i in range(a0, a1):
+                mb.seg(sl_pt(SL_SHAFT + 0.05, i * seg, fl + zz), sl_pt(SL_SHAFT + 0.05, (i + 1) * seg, fl + zz), 0.022, 0.022, "bars", n=6)
+        for i in (a0, (a0 + a1) // 2, a1):
+            mb.seg(sl_pt(SL_SHAFT + 0.05, i * seg, fl), sl_pt(SL_SHAFT + 0.05, i * seg, fl + 1.05), 0.025, 0.025, "bars", n=6)
+
+    def uv_shaft(co, n):
+        r = math.hypot(co.x, co.y)
+        if r > SL_SHAFT + 0.2 and abs(n.z) < 0.5:
+            return ((co.x * n.y - co.y * n.x) / 3.0, co.z / 3.0)      # a room wall: true scale along it
+        return ((math.atan2(co.x, co.y) / (2 * math.pi)) % 1.0 * 7.0, co.z / 3.0)
+    uv_shaft.wrap = 7.0
+
+    import bmesh
+    obj = finish("shaft", mb, uv={"wall_a": uv_shaft, "wall_b": uv_shaft, "wall_c": uv_shaft}, smooth=50, default_scale=1 / 2.0)
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.0004)
+    bm.to_mesh(obj.data)
+    bm.free()
+
+    # ---- the slab the shaft goes through: 9 m square, a metre thick, with a round hole. Used at the top and at the bottom.
+    mb = MB()
+    n = SL_SEGS
+
+    def edge(th):
+        sx, cy = math.sin(th), math.cos(th)
+        m = 4.5 / max(abs(sx), abs(cy))
+        return (sx * m, cy * m)
+    for i in range(n):
+        a, a2 = i * seg, (i + 1) * seg
+        c0, c1 = sl_pt(SL_SHAFT, a, 0), sl_pt(SL_SHAFT, a2, 0)
+        e0, e1 = edge(a), edge(a2)
+        mb.quad([(c0.x, c0.y, 0), (e0[0], e0[1], 0), (e1[0], e1[1], 0), (c1.x, c1.y, 0)], "floor")
+        mb.quad([(c0.x, c0.y, -1), (c1.x, c1.y, -1), (e1[0], e1[1], -1), (e0[0], e0[1], -1)], "ceiling")
+        mb.quad([(c0.x, c0.y, 0), (c1.x, c1.y, 0), (c1.x, c1.y, -1), (c0.x, c0.y, -1)], "wall_b")
+    obj = finish("shaft_slab", mb, uv={"wall_b": uv_shaft}, smooth=50, default_scale=1 / 1.5)
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.0004)
+    bm.to_mesh(obj.data)
+    bm.free()
+
+    # ---- the railing round the hole at the top, with the gap in it where you get on
+    mb = MB()
+    rr = SL_SHAFT + 0.06
+    posts = [i for i in range(n) if not (i * seg > 2 * math.pi - 0.70 or i * seg < 0.72)]
+    for i in posts:
+        if i % 2 == 0 or i in (posts[0], posts[-1]):
+            mb.seg(sl_pt(rr, i * seg, 0), sl_pt(rr, i * seg, 1.08), 0.024, 0.024, "bars", n=8)
+            mb.cyl(0.05, 0.012, sl_pt(rr, i * seg, 0.006), "bars", n=8)
+    for a, b2 in zip(posts, posts[1:]):
+        for zz in (0.55, 1.08):
+            mb.seg(sl_pt(rr, a * seg, zz), sl_pt(rr, b2 * seg, zz), 0.02 if zz < 1 else 0.026, 0.02 if zz < 1 else 0.026, "bars", n=8)
+        mb.box((0.012, seg * rr + 0.01, 0.10), sl_pt(rr, (a + 0.5) * seg, 0.05), "bars", rot=rz((a + 0.5) * seg))   # a kick plate
+    finish("slide_rail", mb, smooth=50, default_scale=1.5)
+
+    # ---- the two walls of lights: nineteen in a row, fifteen in a column. Origin on the floor at the wall face.
+    for name, count, down in (("lights_across", 19, False), ("lights_down", 15, True)):
+        mb = MB()
+        pitch = 0.13
+        if down:
+            zs = [2.55 - i * pitch for i in range(count)]
+            xs = [0.0] * count
+            mb.box((0.085, 0.04, pitch * (count - 1) + 0.16), (0, -0.02, (zs[0] + zs[-1]) / 2), "locker")
+            mb.seg((0, -0.03, zs[0] + 0.07), (0, -0.03, 2.98), 0.011, 0.011, "bars", n=8)
+        else:
+            xs = [(i - (count - 1) / 2) * pitch for i in range(count)]
+            zs = [1.55] * count
+            mb.box((pitch * (count - 1) + 0.16, 0.04, 0.085), (0, -0.02, 1.55), "locker")
+            mb.seg((xs[-1] + 0.06, -0.03, 1.55), (xs[-1] + 0.14, -0.03, 1.55), 0.011, 0.011, "bars", n=8)
+            mb.seg((xs[-1] + 0.14, -0.03, 1.55), (xs[-1] + 0.14, -0.03, 2.98), 0.011, 0.011, "bars", n=8)
+            for zz in (1.9, 2.5):
+                mb.box((0.04, 0.008, 0.016), (xs[-1] + 0.14, -0.012, zz), "bars")
+        for x, z in zip(xs, zs):
+            mb.cyl(0.030, 0.016, (x, -0.048, z), "gunmetal", axis="y", n=12)
+            mb.cyl(0.021, 0.012, (x, -0.060, z), "bars", axis="y", n=12)
+            mb.ball((0.017, 0.017, 0.017), (x, -0.064, z), "pilot", n=10, rings=7)
+        finish(name, mb, bevel=0.0015, smooth=50, default_scale=1.5)
+
+
 arch()
 props()
 pickups()
@@ -1506,6 +1785,7 @@ power()
 cistern()
 deep()
 terminal()
+slide()
 
 names = sorted(o.name for o in bpy.context.scene.objects)
 tris = sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in bpy.context.scene.objects)

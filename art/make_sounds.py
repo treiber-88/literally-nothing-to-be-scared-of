@@ -1241,8 +1241,51 @@ def make_chase():
     write_stereo("chase_music", out[0], out[1], 0.88)
 
 
+def make_slide():
+    """The slide under -16: sheet steel under you going by, the joints in it, and what is fired at you on the way down."""
+    r = np.random.default_rng(1616)
+    # the ride: a loop of rumble, the ring of the sheet, and air
+    n = int(4.0 * SR)
+    low = shaped_noise(n, lambda f: np.exp(-((np.log(f / 110)) ** 2) / 0.9), 311)
+    ring = sum(shaped_noise(n, lambda f, c=c: np.exp(-((f - c) / (c * 0.035)) ** 2), 320 + i) * a
+               for i, (c, a) in enumerate(((412.0, 1.0), (655.0, 0.7), (1130.0, 0.5), (1790.0, 0.3))))
+    air = shaped_noise(n, lambda f: np.exp(-((np.log(f / 1900)) ** 2) / 1.6), 333)
+    tt = np.arange(n) / SR
+    wob = 0.8 + 0.2 * np.sin(2 * np.pi * tt / 4.0 * 3)          # whole cycles, so it still loops
+    write("slide_loop", low * 0.9 + ring * 0.5 * wob + air * 0.35, 0.8)
+    # a joint between two lengths of it
+    for i in range(2):
+        m = int(0.35 * SR)
+        x = modes([300 + 40 * i, 540 + 30 * i, 910, 1480, 2300], [0.07, 0.05, 0.04, 0.025, 0.015], [1, 0.7, 0.5, 0.35, 0.2], 0.35)
+        x += bp(r.standard_normal(m), 500, 5000) * env(m, 0.0005, 0.01) * 0.8
+        x += np.sin(2 * np.pi * (70 + 40 * np.exp(-np.arange(m) / SR / 0.02)) * np.arange(m) / SR) * np.exp(-np.arange(m) / SR / 0.05) * 0.9
+        write(f"slide_clack_{i + 1}", x * np.minimum(np.arange(m) / (0.0008 * SR), 1), 0.85)
+    # a round going past your head
+    for i in range(2):
+        m = int(0.32 * SR)
+        k = np.arange(m) / m
+        centre = 4200 - 3000 * k ** (0.7 + 0.2 * i)
+        ph = 2 * np.pi * np.cumsum(centre) / SR
+        x = bp(r.standard_normal(m), 900, 7000) * (0.5 + 0.5 * np.sin(ph)) * np.sin(np.pi * k) ** 1.5
+        crack = hp(r.standard_normal(m), 2500) * np.exp(-np.arange(m) / SR / 0.004) * 1.5
+        write(f"whizz_{i + 1}", x + crack, 0.85)
+    # and one that comes off the steel
+    for i in range(2):
+        m = int(0.9 * SR)
+        tm = np.arange(m) / SR
+        f = (2900 - 500 * i) * (1 - 0.35 * (1 - np.exp(-tm / 0.25)))
+        ph = 2 * np.pi * np.cumsum(f) / SR
+        x = (np.sin(ph) + 0.4 * np.sin(2.7 * ph)) * np.exp(-tm / 0.22) * (1 + 0.3 * np.sin(2 * np.pi * 31 * tm))
+        x += bp(r.standard_normal(m), 1500, 8000) * np.exp(-tm / 0.012) * 1.2
+        write(f"ricochet_{i + 1}", wet(x, IR_ROOM, 0.3, 0.6), 0.85)
+
+
 if __name__ == "__main__":
     import sys
+    if "slide" in sys.argv[1:]:
+        make_slide()
+        print("slide done")
+        sys.exit()
     if "music" in sys.argv[1:]:
         make_battle()
         make_chase()
@@ -1263,4 +1306,5 @@ if __name__ == "__main__":
     make_intro()
     make_battle()
     make_chase()
+    make_slide()
     print("done ->", os.path.abspath(OUT), len(os.listdir(OUT)), "files")

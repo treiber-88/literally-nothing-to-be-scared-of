@@ -8,8 +8,8 @@ namespace Nothing;
 /// </summary>
 public static class Code
 {
-    public static readonly Vector3I[] DoorCells = { new(24, 21, 5), new(20, 20, 6), new(24, 11, 7), new(2, 10, 7) };
-    public static readonly string[] First = { "17", "14", "13", "" }, Second = { "17", "18", "14", "" };
+    public static readonly Vector3I[] DoorCells = { new(24, 21, 5), new(20, 20, 6), new(24, 11, 7), new(2, 10, 7), new(27, 15, 8) };
+    public static readonly string[] First = { "17", "14", "13", "", "19" }, Second = { "17", "18", "14", "", "15" };
     public static Vector3I DoorCell => DoorCells[0];
     /// <summary>The door that stands open until something goes through it and shuts it.</summary>
     public const int Last = 1;
@@ -17,6 +17,8 @@ public static class Code
     public const int Joke = 2;
     /// <summary>The one on -15 with no pad at all: it does what the file on the computer beside it says (see Terminal).</summary>
     public const int Script = 3;
+    /// <summary>The last door of -16, with the slide behind it: the lights across, and the lights down.</summary>
+    public const int Slide = 4;
     /// <summary>Where that something waits: a recess off the long hall.</summary>
     public static readonly Vector3I Alcove = new(16, 19, 6);
 }

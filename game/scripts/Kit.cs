@@ -33,6 +33,12 @@ public static class Kit
                 if (mi.Mesh.SurfaceGetMaterial(i) is BaseMaterial3D m)
                 {
                     m.TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic;
+                    if (m.ResourceName == "pilot")
+                    {
+                        m.EmissionEnabled = true;
+                        m.Emission = new Color(1.0f, 0.55f, 0.14f);
+                        m.EmissionEnergyMultiplier = 3.0f;
+                    }
                     if (m.ResourceName == "tube")
                     {
                         m.EmissionEnabled = true;

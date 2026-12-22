@@ -41,7 +41,8 @@ public partial class MapView : Control
             ['I'] = "Laboratory", ['A'] = "Armoury", ['F'] = "Plant", ['P'] = "Pumps", ['y'] = "Study",
         },
         new() { ['w'] = "The white room", ['g'] = "Do not enter", ['S'] = "Stores", ['E'] = "Evidence" },
-        new(),
+        new() { ['A'] = "Armoury", ['M'] = "Mess", ['S'] = "Stores", ['B'] = "Boilers", ['K'] = "Kennels", ['q'] = "The long room", ['z'] = "The slide" },
+        new() { ['u'] = "The slide" },
     };
 
     static readonly Color Ink = new(0.15f, 0.10f, 0.06f);

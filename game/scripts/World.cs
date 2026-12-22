@@ -66,8 +66,14 @@ public partial class World : Node3D
         new(28, 16, 6), new(28, 7, 6), new(22, 12, 6), new(16, 7, 6), new(4, 7, 6), new(10, 3, 6), new(8, 12, 6), new(22, 3, 6),
         // level -15, past the long hall
         new(20, 2, 7), new(10, 2, 7), new(6, 6, 7), new(6, 12, 7), new(13, 14, 7),
+        // level -16: the halls, two of the rooms, and last the second tripod
+        new(14, 4, 8), new(14, 16, 8), new(19, 2, 8), new(23, 6, 8), new(23, 14, 8), new(19, 18, 8), new(19, 10, 8), new(18, 6, 8), new(18, 14, 8),
+        new(28, 6, 8),
     };
     public const int BigTurret = 8;
+    /// <summary>The tripod in the long room of -16. It is the same machine, made to fit under a ceiling.</summary>
+    public static readonly int BigTurret2 = Array.IndexOf(TurretCells, Sixteen.TripodCell);
+    public static bool IsBig(int turret) => turret == BigTurret || turret == BigTurret2;
     /// <summary>Where somebody has scratched the tripod on a wall: the cell, and which of its sides (N E S W).</summary>
     public static readonly (Vector3I cell, int dir, string picture)[] Drawings =
     {
@@ -79,11 +85,13 @@ public partial class World : Node3D
         (new(21, 5, 6), 0, "funny"),
         // -15: the number, on the wall beside the door it opens, and the three pictures in the white room
         (new(25, 12, 7), 3, "code"), (new(11, 10, 7), 2, "chimera"), (new(15, 10, 7), 2, "ifshot"), (new(19, 10, 7), 2, "rabbit"),
+        // -16: what the door to the slide wants, on the wall beside it
+        (new(28, 14, 8), 2, "sum"),
     };
     /// <summary>How big each of those is on its wall, and how high its middle is.</summary>
     static (float size, float height) DrawingPlace(string picture) => picture switch
     {
-        "funny" => (2.7f, 1.55f), "arrow" => (2.4f, 2.15f), "ifshot" => (2.9f, 1.5f), "chimera" or "rabbit" => (2.6f, 1.55f), "code" => (1.9f, 1.5f),
+        "funny" => (2.7f, 1.55f), "arrow" => (2.4f, 2.15f), "ifshot" => (2.9f, 1.5f), "chimera" or "rabbit" => (2.6f, 1.55f), "code" => (1.9f, 1.5f), "sum" => (1.45f, 2.0f),
         _ => (1.5f, 1.45f),
     };
     /// <summary>The coded doors that have been given their numbers: the one to -14, and the one to -15.</summary>
@@ -93,6 +101,8 @@ public partial class World : Node3D
     public bool Sealed;
     /// <summary>On -15: the man has been thrown out of the DO NOT ENTER door and it has shut; and the one behind it has been shot.</summary>
     public bool Punched, GuardDead;
+    /// <summary>On -16: whoever was shooting across the first hall has done it, and gone.</summary>
+    public bool Crossfire;
     /// <summary>The file on the computer by the door to -16, as whoever was last at the keyboard left it.</summary>
     public string Script = DoorScript.Original;
     /// <summary>The three lines in the plant room of -14 (one bit each, set is open), how much of the hall is alight, and how full the room is.</summary>
@@ -368,6 +378,7 @@ public partial class World : Node3D
         I = this;
         BuildSpawns();
         RouteCables();
+        AddChild(new Slide());
     }
 
     // ------------------------------------------------------------------ streaming
@@ -420,8 +431,17 @@ public partial class World : Node3D
                     if (Cistern.Near(key, c2, level, 12) && !_cells.ContainsKey(key) && !_pending.Contains(key)) _pending.Add(key);
                 }
         }
+        // and, most of the way down the slide, the place it comes out
+        bool landing = Slide.I != null && level == Sixteen.Level && Slide.I.NearBottom(pos);
+        if (landing)
+            for (int dy = -6; dy <= 6; dy++)
+                for (int dx = -6; dx <= 6; dx++)
+                {
+                    var key = new Vector3I(Slide.BottomCell.X + dx, Slide.BottomCell.Y + dy, Slide.BottomCell.Z);
+                    if (Map.InBounds(key.X, key.Y) && !_cells.ContainsKey(key) && !_pending.Contains(key)) _pending.Add(key);
+                }
         _pending.Sort((a, b) => Dist(b, c).CompareTo(Dist(a, c)));   // nearest last
-        foreach (var key in _cells.Keys.Where(k => k.Z == level ? Dist(k, c) > Radius + 2 : !(NearStair(k, c2, level, 11) || Cistern.Near(k, c2, level, 14))).ToList())
+        foreach (var key in _cells.Keys.Where(k => k.Z == level ? Dist(k, c) > Radius + 2 : !(NearStair(k, c2, level, 11) || Cistern.Near(k, c2, level, 14) || (landing && k.Z == Slide.BottomCell.Z))).ToList())
         {
             _cells[key].QueueFree();
             _cells.Remove(key);
@@ -487,7 +507,8 @@ public partial class World : Node3D
         uint own = MaskOr(StairMask(cx, cy, l), l);
         _layer = own;
 
-        bool pit = c == 'j';   // the air over the cistern: no floor here, the one 4 m down belongs to the level below
+        bool cistern = c == 'j';   // the air over the cistern: no floor here, the one 4 m down belongs to the level below
+        bool pit = cistern || c == 'z';   // nor in the room the slide leaves from: its floor is the slab the shaft goes through
         if (!Map.Solid(c))
         {
             bool tank = Deep.TankCell(cx, cy, l), ramp = Deep.RampCell(cx, cy, l);
@@ -512,9 +533,9 @@ public partial class World : Node3D
                 if (!Map.Stair(c) && !pit) Place(node, "floor", new Vector3(0, -sunk, 0), (Map.Hash(cx, cy, l, 1) % 4) * Mathf.Pi / 2, false);
                 if (c != 'v' && !pit) AddBox(body, new Vector3(3, 0.5f, 3), new Vector3(0, -0.25f - sunk, 0));
             }
-            if (c != '^' && c != 'o') Place(node, "ceiling", Vector3.Zero, 0, false);
+            if (c != '^' && c != 'o' && c != 'u') Place(node, "ceiling", Vector3.Zero, 0, false);
         }
-        if (pit) BuildPit(node, body, cx, cy, l);
+        if (cistern) BuildPit(node, body, cx, cy, l);
         if (c == 'v' && Map.At(cx - 1, cy, l) != 'v') BuildStairs(node, body);
 
         BuildEdge(node, body, cx, cy, l, 0);
@@ -541,6 +562,7 @@ public partial class World : Node3D
         new(9, 8, 5), new(20, 8, 5), new(20, 20, 5), new(9, 20, 5), new(28, 22, 6),
         new(28, 12, 6), new(16, 3, 6), new(4, 12, 6), new(16, 12, 6),
         new(25, 16, 7), new(25, 5, 7), new(12, 2, 7), new(6, 10, 7), new(18, 14, 7),
+        new(14, 2, 8), new(23, 2, 8), new(14, 18, 8), new(23, 18, 8), new(9, 10, 8), new(21, 10, 8),
     };
     /// <summary>Every one of these still waiting to be picked up, anywhere.</summary>
     public List<Spawn> Lying(string item) => _spawns.Values.SelectMany(list => list).Where(s => s.Item == item && !Taken.Contains(s.Id)).ToList();
@@ -722,6 +744,8 @@ public partial class World : Node3D
         if (l == Odd.Level && x == Odd.HallX && y >= 3) return y == 19 || y == 10 ? 0 : y == 13 || y == 4 ? 1 : -1;
         // the hall to the door of -16: one lamp on the way, a bad one at the door, and the screen does the rest
         if (l == Odd.Level && x <= 5) return x == 4 ? 0 : x == 1 && y == 10 ? 1 : -1;
+        // the crossing on -16 is lit, so that what happens there can be seen from down the hall
+        if (l == Sixteen.Level && x == Sixteen.Cross.X && y == Sixteen.Cross.Y) return 0;
         if (Map.Mod3(x + 2 * y) != 0) return -1;
         if (l == Map.StartCell.Z && x == Map.StartCell.X && y == Map.StartCell.Y + 1) return 1;   // the lamp outside your cell stutters
         float r = Map.Rand(x, y, l, 3);
@@ -796,17 +820,20 @@ public partial class World : Node3D
             bool interview = c == 'N' && centre;
             bool gallery = Map.Fold(c) == 'J';
             bool study = c == 'y';   // one lamp, over the desk, and it works
-            bool lamp = study ? key == Deep.DeskCell : c == 'g' ? key == Odd.LampCell : c == 'w' ? Odd.WhiteLamp(cx, cy) : c != 'h' && ((cx + cy) % 2 == 0 || interview);
+            // (the room at the top of the slide has one lamp, over the way onto it; the room at the bottom has no ceiling to hang one from)
+            bool lamp = c == 'u' ? false : c == 'z' ? key == Slide.TopCell + new Vector3I(0, -1, 0)
+                : study ? key == Deep.DeskCell : c == 'g' ? key == Odd.LampCell : c == 'w' ? Odd.WhiteLamp(cx, cy) : c != 'h' && ((cx + cy) % 2 == 0 || interview);
             if (lamp && c != 'o')
             {
                 float r = Map.Rand(cx, cy, l, 3);
                 int state = l == 0 ? (r < 0.42f ? 0 : r < 0.60f ? 1 : 2) : (r < 0.22f ? 0 : r < 0.42f ? 1 : 2);
-                if (study || c == 'g' || c == 'w') state = 0;
+                if (c == 'q') state = r < 0.45f ? 0 : r < 0.75f ? 1 : 2;   // the long room is lit well enough to be shot in
+                if (study || c == 'g' || c == 'w' || c == 'z') state = 0;
                 if (interview) state = Math.Min(state, 1);   // the one lamp over the table always works, more or less
                 if (gallery) state = (cx + cy) % 4 != 0 ? 2 : c == 'J' ? 0 : 1;   // a few lamps still work in the cistern. Something wants to see.
                 node.AddChild(new Lamp { State = state, Mask = LayerOf(l), Position = new Vector3(0, 3, 0) });
             }
-            if (c == 'J' && (cx == 17 || cx == 23) && (cy == 13 || cy == 19))
+            if ((c == 'J' && (cx == 17 || cx == 23) && (cy == 13 || cy == 19)) || Array.IndexOf(Sixteen.Columns, key) >= 0)
             {
                 // a column at each corner of the gallery: the only cover there is
                 Place(node, "pillar", Vector3.Zero);
@@ -886,6 +913,12 @@ public partial class World : Node3D
             AddBox(body, PropBox["table"], new Vector3(0, PropBox["table"].Y / 2, 0), Mathf.Pi / 2);
         }
         if (key == Deep.FireCell) node.AddChild(new Blaze { Layer = layer });
+        // -16: the two walls of lights, and what was done to the ceiling over the crossing
+        if (key == Sixteen.Across.cell) node.AddChild(new LightWall { Layer = layer, Position = new Vector3(0, 0, -Half + 0.12f) });
+        if (key == Sixteen.Down.cell) node.AddChild(new LightWall { Down = true, Layer = layer, Position = new Vector3(-Half + 0.12f, 0, 0), Rotation = new Vector3(0, Mathf.Pi / 2, 0) });
+        if (key == Sixteen.Cross && Crossfire) Sixteen.BuildHoles(node, layer);
+        if (l == Sixteen.Level && cx == Sixteen.Cross.X && (cy == Sixteen.North + 1 || cy == Sixteen.South - 1))
+            Place(node, "casings", new Vector3(0.4f, 0, cy < 10 ? -0.6f : 0.6f), cy, false);
         if (key == Deep.PoolCell) node.AddChild(new Pool { Layer = layer, Position = new Vector3(Half, 0, Half) });
         if (key == Deep.ManifoldCell) node.AddChild(new Manifold { Layer = layer, Position = new Vector3(0, 0, -Half + 0.12f) });
         if (l == Deep.Level && c == 'I') Scorch(node, cx, cy, l, layer);
@@ -907,6 +940,8 @@ public partial class World : Node3D
         int turret = Array.IndexOf(TurretCells, key);
         if (turret == BigTurret)
             node.AddChild(new Turret { Id = turret, Layer = layer, Rotation = new Vector3(0, Mathf.Pi / 2, 0) });   // it faces the way you come in
+        else if (turret == BigTurret2)
+            node.AddChild(new Turret { Id = turret, Layer = layer, Rotation = new Vector3(0, Mathf.Pi * 0.75f, 0), Scale = Vector3.One * 0.74f });   // three-quarters the size: there is a ceiling
         else if (turret >= 0)
             node.AddChild(new Turret { Id = turret, Layer = layer, Position = new Vector3(0, 3, HallLamp(cx, cy, l) >= 0 ? 0.95f : 0) });
 
@@ -1043,7 +1078,7 @@ public partial class World : Node3D
     {
         var result = new List<Prop>();
         char c = Map.At(x, y, l);
-        if (!RoomProps.TryGetValue(c, out var options) || Nothing.Deep.Sunk(x, y, l)) return result;   // nothing stands in the tank
+        if (!RoomProps.TryGetValue(c, out var options) || Nothing.Deep.Sunk(x, y, l) || Sixteen.KeptClear(x, y, l)) return result;   // nothing stands in the tank, or in front of the lights
 
         if (IsCentre(x, y, l))
         {
@@ -1105,7 +1140,7 @@ public partial class World : Node3D
                 {
                     char c = Map.At(x, y, l);
                     var cell = new Vector3I(x, y, l);
-                    if (Map.Solid(c) || c == 'D' || Map.Stair(c)) continue;
+                    if (Map.Solid(c) || c == 'D' || Map.Stair(c) || c == 'z') continue;   // (z has no floor to leave anything on)
                     if (c == 'c')
                     {
                         var basis = new Basis(Vector3.Up, JailFrame(x, y, l));
@@ -1314,6 +1349,35 @@ public partial class World : Node3D
         for (int i = 0; i < 2; i++) Put("bomb", s => Odder(s) && In(s, "SE"));
         Put("can", s => Odder(s) && Jail(s));
         Put("chunk", s => Odder(s) && HallS(s) && s.Cell.X != Odd.HallX);
+        // level -16: more of everything, because there is more up there to use it on
+        AddSlots(8);
+        bool Six(Slot s) => s.Cell.Z == 8;
+        for (int i = 0; i < 4; i++) Put("ammobox", s => Six(s) && s.Zone == 'A');
+        for (int i = 0; i < 3; i++) Put("magazine", s => Six(s) && s.Zone == 'A');
+        for (int i = 0; i < 3; i++) Put("riflemag", s => Six(s) && s.Zone == 'A');
+        Put("pistol", s => Six(s) && s.Zone == 'A');
+        for (int i = 0; i < 3; i++) Put("ammobox", s => Six(s) && In(s, "SM"));
+        for (int i = 0; i < 3; i++) Put("magazine", s => Six(s) && In(s, "SMB"));
+        for (int i = 0; i < 2; i++) Put("riflemag", s => Six(s) && In(s, "SK"));
+        for (int i = 0; i < 9; i++) Put("rounds", s => Six(s) && HallS(s));
+        for (int i = 0; i < 4; i++) Put("rounds", s => Six(s) && Jail(s));
+        for (int i = 0; i < 3; i++) Put("magazine", s => Six(s) && Jail(s));
+        for (int i = 0; i < 3; i++) Put("bomb", s => Six(s) && In(s, "AS"));
+        for (int i = 0; i < 2; i++) Put("bomb", s => Six(s) && (Jail(s) || s.Zone == 'B'));
+        for (int i = 0; i < 2; i++) Put("can", s => Six(s) && In(s, "MK"));
+        for (int i = 0; i < 3; i++) Put("chunk", s => Six(s) && HallS(s));
+        // by the door of the long room, and in its corners for whoever gets that far
+        Fixed("bomb", new Vector3I(23, 9, 8), new Vector3(-0.7f, 0, 0.5f));
+        Fixed("bomb", new Vector3I(23, 9, 8), new Vector3(-0.45f, 0, 0.7f));
+        Fixed("ammobox", new Vector3I(23, 11, 8), new Vector3(0.6f, 0, -0.4f));
+        Fixed("riflemag", new Vector3I(23, 11, 8), new Vector3(0.3f, 0, 0.1f));
+        Fixed("ammobox", new Vector3I(25, 14, 8), new Vector3(-0.8f, 0, 0.8f));
+        Fixed("riflemag", new Vector3I(30, 14, 8), new Vector3(0.8f, 0, 0.8f));
+        Fixed("magazine", new Vector3I(25, 10, 8), new Vector3(-0.3f, 0, -0.9f));
+        Fixed("bomb", new Vector3I(30, 13, 8), new Vector3(0.7f, 0, 0.2f));
+        // and at the foot of the slide
+        Fixed("ammobox", new Vector3I(26, 18, 9), new Vector3(-0.7f, 0, 0.7f));
+        Fixed("rounds", new Vector3I(28, 18, 9), new Vector3(0.6f, 0, 0.8f));
         GD.Print($"World: {id} things to find, {Pistols()} of them pistols");
     }
 }

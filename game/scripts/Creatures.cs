@@ -114,6 +114,12 @@ public partial class Figure : Node3D
     public Vector3[] Path;
     /// <summary>Not running: thrown, backwards, from From to To, and gone when it lands.</summary>
     public bool Flung;
+    /// <summary>Not going anywhere: standing at From, facing To, and hitting whoever is there. Lead: how far through the exchange it starts (0 to 1).</summary>
+    public bool Fighting;
+    public float Lead;
+    /// <summary>Fighting, but not yet: it stands back and shifts its weight.</summary>
+    public bool Waiting;
+    bool _struck;
     int _leg;
     const float Speed = 6.4f;
     Node3D _chest, _hipL, _hipR, _kneeL, _kneeR, _armL, _armR, _rig;
@@ -154,6 +160,7 @@ public partial class Figure : Node3D
 
         if (Path != null) { From = Path[0]; To = Path[1]; }
         Face();
+        _phase = Lead * Mathf.Tau;
         if (Flung) Rotation += new Vector3(0, Mathf.Pi, 0);
     }
 
@@ -168,6 +175,11 @@ public partial class Figure : Node3D
     public override void _Process(double delta)
     {
         float dt = (float)delta;
+        if (Fighting)
+        {
+            Fight(dt);
+            return;
+        }
         if (Flung)
         {
             _t += 11f * dt / _length;
@@ -215,6 +227,53 @@ public partial class Figure : Node3D
             _stepIn = 0.15f;
             Sfx.At(GlobalPosition, Sfx.Pick("step_hall", 6), -9f, (float)GD.RandRange(1.3, 1.5), 7f, 2500f);
         }
+    }
+
+    /// <summary>
+    /// An exchange takes a little over a second: for the first part of it this one swings, and half an exchange
+    /// later it is the other one's turn and this one is hit. Neither of them stops, and neither of them looks round.
+    /// </summary>
+    void Fight(float dt)
+    {
+        _phase += dt * Mathf.Tau / 1.15f;
+        float u = Mathf.PosMod(_phase / Mathf.Tau, 1f);
+        var fwd = (To - From).Normalized();
+        if (Waiting)
+        {
+            float w = Mathf.Sin(_phase * 0.6f);
+            Position = From + Vector3.Up * Mathf.Abs(w) * 0.02f;
+            _chest.Rotation = new Vector3(-0.22f + 0.05f * w, 0.25f * w, 0);
+            _hipL.Rotation = new Vector3(0.12f * w, 0, 0.06f);
+            _hipR.Rotation = new Vector3(-0.12f * w, 0, -0.06f);
+            _kneeL.Rotation = new Vector3(-0.12f, 0, 0);
+            _kneeR.Rotation = new Vector3(-0.12f, 0, 0);
+            _armL.Rotation = new Vector3(1.1f + 0.2f * w, 0, -0.5f);
+            _armR.Rotation = new Vector3(1.2f - 0.2f * w, 0, 0.5f);
+            return;
+        }
+        // 0 to 0.3: winding up and letting go. 0.5 to 0.8: being on the other end of it.
+        float swing = u < 0.3f ? Mathf.Sin(u / 0.3f * Mathf.Pi) : 0;
+        float hit = u > 0.5f && u < 0.85f ? Mathf.Sin((u - 0.5f) / 0.35f * Mathf.Pi) : 0;
+        bool right = Mathf.PosMod(Mathf.Floor(_phase / Mathf.Tau), 2f) < 1f;
+        Position = From + fwd * (0.22f * swing - 0.20f * hit) + Vector3.Up * 0.03f * Mathf.Abs(Mathf.Sin(_phase * 2));
+        _rig.Rotation = new Vector3(0, (right ? -1 : 1) * 0.5f * swing, 0.12f * hit * (right ? 1 : -1));
+        _chest.Rotation = new Vector3(-0.30f - 0.35f * swing + 0.55f * hit, 0, 0);
+        _hipL.Rotation = new Vector3(0.55f + 0.2f * swing, 0, 0.08f);
+        _hipR.Rotation = new Vector3(-0.45f - 0.2f * hit, 0, -0.08f);
+        _kneeL.Rotation = new Vector3(-0.55f, 0, 0);
+        _kneeR.Rotation = new Vector3(-0.35f - 0.3f * hit, 0, 0);
+        float guard = 1.25f, thrown = 1.75f;
+        _armR.Rotation = new Vector3(right ? Mathf.Lerp(guard, thrown, swing) - 1.4f * hit : guard - 1.6f * hit, 0, right ? 0.35f * (1 - swing) : 0.45f);
+        _armL.Rotation = new Vector3(!right ? Mathf.Lerp(guard, thrown, swing) - 1.4f * hit : guard - 1.6f * hit, 0, !right ? -0.35f * (1 - swing) : -0.45f);
+        // the sound of it landing, for anyone near enough to hear
+        if (u > 0.15f && u < 0.3f && !_struck)
+        {
+            _struck = true;
+            var player = Player.I;
+            if (player != null && player.GlobalPosition.DistanceTo(GlobalPosition) < 26f)
+                Sfx.At(GlobalPosition + Vector3.Up * 1.3f, Sfx.Pick("punch", 3), 2f, (float)GD.RandRange(0.85, 1.1), 11f, 6000f);
+        }
+        else if (u > 0.4f) _struck = false;
     }
 }
 

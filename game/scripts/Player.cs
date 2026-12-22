@@ -35,6 +35,9 @@ public partial class Player : CharacterBody3D
     float _shake;
     float _bobAmount;
     float _kick;
+    /// <summary>On the slide: it moves you, and you sit low.</summary>
+    public bool Riding;
+    float _low;
 
     public override void _Ready()
     {
@@ -179,6 +182,11 @@ public partial class Player : CharacterBody3D
     public override void _PhysicsProcess(double delta)
     {
         float dt = (float)delta;
+        if (Riding)
+        {
+            World.I?.UpdateAround(GlobalPosition);
+            return;
+        }
         var v = Velocity;
         bool playing = Game.State == GameState.Playing;
         var input = playing ? Input.GetVector("left", "right", "forward", "back") : Vector2.Zero;
@@ -221,7 +229,8 @@ public partial class Player : CharacterBody3D
             _shake = Mathf.MoveToward(_shake, 0, dt * 1.8f);
         }
         _kick = Mathf.Lerp(_kick, 0, 1 - Mathf.Exp(-dt * 9f));
-        Cam.Position = new Vector3(0, EyeHeight, 0) + offset;
+        _low = Mathf.MoveToward(_low, Riding ? 0.62f : 0, dt * 2.2f);
+        Cam.Position = new Vector3(0, EyeHeight - _low, 0) + offset;
         Cam.Rotation = new Vector3(_pitch + _kick, 0, roll);
         Bob = new Vector3(Mathf.Sin(_stride * Mathf.Pi * 2) * 0.004f, bob * 0.006f, 0) * _bobAmount;
 

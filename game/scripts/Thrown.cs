@@ -76,7 +76,7 @@ public partial class Thrown : RigidBody3D
         }
         _speed = LinearVelocity.Length();
         _still = LinearVelocity.Length() < 0.12f && AngularVelocity.Length() < 0.7f ? _still + dt : 0;
-        if (_still > 0.35f || _age > 7f || GlobalPosition.Y < -30f) Land();
+        if (_still > 0.35f || _age > 7f || GlobalPosition.Y < Map.FloorY(Map.LevelCount - 1) - 20f) Land();
     }
 
     void Land()

@@ -227,6 +227,8 @@ public partial class Main : Node3D
             _world.Punched = data.Punched;
             _world.GuardDead = data.GuardDead;
             _world.CodesOpen[Code.Script] = data.Code4;
+            _world.CodesOpen[Code.Slide] = data.Code5;
+            _world.Crossfire = data.Crossfire;
             if (data.Script != null) _world.Script = data.Script;
             _world.Lines = data.Lines;
             _world.Fire = Mathf.Clamp(data.Fire, 0, 1);
@@ -275,6 +277,7 @@ public partial class Main : Node3D
         Session.AddChild(new Haunt());
         Session.AddChild(new SealWatch());
         Session.AddChild(new PunchWatch());
+        Session.AddChild(new Crossfire());
         if (resume)
         {
             _hud.SkipIntro();
@@ -372,6 +375,8 @@ public partial class Main : Node3D
         d.Punched = _world.Punched;
         d.GuardDead = _world.GuardDead;
         d.Code4 = _world.CodesOpen[Code.Script];
+        d.Code5 = _world.CodesOpen[Code.Slide];
+        d.Crossfire = _world.Crossfire;
         d.Script = _world.Script == DoorScript.Original ? null : _world.Script;
         d.Lines = _world.Lines;
         d.Fire = _world.Fire;
@@ -400,7 +405,7 @@ public partial class Main : Node3D
             _hud.Flash("Only the host can save. This is their building.");
             return false;
         }
-        if (!_player.IsOnFloor())
+        if (!_player.IsOnFloor() || _player.Riding)
         {
             _hud.Flash("Not while falling.");
             return false;
@@ -614,6 +619,8 @@ public partial class Main : Node3D
     /// <summary>Where you come to on a level: the foot of the stair that brought you down to it. On -9, the cell.</summary>
     static (Vector3 at, float yaw) LevelStart(int level)
     {
+        // -17 is reached by the slide, and begins where it lets you off
+        if (level == Slide.BottomCell.Z) return (Map.Center(Slide.BottomCell.X, Slide.BottomCell.Y, level) + new Vector3(-2.6f, 0, 2.6f), 180);
         for (int l = level; l > 0; l--)
             foreach (var s in Map.StairTops)
                 if (s.Z == l - 1) return (Map.Center(s.X + 2, s.Y, l), -90);
@@ -632,6 +639,7 @@ public partial class Main : Node3D
         else if (Game.State == GameState.Reading) { CloseBook(); _justFound = true; EndInspect(); }
         else if (Game.State == GameState.Inspecting) { _justFound = true; EndInspect(); }
         if (_player.Gun.Drawn) _player.Gun.SetDrawn(false);
+        Slide.I?.Stop();
         var (wake, facing) = LevelStart(Map.LevelOf(_player.GlobalPosition.Y));
         _player.Teleport(wake, facing);
         _world.UpdateAround(_player.GlobalPosition, true);
@@ -768,7 +776,7 @@ public partial class Main : Node3D
         CloseKeypad();
         _world.CodesOpen[door] = true;
         Net.SendCode(door);
-        _hud.Flash(door == Code.Joke ? "Thirteen, and fourteen. It was written on the wall. The bolts go back anyway." : door == Code.Last ? "Fourteen, and eighteen. It counted them for him. The bolts go back." : "Seventeen, and seventeen. The bolts go back one after another.");
+        _hud.Flash(door == Code.Slide ? "Nineteen across, and fifteen down. The bolts go back, and cold air comes up from under the door." : door == Code.Joke ? "Thirteen, and fourteen. It was written on the wall. The bolts go back anyway." : door == Code.Last ? "Fourteen, and eighteen. It counted them for him. The bolts go back." : "Seventeen, and seventeen. The bolts go back one after another.");
     }
 
     // ------------------------------------------------------------------ the door to -16, and the machine that holds it
@@ -1160,6 +1168,12 @@ public partial class Main : Node3D
         if (dir.EndsWith("deep"))
         {
             await RunDeepTest(dir);
+            GetTree().Quit();
+            return;
+        }
+        if (dir.EndsWith("sixteen"))
+        {
+            await RunSixteenTest(dir);
             GetTree().Quit();
             return;
         }
@@ -1745,6 +1759,118 @@ public partial class Main : Node3D
         var saved = Snapshot();
         bool below = Map.LevelOf(_player.GlobalPosition.Y) == 8 && _player.IsOnFloor();
         GD.Print($"TERM TEST: {(below && saved.Code4 && saved.Script == _world.Script ? "the stair goes down to -16, and the door and its file are saved" : "FAILED")}  level={Map.LevelOf(_player.GlobalPosition.Y)} pos={_player.GlobalPosition} saved={saved.Code4}");
+    }
+
+    /// <summary>Level -16: the shooting at the crossing, the lights, the second tripod, the door, and the slide to the bottom.</summary>
+    async Task RunSixteenTest(string dir)
+    {
+        const int L = Sixteen.Level;
+        float C = Map.Cell;
+        Turret.Blind = true;
+        // the first hall, from the foot of the stair
+        Go(7 * C, 10 * C, -90, 0, L, false);
+        await Frames(300);
+        await Shot(dir, "a_first_hall");
+        bool quiet = !_world.Crossfire;
+        Go(12.3f * C, 10 * C, -90, 4, L, false);
+        // a picture each of the first two times a round is going through the part of the hall you can see
+        for (int k = 0; k < 2; k++)
+        {
+            await Until(() => Sfx.Holder.GetChildren().OfType<Tracer>().Any(t => Mathf.Abs(t.GlobalPosition.Z - 10 * C) < 1.5f), 6);
+            await Shot(dir, $"b{k}_crossfire");
+            await Frames(20);
+        }
+        await Until(() => _world.Crossfire, 12);
+        await Frames(120);
+        Go(14 * C, 10.6f * C, 0, 62, L, true);
+        await Frames(40);
+        await Shot(dir, "c_ceiling");
+        Go(14 * C, 10 * C, 0, -4, L, true);
+        await Frames(30);
+        await Shot(dir, "c2_cross_north");
+        GD.Print($"SIXTEEN TEST: {(quiet && _world.Crossfire ? "nothing until you near the crossing, then the shooting, which ends" : "FAILED")}  quiet={quiet} done={_world.Crossfire} hp={Game.Health}");
+
+        // the two walls of lights
+        Go(20 * C, 5.3f * C, 0, 6, L, false);
+        await Frames(60);
+        await Shot(dir, "d_across");
+        Go(17.4f * C, 14 * C, 90, 6, L, false);
+        await Frames(60);
+        await Shot(dir, "e_down");
+
+        // the long room and what is in it
+        Go(24.6f * C, 10.4f * C, -42, 3, L, false);
+        await Frames(120);
+        await Shot(dir, "f_long_room");
+        bool music = Music.I.BattleWanted;
+        _world.Turrets.TryGetValue(World.BigTurret2, out var big);
+        Go(27.2f * C, 8 * C, -30, 8, L, true);
+        await Frames(40);
+        await Shot(dir, "f2_tripod");
+        int guns = World.TurretCells.Count(t => t.Z == L);
+        int ammo = new[] { "ammobox", "magazine", "riflemag", "rounds" }.Sum(k => _world.Lying(k).Count(sp => sp.Cell.Z == L));
+        GD.Print($"SIXTEEN TEST: {(music && guns >= 10 && ammo >= 25 ? "the tripod's music in the long room; guns and ammunition all over the level" : "FAILED")}  music={music} guns={guns} ammo={ammo} tripod={(big != null)}");
+
+        // the writing, and the door
+        Go(28 * C, 13.2f * C, 180, 2, L, true);
+        await Frames(40);
+        await Shot(dir, "g_writing");
+        Go(27 * C, 15 * C - 1.4f, 180, -4, L, true);
+        await Frames(40);
+        await Shot(dir, "h_door");
+        bool aimed = _player.Target is CodeDoor;
+        _player.Target?.Interact(_player);
+        await Frames(10);
+        foreach (char ch in "1519") _hud.Keypad.Press(ch.ToString());
+        _hud.Keypad.Press("enter");
+        await Frames(20);
+        bool wrong = !_world.CodesOpen[Code.Slide];
+        if (Game.State != GameState.Keypad) _player.Target?.Interact(_player);
+        await Frames(10);
+        foreach (char ch in "1915") _hud.Keypad.Press(ch.ToString());
+        _hud.Keypad.Press("enter");
+        await Frames(120);
+        bool open = _world.CodesOpen[Code.Slide];
+        await Shot(dir, "i_door_open");
+        GD.Print($"SIXTEEN TEST: {(aimed && wrong && open ? "the pad refuses 15-19 and takes 19-15" : "FAILED")}  aimed={aimed} wrong={wrong} open={open} state={Game.State}");
+
+        // the room with the slide in it
+        Go(27 * C, 15.7f * C, 180, -18, L, false);
+        await Frames(60);
+        await Shot(dir, "j_slide_room");
+        Go(26.0f * C, 16.0f * C, -135, -24, L, false);
+        await Frames(30);
+        await Shot(dir, "j2_slide_top");
+        // walk onto it
+        var seat = Slide.I.GlobalPosition + Slide.Seat(Slide.T0 + 0.3f);
+        _player.Teleport(new Vector3(seat.X, Map.FloorY(L), seat.Z - 1.3f), 180, -10);
+        await Frames(5);
+        bool before = !Slide.I.Riding;
+        Input.ActionPress("forward");
+        await Until(() => Slide.I.Riding, 5);
+        Input.ActionRelease("forward");
+        bool on = Slide.I.Riding;
+        int n = 0;
+        float hp = Game.Health;
+        foreach (float turn in new[] { 0.6f, 2.05f, 3.45f, 5.1f, 8.0f, 10.25f, 14.0f, 16.3f })
+        {
+            if (!on) break;
+            await Until(() => Slide.I.Theta >= turn * Mathf.Tau || !Slide.I.Riding, 40);
+            await Shot(dir, $"k{n++}_ride_{turn:0.0}");
+            hp = Mathf.Min(hp, Game.Health);
+        }
+        await Until(() => !Slide.I.Riding, 30);
+        await Frames(60);
+        int level = Map.LevelOf(_player.GlobalPosition.Y);
+        await Shot(dir, "l_bottom");
+        bool stood = _player.IsOnFloor();
+        Go(27 * C, 18.3f * C, 0, 14, L + 1, true);
+        await Frames(60);
+        await Shot(dir, "m_bottom_back");
+        Go(27 * C, 21.4f * C, 0, 0, L + 1, true);
+        await Frames(60);
+        await Shot(dir, "n_seventeen");
+        GD.Print($"SIXTEEN TEST: {(before && on && level == L + 1 && stood && Slide.I.ShotsFired >= 8 && hp >= 100 ? "walked onto the slide, shot at all the way down and never hit, and let off on -17" : "FAILED")}  on={on} level={level} stood={stood} shots={Slide.I.ShotsFired} hp={hp} y={_player.GlobalPosition.Y:0.0}");
     }
 
     async Task RunCodeTest(string dir)
