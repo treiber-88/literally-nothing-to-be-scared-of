@@ -47,7 +47,7 @@ public partial class Thrown : RigidBody3D
                 QueueFree();
                 return;
             }
-            if (Mine && Def.Heavy && _speed > 3.0f && body is TurretBody tb) tb.Turret.Damage(Turret.FullHp, true);
+            if (Mine && Def.Heavy && _speed > 3.0f && body is TurretBody tb) tb.Turret.Damage(Turret.FullHp, true, Def.Id == "chunk" ? Achievements.Rocks : null);
             Knock();
         };
     }
@@ -175,7 +175,7 @@ public static class Boom
             if (!GodotObject.IsInstanceValid(t) || t.Hp <= 0) continue;
             float d = t.Eye.DistanceTo(pos);
             if (t.Big) d = Mathf.Min(d, (t.GlobalPosition + Vector3.Up * 1.5f).DistanceTo(pos) - 0.8f);   // anywhere under it counts
-            if (d < TurretReach) t.Damage(t.Big ? 6 : Turret.FullHp, true);
+            if (d < TurretReach) t.Damage(t.Big ? 6 : Turret.FullHp, true, Achievements.Clapped);
         }
     }
 }

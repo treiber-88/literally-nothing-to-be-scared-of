@@ -96,7 +96,29 @@ public partial class Menu : CanvasLayer
         Add("New game", () => Game.Main.StartGame(null));
         Add("Load game", ShowLoad);
         Add("Multiplayer", ShowMultiplayer);
+        Add("Achievements", ShowAchievements);
         Add("Quit", () => GetTree().Quit());
+    }
+
+    public void ShowAchievements()
+    {
+        Clear();
+        _focused = false;
+        Add("Back", ShowMain);
+        int got = 0;
+        foreach (var a in Achievements.All)
+            if (Achievements.Has(a.Id)) got++;
+        Note($"{got} of {Achievements.All.Length}");
+        foreach (var a in Achievements.All)
+        {
+            bool has = Achievements.Has(a.Id);
+            var name = new Label { Text = a.Name, HorizontalAlignment = HorizontalAlignment.Center };
+            name.AddThemeFontOverride("font", Serif);
+            name.AddThemeFontSizeOverride("font_size", 22);
+            name.AddThemeColorOverride("font_color", has ? Pale : new Color(0.34f, 0.35f, 0.33f));
+            _box.AddChild(name);
+            Note(has ? a.What : a.What + "   (not yet)");
+        }
     }
 
     void ShowMultiplayer()

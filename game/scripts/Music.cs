@@ -1,0 +1,102 @@
+using Godot;
+
+namespace Nothing;
+
+/// <summary>
+/// The three pieces of music, and when each is heard. The title music plays whenever you are not in the building
+/// (the title screen and every page off it). The tripod's music plays while you are on its level and it is alive.
+/// The third is a few seconds of drums, heard while the thing that runs is on its way to the door to -15.
+/// </summary>
+public partial class Music : Node
+{
+    public static Music I;
+
+    /// <summary>Test runs: everything is decided as usual, and nothing is played.</summary>
+    public bool Mute;
+
+    AudioStreamPlayer _title, _battle, _chase;
+    float _titleLevel, _battleLevel;
+
+    public bool TitleWanted { get; private set; }
+    public bool BattleWanted { get; private set; }
+    public bool ChasePlayed { get; private set; }
+
+    const float TitleDb = -4f, BattleDb = -5f, ChaseDb = -3f;
+
+    public override void _Ready()
+    {
+        I = this;
+        ProcessMode = ProcessModeEnum.Always;
+        _title = new AudioStreamPlayer();
+        _battle = new AudioStreamPlayer();
+        _chase = new AudioStreamPlayer { VolumeDb = ChaseDb };
+        AddChild(_title);
+        AddChild(_battle);
+        AddChild(_chase);
+    }
+
+    /// <summary>It has gone through and the door is shut: the music goes with it.</summary>
+    public void EndChase()
+    {
+        if (!_chase.Playing) return;
+        var fade = CreateTween();
+        fade.TweenProperty(_chase, "volume_db", -50f, 0.5f);
+        fade.TweenCallback(Callable.From(() => _chase.Stop()));
+    }
+
+    /// <summary>The thing that runs has come out and is making for the door. Heard only while it can be seen.</summary>
+    public void Chase()
+    {
+        ChasePlayed = true;
+        if (Mute || _chase.Playing) return;
+        _chase.Stream ??= Sfx.Get("chase_music");
+        _chase.VolumeDb = ChaseDb;
+        _chase.Play();
+    }
+
+    /// <summary>Is the player where the tripod is: on the gallery, or on the cistern floor under it?</summary>
+    static bool WithTripod()
+    {
+        var player = Player.I;
+        var world = World.I;
+        if (player == null || world == null) return false;
+        if (world.TurretHp.TryGetValue(World.BigTurret, out int hp) && hp <= 0) return false;
+        int level = Map.LevelOf(player.GlobalPosition.Y);
+        if (level == Cistern.Top) return true;
+        if (level != Cistern.Bottom) return false;
+        var c = Map.CellOf(player.GlobalPosition);
+        return c.X >= 16 && c.X <= 24 && c.Y >= 12 && c.Y <= 20;
+    }
+
+    public override void _Process(double delta)
+    {
+        float dt = (float)delta;
+        bool menu = Game.State == GameState.Menu;
+        TitleWanted = menu;
+        BattleWanted = !menu && WithTripod();
+        if (menu && _chase.Playing) _chase.Stop();
+        if (Mute) return;
+
+        // the title music comes in at once and goes out slowly as you go in; it starts from the top each time, and goes round
+        _titleLevel = Mathf.MoveToward(_titleLevel, TitleWanted ? 1 : 0, dt * (TitleWanted ? 4f : 0.4f));
+        Run(_title, "intro_music", _titleLevel, TitleDb, false);
+        // the tripod's music arrives quickly and leaves over a few seconds when it dies or you get away from it
+        _battleLevel = Mathf.MoveToward(_battleLevel, BattleWanted ? 1 : 0, dt * (BattleWanted ? 1.2f : 0.3f));
+        Run(_battle, "battle_music", _battleLevel, BattleDb, true);
+    }
+
+    static void Run(AudioStreamPlayer p, string name, float level, float db, bool loop)
+    {
+        if (level <= 0)
+        {
+            if (p.Playing) p.Stop();
+            return;
+        }
+        if (!p.Playing)
+        {
+            p.Stream ??= loop ? Sfx.Loop(name) : Sfx.Get(name);
+            p.Play();
+        }
+        p.VolumeDb = Mathf.Lerp(-45f, db, Mathf.Sqrt(level));
+    }
+}

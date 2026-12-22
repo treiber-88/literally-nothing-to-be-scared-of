@@ -197,7 +197,7 @@ public partial class Pickup : StaticBody3D, IInteractable
         mesh.Position = new Vector3(0, _def.RestLift, 0);
         AddChild(mesh);
         AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(0.26f, 0.16f, 0.26f) }, Position = new Vector3(0, 0.07f, 0) });
-        World.I.Pickups[Spawn.Id] = this;
+        if (World.I != null) World.I.Pickups[Spawn.Id] = this;   // none: the game was left in the same frame this was made
     }
 
     public override void _ExitTree()

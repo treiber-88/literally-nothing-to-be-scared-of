@@ -171,6 +171,7 @@ public partial class Gun : Node3D
         }
         LoadedOf(Rifle)--;
         Game.ShotsFired++;
+        if (Rifle) Achievements.Unlock(Achievements.FunnyGun);
         _cool = Rifle ? 0.09f : 0.05f;   // as fast as the trigger is pulled
         _recoil = 1f;
         _flashTime = FlashHold;

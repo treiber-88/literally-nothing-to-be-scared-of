@@ -992,7 +992,263 @@ def make_intro():
     write_stereo("intro_music", L, R, 0.85)
 
 
+# ---------------------------------------------------------------- the two scores played in the game
+def ir_of(r, rt60, brightness, pre):
+    """A room of its own, so these come out the same whatever else was made first."""
+    n = int(rt60 * 1.2 * SR)
+    ir = lp(r.standard_normal(n) * np.exp(-6.9 * np.arange(n) / SR / rt60), brightness)
+    out = np.zeros(n + int(pre * SR))
+    out[int(pre * SR):] = ir
+    return out / np.sqrt((out ** 2).sum())
+
+
+def skin_drum(f, dur, r, drop=0.7, snap=0.35, body=0.18):
+    """A big drum: the pitch falls as it is hit, with the slap of the stick on top."""
+    tt = t(dur)
+    ph = 2 * np.pi * np.cumsum(f * (1 + drop * np.exp(-tt / 0.03))) / SR
+    x = np.sin(ph) * np.exp(-tt / body) + 0.4 * np.sin(1.59 * ph + 1) * np.exp(-tt / (body * 0.5))
+    x += bp(r.standard_normal(len(tt)), 150, 1800) * np.exp(-tt / 0.02) * snap
+    return x * np.minimum(tt / 0.001, 1)
+
+
+def heartbeat(gap, r):
+    """Lub, and `gap` seconds later, dub."""
+    tt = t(0.25)
+
+    def thump(f, d):
+        return np.sin(2 * np.pi * np.cumsum(f * (1 + 0.9 * np.exp(-tt / 0.02))) / SR) * np.exp(-tt / d)
+    out = np.zeros(int((gap + 0.3) * SR))
+    place(out, thump(48, 0.075), 0)
+    place(out, thump(60, 0.055) * 0.7, gap)
+    return 0.6 * out + 0.4 * np.tanh(out * 4)       # overtones, so it is still a heart on small speakers
+
+
+def tick(r, bright=6000.0, decay=0.012):
+    n = int(0.08 * SR)
+    return hp(r.standard_normal(n), bright) * env(n, 0.0005, decay)
+
+
+def rim(r):
+    n = int(0.16 * SR)
+    tt = np.arange(n) / SR
+    return bp(r.standard_normal(n), 900, 4200) * env(n, 0.0005, 0.03) + 0.6 * np.sin(2 * np.pi * 430 * tt) * np.exp(-tt / 0.02)
+
+
+_saws = {}
+
+
+def saw_note(f, dur, r, top=4200.0, voices=3, detune=7.0):
+    key = (round(f, 2), round(dur, 3), top, voices)
+    if key not in _saws:
+        tt = t(dur)
+        out = np.zeros_like(tt)
+        for _ in range(voices):
+            ph = 2 * np.pi * f * 2 ** (r.uniform(-detune, detune) / 1200) * tt + r.uniform(0, 6.28)
+            for k in range(1, int(min(28, top / f)) + 1):
+                out += np.sin(k * ph) / k
+        _saws[key] = out / np.abs(out).max()
+    return _saws[key]
+
+
+def spiccato(f, r, dur=0.13):
+    """A short hard bow stroke."""
+    x = saw_note(f, dur, r)
+    n = len(x)
+    scrape = bp(r.standard_normal(n), 1200, 5200) * env(n, 0.001, 0.012) * 0.3
+    return (x * env(n, 0.004, 0.045) + scrape) * np.minimum((n - np.arange(n)) / (0.01 * SR), 1)
+
+
+def low_stab(freqs, dur, r):
+    """Low brass, all at once and too loud."""
+    x = sum(saw_note(f, dur, r, top=2200.0, voices=4, detune=11.0) for f in freqs)
+    n = len(x)
+    tt = np.arange(n) / SR
+    x = 0.55 * lp(x, 700) + 0.45 * lp(x, 2400) * np.exp(-tt / 0.22)
+    return np.tanh(x * 1.4) * np.minimum(tt / 0.012, 1) * np.exp(-tt / (dur * 0.45)) * np.minimum((dur - tt) / 0.05, 1)
+
+
+def tremolo(notes, dur, r, rate=13.0, attack=2.0, release=0.4):
+    tt = t(dur)
+    x = sum(bowed(hz(nm), dur, r, voices=4, spread=14.0, cutoff=4200.0, attack=attack, release=release) for nm in notes)
+    return x / len(notes) * (0.45 + 0.55 * np.abs(np.sin(np.pi * rate * tt + 0.6 * np.sin(2 * np.pi * 0.7 * tt))))
+
+
+def big_hit(r, low=34.0):
+    boom = t(4.0)
+    x = np.sin(2 * np.pi * (low + 50 * np.exp(-boom / 0.05)) * boom) * np.exp(-boom / 0.7)
+    x += lp(r.standard_normal(len(boom)), 260) * np.exp(-boom / 0.2) * 0.8
+    x += bp(r.standard_normal(len(boom)), 400, 3000) * np.exp(-boom / 0.035) * 0.5
+    return x
+
+
+def make_battle():
+    """The tripod: 32 bars at 152, drums and a heart going at the same speed. Loops without a seam."""
+    r = np.random.default_rng(2203)
+    beat = 60.0 / 152
+    s16 = beat / 4
+    bar = beat * 4
+    bars = 32
+    n = int(round(bars * bar * SR))
+    drums = [np.zeros(n), np.zeros(n)]
+    dry = [np.zeros(n), np.zeros(n)]
+    strings = [np.zeros(n), np.zeros(n)]
+
+    def put(bus, x, at, gain, pan=0.0):
+        i = int(round(at * SR)) % n
+        for ch, g in ((0, np.sqrt(0.5 * (1 - pan))), (1, np.sqrt(0.5 * (1 + pan)))):
+            m = min(len(x), n - i)
+            bus[ch][i:i + m] += x[:m] * gain * g
+            if m < len(x):
+                rest = x[m:m + n]
+                bus[ch][:len(rest)] += rest * gain * g      # what runs past the end comes round to the beginning
+
+    lows = [skin_drum(60 + 2 * i, 0.7, r) for i in range(3)]
+    mids = [skin_drum(96 + 3 * i, 0.45, r, body=0.11) for i in range(3)]
+    highs = [skin_drum(142 + 6 * i, 0.32, r, body=0.075, snap=0.5) for i in range(4)]
+    ticks = [tick(r) for _ in range(6)]
+    rims = [rim(r) for _ in range(3)]
+    lub = heartbeat(beat * 0.34, r)
+    roots = ("D", "D", "D", "D", "F", "F", "Eb", "Eb")
+    figure = ("D4", "A4", "D4", "F4", "D4", "A4", "D4", "E4", "D4", "Bb4", "D4", "A4", "D4", "G4", "F4", "E4")
+    tilted = {"A4": "Bb4", "E4": "Eb4"}
+
+    for b in range(bars):
+        part = b // 8                    # 0 bare, 1 strings come in, 2 the high notes, 3 everything
+        at = b * bar
+        root = roots[b % 8]
+        # the heart, on every beat, the whole way through
+        for q in range(4):
+            put(dry, lub, at + q * beat, 0.50)
+        # the big drums: three, three and two
+        for step, vel in ((0, 1.0), (3, 0.7), (6, 0.75), (8, 0.95), (11, 0.7), (14, 0.8)):
+            put(drums, lows[(b + step) % 3], at + step * s16 + r.uniform(-0.004, 0.004), vel * 0.62)
+        if part >= 1 or b % 2 == 1:
+            for step in (2, 5, 10, 13):
+                put(drums, mids[(b + step) % 3], at + step * s16 + r.uniform(-0.004, 0.004), 0.42 if part < 2 else 0.6, -0.45)
+        if part >= 2:
+            for step in (7, 15):
+                put(drums, mids[step % 3], at + step * s16, 0.5, -0.45)
+        if b % 4 == 3:
+            for i, step in enumerate((12, 13, 14, 15)):
+                put(drums, highs[i], at + step * s16, 0.45 + 0.15 * i, 0.5)
+        if b % 8 == 7:
+            for i, step in enumerate((8, 9, 10, 11)):
+                put(drums, highs[3 - i], at + step * s16, 0.4 + 0.1 * i, 0.5)
+        # the hands: every eighth to begin with, then every sixteenth
+        for step in range(16):
+            if part == 0 and step % 2:
+                continue
+            put(dry, ticks[(b * 16 + step) % 6], at + step * s16, (0.50 if step % 4 == 2 else 0.30) * (1.0 + 0.2 * part), 0.35 if step % 2 else -0.35)
+        if part >= 1:
+            for step in (4, 12):
+                put(drums, rims[(b + step) % 3], at + step * s16, 0.95, 0.2)
+        # the bass, in eighths
+        for e in range(8):
+            x = saw_note(hz(root + "2"), 0.2, r, top=900.0, voices=2)
+            x = lp(x, 900) * env(len(x), 0.004, 0.07) + 0.5 * np.sin(2 * np.pi * hz(root + "1") * t(0.2)) * env(len(x), 0.004, 0.09)
+            put(dry, x, at + e * 2 * s16, 0.22 if e % 4 == 0 else 0.15)
+        # the strings: sixteenths that do not let up
+        if part >= 1:
+            for step, nm in enumerate(figure):
+                if root == "Eb":
+                    nm = tilted.get(nm, nm)
+                vel = 0.80 if step % 4 == 0 else 0.55
+                put(strings, spiccato(hz(nm), r), at + step * s16, vel, -0.3)
+                if part == 3:
+                    put(strings, spiccato(hz(nm) * 2, r), at + step * s16, vel * 0.7, 0.4)
+        # brass on the corners
+        if (part >= 1 and b % 4 == 0) or (part == 3 and b % 2 == 0):
+            fifth = "Ab2" if root == "Eb" else {"D": "A2", "F": "C3"}[root]
+            put(strings, low_stab([hz(root + "2"), hz(fifth), hz(root + "3")], 1.3, r), at, 1.0)
+        # iron
+        if part >= 2 and b % 2 == 0:
+            put(drums, struck_iron(410.0, 0.9, r), at, 0.45, -0.6)
+        if part == 3:
+            put(drums, struck_iron(547.0, 0.6, r), at + 10 * s16, 0.34, 0.6)
+
+    # the high notes: two a semitone apart, shaking, getting louder for sixteen bars
+    for start, notes, gain in ((16, ("A5", "Bb5"), 0.55), (24, ("A5", "Bb5", "C#6"), 0.85)):
+        x = tremolo(notes, 8 * bar, r, attack=8 * bar * 0.8, release=0.25)
+        put(strings, x, start * bar, gain, 0.25)
+    # the last bar runs at the wall: a roll, and the air going out of the room
+    for i in range(16):
+        put(drums, rims[i % 3], (bars - 1) * bar + i * s16 / 2 + 2 * beat, 0.3 + 0.06 * i, 0.2)
+    rise = t(bar)
+    wind = bp(r.standard_normal(len(rise)), 500, 6000) * (rise / bar) ** 3
+    put(dry, wind, (bars - 1) * bar, 0.4)
+
+    ir_a = ir_of(r, 1.5, 3200, 0.010)
+    ir_b = ir_of(r, 1.5, 3200, 0.014)
+    out = []
+    for ch, ir in ((0, ir_a), (1, ir_b)):
+        d = np.tanh(drums[ch] * 0.9)
+        x = circular_wet(d, ir, 0.22) * 1.0 + dry[ch] * 0.9 + circular_wet(strings[ch], ir, 0.32) * 0.9
+        out.append(np.tanh(x / np.abs(x).max() * 2.2))
+    write_stereo("battle_music", out[0], out[1], 0.88)
+
+
+def make_chase():
+    """Something is running for the door. A few seconds of low drums going as fast as they can, and dread under them."""
+    r = np.random.default_rng(4117)
+    dur = 8.0
+    n = int(dur * SR)
+    tt = np.arange(n) / SR
+    s16 = 60.0 / 176 / 4
+    drums = [np.zeros(n), np.zeros(n)]
+    under = [np.zeros(n), np.zeros(n)]
+
+    def put(bus, x, at, gain, pan=0.0):
+        place(bus[0], x * gain * np.sqrt(0.5 * (1 - pan)), at)
+        place(bus[1], x * gain * np.sqrt(0.5 * (1 + pan)), at)
+
+    deep = [skin_drum(44 + 3 * i, 0.5, r, snap=0.12, body=0.16) for i in range(4)]
+    mid = [skin_drum(72 + 4 * i, 0.35, r, snap=0.15, body=0.10) for i in range(3)]
+    put(drums, big_hit(r, 30.0), 0, 0.8)
+    steps = int((dur - 1.2) / s16)
+    for i in range(steps):
+        k = 0.55 + 0.45 * i / steps                       # it gets closer
+        accent = i % 16 in (0, 3, 6, 8, 11, 14)
+        if accent:
+            put(drums, deep[i % 4], i * s16 + r.uniform(0, 0.005), 0.85 * k)
+        else:
+            put(drums, mid[i % 3], i * s16 + r.uniform(0, 0.005), 0.34 * k, -0.35 if i % 2 else 0.35)
+
+    # underneath: low strings shaking on notes that do not belong together, and a low note bending upwards
+    grow = np.minimum(tt / (dur * 0.8), 1.0)
+    low = tremolo(("D2", "Eb2", "Ab2"), dur, r, rate=12.0, attack=0.6, release=1.0)
+    put(under, lp(low, 700) * (0.5 + 0.5 * grow), 0, 0.9, -0.2)
+    mid_str = tremolo(("D3", "Ab3"), dur, r, rate=13.5, attack=3.0, release=1.0)
+    put(under, lp(mid_str, 900) * grow, 0, 0.5, 0.3)
+    fb = hz("D1") * 2 ** (2.0 * (tt / dur) ** 2 / 12)
+    ph = 2 * np.pi * np.cumsum(fb) / SR
+    bend = (np.sin(ph) + 0.5 * np.sin(2 * ph) + 0.3 * np.sin(3 * ph)) * np.minimum(tt / 0.3, 1)
+    put(under, bend, 0, 0.55)
+    for at in (0.0, 2 * 16 * s16, 4 * 16 * s16):
+        put(under, low_stab([hz("D2"), hz("Ab2")], 1.4, r), at, 0.6)
+
+    ir_a = ir_of(r, 2.2, 1400, 0.018)
+    ir_b = ir_of(r, 2.2, 1400, 0.024)
+    fade = np.minimum((dur - tt) / 1.2, 1.0) ** 2
+    out = []
+    for ch, ir in ((0, ir_a), (1, ir_b)):
+        def room(x, mix):
+            w = fftconvolve(x, ir)[:n]
+            return x * (1 - mix) + w * (np.abs(x).max() / (np.abs(w).max() + 1e-9)) * mix
+        x = room(np.tanh(drums[ch] * 0.9), 0.25) + room(under[ch], 0.35) * 0.8
+        x = hp(x, 22)
+        x = lp(x + 4.0 * hp(x, 150), 1600, 2)              # the body of the drums brought forward, and nothing bright in it at all
+        out.append(np.tanh(x / np.abs(x).max() * 2.0) * fade)
+    write_stereo("chase_music", out[0], out[1], 0.88)
+
+
 if __name__ == "__main__":
+    import sys
+    if "music" in sys.argv[1:]:
+        make_battle()
+        make_chase()
+        print("music done")
+        sys.exit()
+
     make_doors()
     make_steps()
     make_ambience()
@@ -1005,4 +1261,6 @@ if __name__ == "__main__":
     make_deep()
     make_odd()
     make_intro()
+    make_battle()
+    make_chase()
     print("done ->", os.path.abspath(OUT), len(os.listdir(OUT)), "files")

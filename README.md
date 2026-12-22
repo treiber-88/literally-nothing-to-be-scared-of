@@ -37,6 +37,10 @@ The way down to -16 is along the hall west of the white room, behind a door with
 Tin bombs can be picked up, held (H) and thrown. They go off where they land: one destroys a ceiling gun, two the tripod, and they hurt you if you are close.
 Bottom left of the screen: a life bar, and the rounds in the pistol and spare.
 
+## Achievements
+
+The list is in `game/scripts/Achievements.cs`, taken from `steam achievments.md`. Earning one shows a card at the top right, and "Achievements" on the title screen lists them all. They belong to the player and not to a saved game, and are kept in `achievements.json` in the game's user folder. Each has an id of the form `ACH_...`, to be used as its API name on Steam, and everything that earns one goes through `Achievements.Unlock()`, which is the one place Steam will have to be told.
+
 ## Two players
 
 One player chooses "Host a two-player game" (new, or from one of their saves); the other chooses "Join a two-player game" and types the host's address, which the host's menu and pause screen show. It uses UDP port 24565. On the same network that is all; over the internet the host has to forward that port on their router and give out their public address. Both players need the same version of the game. Only the host can save.

@@ -96,6 +96,8 @@ public static class Game
         }
         else if (def.RifleRounds > 0) RifleReserve += rounds >= 0 ? rounds : def.RifleRounds;
         else Reserve += rounds >= 0 ? rounds : def.Rounds;
+        if (def.Id == "can") Achievements.Unlock(Achievements.TinCan);
+        else if (def.Id == "pistol") Achievements.Unlock(Achievements.Pistol);
         // something made to be thrown goes straight into an empty hand
         var player = Player.I;
         if ((def.Explosive || def.Heavy) && player != null && player.InHand == null && !player.Gun.Drawn) player.SetInHand(def);
@@ -149,9 +151,12 @@ public partial class Main : Node3D
             else if (arg == "--host") host = true;
         }
         _testing = shots != null || mptest != null;
+        Achievements.Dry = _testing;
+        AddChild(new Music { Name = "Music", Mute = _testing });
         if (!_testing) DisplayServer.WindowSetMode(DisplayServer.WindowMode.Fullscreen);
 
         if (shots != null && shots.EndsWith("menu")) ShotMenu(shots);
+        else if (shots != null && shots.EndsWith("ach")) ShotAchievements(shots);
         else if (shots != null)
         {
             StartGame(null);
@@ -162,40 +167,11 @@ public partial class Main : Node3D
         else
         {
             ToMenu("");
-            PlayIntro();
         }
         if (mptest != null) RunNetTest(mptest, host);
     }
 
-    // ------------------------------------------------------------------ title music
-    AudioStreamPlayer _music;
     Backdrop _backdrop;
-
-    /// <summary>The title music: once, when the game is opened, and never again until it is opened again.</summary>
-    void PlayIntro()
-    {
-        if (_testing) return;
-        _music = new AudioStreamPlayer { Stream = Sfx.Get("intro_music"), VolumeDb = -4f };
-        AddChild(_music);
-        var mine = _music;
-        mine.Finished += () =>
-        {
-            mine.QueueFree();
-            if (_music == mine) _music = null;
-        };
-        _music.Play();
-    }
-
-    /// <summary>Lets the music die away as the player goes in, so the building is heard on its own.</summary>
-    void FadeIntro()
-    {
-        if (_music == null) return;
-        var mine = _music;
-        _music = null;
-        var tween = CreateTween();
-        tween.TweenProperty(mine, "volume_db", -60f, 2.5f);
-        tween.TweenCallback(Callable.From(() => { if (IsInstanceValid(mine)) mine.QueueFree(); }));
-    }
 
     // ------------------------------------------------------------------ starting and leaving a game
     void EndSession()
@@ -217,7 +193,6 @@ public partial class Main : Node3D
     public void StartGame(SaveData data, bool guest = false)
     {
         EndSession();
-        FadeIntro();
         if (_backdrop != null)
         {
             _backdrop.QueueFree();
@@ -225,6 +200,7 @@ public partial class Main : Node3D
         }
         Game.Order.Clear();
         Game.Counts.Clear();
+        ForgetWalks();
         Game.HasPistol = Game.HasRifle = false;
         Game.Loaded = Game.Reserve = Game.ShotsFired = Game.Deaths = 0;
         Game.RifleLoaded = Game.RifleReserve = 0;
@@ -535,7 +511,51 @@ public partial class Main : Node3D
         {
             _level = level;
             _hud.ShowTitle(Map.Names[level]);
+            if (level >= 1) Achievements.Unlock(Achievements.LevelDown);
         }
+        Earn();
+    }
+
+    // ------------------------------------------------------------------ achievements that are noticed rather than done
+    readonly Dictionary<Vector3I, int> _passes = new();   // hall cell -> times gone through
+    readonly HashSet<Vector3I> _away = new();             // the ones you have been well away from since
+    Vector3I _cell = new(-1, -1, -1);
+    bool _wet;
+    const int HallPasses = 5, HallAway = 4;
+
+    void ForgetWalks()
+    {
+        _passes.Clear();
+        _away.Clear();
+        _cell = new Vector3I(-1, -1, -1);
+        _wet = false;
+    }
+
+    void Earn()
+    {
+        int rounds = Game.Loaded + Game.Reserve + Game.RifleLoaded + Game.RifleReserve;
+        if (rounds > 50) Achievements.Unlock(Achievements.Loaded);
+        if (rounds > 100) Achievements.Unlock(Achievements.Excessive);
+
+        // the cistern: it has to go from having water in it to having none while you are in the building
+        if (_wet && _world.Water <= 0) Achievements.Unlock(Achievements.Plumber);
+        _wet = _world.Water > 0;
+
+        // a stretch of hall counts as gone through again only once you have been somewhere else in between
+        var p = _player.GlobalPosition;
+        int level = Map.LevelOf(p.Y);
+        if (Mathf.Abs(p.Y - Map.FloorY(level)) > 0.4f) return;
+        var at = Map.CellOf(p);
+        var cell = new Vector3I(at.X, at.Y, level);
+        if (cell == _cell) return;
+        _cell = cell;
+        foreach (var c in _passes.Keys)
+            if (c.Z != level || Mathf.Abs(c.X - at.X) + Mathf.Abs(c.Y - at.Y) >= HallAway) _away.Add(c);
+        if (!Map.Hall(Map.At(at.X, at.Y, level))) return;
+        bool before = _passes.TryGetValue(cell, out int n);
+        if (before && !_away.Remove(cell)) return;
+        _passes[cell] = n + 1;
+        if (n + 1 > HallPasses) Achievements.Unlock(Achievements.Lost);
     }
 
     // ------------------------------------------------------------------ state changes
@@ -676,6 +696,7 @@ public partial class Main : Node3D
             int id = _world.NextDropId();
             Session.AddChild(new Thrown { Id = id, Def = def, Charge = charge, Push = push, Spin = spin, Position = from, Layer = World.LayerOf(Map.LevelOf(from.Y)) });
             Net.SendThrew(id, def.Id, from, push, spin);
+            Achievements.Unlock(Achievements.Yeet);
             Sfx.Flat("rustle", -9f, 1.5f);
             return;
         }
@@ -773,6 +794,7 @@ public partial class Main : Node3D
         if (Game.State == GameState.Computer) CloseComputer();
         if (_world.CodesOpen[Code.Script]) return;
         _world.CodesOpen[Code.Script] = true;
+        Achievements.Unlock(Achievements.CSharp);
         Net.SendCode(Code.Script);
         _hud.Flash("The door asks its file, and the file says no. Round the corner, the bolts go back.");
     }
@@ -782,6 +804,7 @@ public partial class Main : Node3D
     {
         if (_world.Sealed) return;
         _world.Sealed = true;
+        Music.I?.EndChase();
         Net.SendSeal();
         _hud.Flash("It did not look back. The door has a number pad on it.");
     }
@@ -1393,7 +1416,61 @@ public partial class Main : Node3D
         GetTree().Quit();
     }
 
-    /// <summary>Save, change everything, load, and check that what comes back is what was saved.</summary>
+    /// <summary>The card, the list on the title screen, and the ones that can be earned without leaving the first hall.</summary>
+    async void ShotAchievements(string dir)
+    {
+        DirAccess.MakeDirRecursiveAbsolute(dir);
+        StartGame(null);
+        await Frames(30);
+        _hud.SkipIntro();
+        bool none = Achievements.Count == 0;
+        Game.Take(Items.All["can"]);
+        EndInspect();
+        Game.Take(Items.All["pistol"]);
+        EndInspect();
+        await Frames(40);
+        await Shot(dir, "card");
+        bool card = _hud.AwardShowing == Achievements.All[0].Name;
+        Hold(Items.All["can"]);
+        ThrowHeld();
+        // up and down one stretch of hall: five times is not enough, six is
+        Vector3I a = default, b = default;
+        for (int y = 0; y < Map.H && a == default; y++)
+            for (int x = 0; x + 5 < Map.W; x++)
+                if (Enumerable.Range(x, 6).All(i => Map.Hall(Map.At(i, y, 0)))) { a = new Vector3I(x, y, 0); b = new Vector3I(x + 5, y, 0); break; }
+        bool early = false;
+        for (int i = 0; i < 6; i++)
+        {
+            if (i == 5) early = Achievements.Has(Achievements.Lost);
+            _player.Teleport(Map.Center(a.X, a.Y, 0), -90);
+            await Frames(4);
+            _player.Teleport(Map.Center(b.X, b.Y, 0), 90);
+            await Frames(4);
+        }
+        Game.Reserve = 60;
+        await Frames(3);
+        bool fifty = Achievements.Has(Achievements.Loaded) && !Achievements.Has(Achievements.Excessive);
+        bool ok = none && card && !early && fifty && Achievements.Has(Achievements.TinCan) && Achievements.Has(Achievements.Pistol)
+            && Achievements.Has(Achievements.Yeet) && Achievements.Has(Achievements.Lost) && !Achievements.Has(Achievements.LevelDown) && !Achievements.Has(Achievements.Plumber);
+        GD.Print($"ACH TEST: {(ok ? "the can, the pistol, the throw, the hall on the sixth pass and fifty rounds; nothing else" : "FAILED")}  none={none} card={card} early={early} fifty={fifty} got={Achievements.Count} hall={a}");
+        // the music: none in the hall, the tripod's on its gallery until it is dead, the title's on every page of the menu
+        bool quiet = !Music.I.TitleWanted && !Music.I.BattleWanted;
+        _player.Teleport(Map.Center(Cistern.StairTop.X, Cistern.StairTop.Y, Cistern.Top), 0);
+        await Frames(4);
+        bool fight = Music.I.BattleWanted;
+        _world.TurretHp[World.BigTurret] = 0;
+        await Frames(2);
+        bool over = !Music.I.BattleWanted;
+        _testing = false;
+        ToMenu("");
+        _testing = true;
+        _menu.ShowAchievements();
+        await Frames(20);
+        GD.Print($"MUSIC TEST: {(quiet && fight && over && Music.I.TitleWanted ? "quiet in the hall, the tripod's while it lives, the title's on the achievements page" : "FAILED")}  quiet={quiet} fight={fight} over={over} title={Music.I.TitleWanted}");
+        await Shot(dir, "list");
+        GetTree().Quit();
+    }
+
     /// <summary>Turns the player to look straight at a point.</summary>
     void AimAt(Vector3 target)
     {

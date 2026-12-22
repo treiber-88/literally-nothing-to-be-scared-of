@@ -20,6 +20,11 @@ public partial class Hud : CanvasLayer
     public KeypadView Keypad;
     public TerminalView Computer;
     float _flashTime, _age, _titleAge;
+    PanelContainer _award;
+    Label _awardName, _awardWhat;
+    float _awardTime;
+    readonly System.Collections.Generic.Queue<Achievement> _awards = new();
+    const float AwardHold = 5.5f;
     readonly Dictionary<string, Texture2D> _sketches = new();
 
     public static Font Serif => new SystemFont { FontNames = new[] { "Georgia", "Times New Roman", "Liberation Serif", "serif" } };
@@ -97,6 +102,33 @@ void fragment() {
         _prompt = Text(0.2f, 0.56f, 0.8f, 0.62f, 20, pale);
         _flash = Text(0.2f, 0.66f, 0.8f, 0.72f, 20, pale, Serif);
         _hint = Text(0.1f, 0.88f, 0.9f, 0.97f, 16, dim);
+
+        // an achievement, when one is earned: a small card that comes in at the top right and goes again
+        _award = Anchored(new PanelContainer(), 0.66f, 0.05f, 0.975f, 0.05f);
+        _award.GrowVertical = Control.GrowDirection.End;
+        _award.AddThemeStyleboxOverride("panel", new StyleBoxFlat
+        {
+            BgColor = new Color(0.035f, 0.04f, 0.038f, 0.88f), BorderColor = new Color(0.62f, 0.64f, 0.56f, 0.7f),
+            BorderWidthLeft = 3, ContentMarginLeft = 18, ContentMarginRight = 16, ContentMarginTop = 10, ContentMarginBottom = 12,
+        });
+        var card = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        card.AddThemeConstantOverride("separation", 2);
+        _award.AddChild(card);
+        Label Line(int size, Color color, Font font)
+        {
+            var l = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart, MouseFilter = Control.MouseFilterEnum.Ignore };
+            l.AddThemeFontSizeOverride("font_size", size);
+            l.AddThemeColorOverride("font_color", color);
+            if (font != null) l.AddThemeFontOverride("font", font);
+            card.AddChild(l);
+            return l;
+        }
+        Line(13, dim, null).Text = "ACHIEVEMENT";
+        _awardName = Line(22, pale, Serif);
+        _awardWhat = Line(15, dim, Serif);
+        _award.Modulate = new Color(1, 1, 1, 0);
+        _award.Visible = false;
+        AddChild(_award);
         _ammo = Text(0.80f, 0.90f, 0.97f, 0.96f, 24, pale, Serif);
         _ammo.HorizontalAlignment = HorizontalAlignment.Right;
         _bars = Anchored(new Bars(), 0.022f, 0.875f, 0.27f, 0.968f);
@@ -223,6 +255,21 @@ void fragment() {
             _flashTime -= dt;
             _flash.Modulate = new Color(1, 1, 1, Mathf.Clamp(_flashTime, 0, 1));
         }
+        if (_awardTime > 0)
+        {
+            _awardTime -= dt;
+            _award.Modulate = new Color(1, 1, 1, Mathf.Clamp(Mathf.Min((AwardHold - _awardTime) * 3f, _awardTime * 1.5f), 0, 1));
+            if (_awardTime <= 0) _award.Visible = false;
+        }
+        else if (_awards.Count > 0)
+        {
+            var a = _awards.Dequeue();
+            _awardName.Text = a.Name;
+            _awardWhat.Text = a.What;
+            _award.Visible = true;
+            _awardTime = AwardHold;
+            Sfx.Flat("latch", -9f, 1.6f);
+        }
         bool playing = Game.State == GameState.Playing;
         _dot.Visible = playing;
         _prompt.Visible = playing;
@@ -238,6 +285,12 @@ void fragment() {
     }
 
     public void SetPauseText(string text) => _paused.Text = text;
+
+    /// <summary>Shows the card for an achievement just earned. If one is up already, this one waits its turn.</summary>
+    public void Award(Achievement a) => _awards.Enqueue(a);
+
+    /// <summary>The name on the card now showing, or null.</summary>
+    public string AwardShowing => _awardTime > 0 ? _awardName.Text : null;
 
     public void SkipIntro() => _age = _hintAge = _titleAge = 100;
 

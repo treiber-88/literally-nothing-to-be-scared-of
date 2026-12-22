@@ -239,11 +239,16 @@ public partial class Turret : Node3D
     }
 
     /// <summary>mine: this machine's player did it, so the other machine has to be told.</summary>
-    public void Damage(int amount, bool mine)
+    /// <param name="with">What did it, when it was something thrown: the achievement for finishing a turret that way.</param>
+    public void Damage(int amount, bool mine, string with = null)
     {
         if (Hp <= 0) return;
         SetHp(Hp - amount);
-        if (mine) Game.Main.Net.SendTurret(Id, Hp);
+        if (!mine) return;
+        Game.Main.Net.SendTurret(Id, Hp);
+        if (Hp > 0) return;
+        Achievements.Unlock(Achievements.Turret);
+        if (with != null) Achievements.Unlock(with);
     }
 
     public void SetHp(int hp)

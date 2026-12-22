@@ -151,6 +151,7 @@ public partial class SealWatch : Node
         }
         _runner = new Figure { Path = new[] { from, new Vector3(from.X + 0.6f, y, door.Y * Map.Cell), new Vector3(doorX + 3.4f, y, door.Y * Map.Cell) } };
         GetParent().AddChild(_runner);
+        Music.I?.Chase();
         if (Haunt.I != null) Haunt.I.FiguresSeen++;
         Ambience.I?.Startle();
     }

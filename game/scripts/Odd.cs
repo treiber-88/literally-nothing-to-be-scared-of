@@ -182,6 +182,7 @@ public partial class Guard : Node3D
             && GetWorld3D().DirectSpaceState.IntersectRay(PhysicsRayQueryParameters3D.Create(eye, chest, 1)).Count == 0;
         float k = 1 - Mathf.Exp(-dt * 9f);
         _seen = sees ? _seen + dt : Mathf.Max(0, _seen - dt * 0.5f);
+        if (sees) Achievements.Unlock(Achievements.Rabbit);
         _yaw = Mathf.LerpAngle(_yaw, sees ? Mathf.Atan2(-to.X, -to.Z) : -Mathf.Pi / 2, sees ? k : k * 0.3f);
         _turn.Rotation = new Vector3(0, _yaw, 0);
         _pitch = Mathf.Lerp(_pitch, sees ? Mathf.Atan2(to.Y, new Vector2(to.X, to.Z).Length()) : 0, k);
