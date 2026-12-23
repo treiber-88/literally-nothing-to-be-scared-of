@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cw31ub8olo5rg"
-path="res://.godot/imported/sketch_wiring.png-00f8940080797ca588ee483ace6111eb.ctex"
+uid="uid://bl6vegvdu0jf0"
+path="res://.godot/imported/sketch_bolt.png-0ed4663a3f400f13114b4f0bed2f6958.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/ui/sketch_wiring.png"
-dest_files=["res://.godot/imported/sketch_wiring.png-00f8940080797ca588ee483ace6111eb.ctex"]
+source_file="res://assets/ui/sketch_bolt.png"
+dest_files=["res://.godot/imported/sketch_bolt.png-0ed4663a3f400f13114b4f0bed2f6958.ctex"]
 
 [params]
 

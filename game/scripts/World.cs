@@ -69,11 +69,18 @@ public partial class World : Node3D
         // level -16: the halls, two of the rooms, and last the second tripod
         new(14, 4, 8), new(14, 16, 8), new(19, 2, 8), new(23, 6, 8), new(23, 14, 8), new(19, 18, 8), new(19, 10, 8), new(18, 6, 8), new(18, 14, 8),
         new(28, 6, 8),
+        // level -17, between the main hall and the elevator: two in the hall north, three in the guard room, two round the corner,
+        // two over the big room, one in the hall south, two in the last room; and last the third tripod
+        new(17, 19, 9), new(17, 15, 9), new(15, 10, 9), new(21, 10, 9), new(19, 9, 9), new(18, 5, 9), new(14, 4, 9),
+        new(7, 2, 9), new(7, 6, 9), new(7, 9, 9), new(5, 12, 9), new(9, 13, 9),
+        new(4, 4, 9),
     };
     public const int BigTurret = 8;
     /// <summary>The tripod in the long room of -16. It is the same machine, made to fit under a ceiling.</summary>
     public static readonly int BigTurret2 = Array.IndexOf(TurretCells, Sixteen.TripodCell);
-    public static bool IsBig(int turret) => turret == BigTurret || turret == BigTurret2;
+    /// <summary>And the one in the big room of -17, between anybody and the elevator.</summary>
+    public static readonly int BigTurret3 = Array.IndexOf(TurretCells, Seventeen.TripodCell);
+    public static bool IsBig(int turret) => turret == BigTurret || turret == BigTurret2 || turret == BigTurret3;
     /// <summary>Where somebody has scratched the tripod on a wall: the cell, and which of its sides (N E S W).</summary>
     public static readonly (Vector3I cell, int dir, string picture)[] Drawings =
     {
@@ -747,6 +754,8 @@ public partial class World : Node3D
         if (l == Odd.Level && x <= 5) return x == 4 ? 0 : x == 1 && y == 10 ? 1 : -1;
         // the crossing on -16 is lit, so that what happens there can be seen from down the hall
         if (l == Sixteen.Level && x == Sixteen.Cross.X && y == Sixteen.Cross.Y) return 0;
+        // the halls to the elevator on -17 are lit: what is in them is meant to be seen coming
+        if (l == Seventeen.Level && y < 22 && x < 19) return Map.Mod3(x + 2 * y) != 0 ? -1 : Map.Rand(x, y, l, 3) < 0.6f ? 0 : 1;
         if (Map.Mod3(x + 2 * y) != 0) return -1;
         if (l == Map.StartCell.Z && x == Map.StartCell.X && y == Map.StartCell.Y + 1) return 1;   // the lamp outside your cell stutters
         float r = Map.Rand(x, y, l, 3);
@@ -767,6 +776,8 @@ public partial class World : Node3D
             var basis = new Basis(Vector3.Up, yaw);
             foreach (float sx in new[] { -1f, 1f })
                 AddBox(body, new Vector3(0.95f, 3, 0.24f), basis * new Vector3(sx * 1.025f, 1.5f, 0), yaw);
+            // and the wall over the door, or a gun on the ceiling near one sees over the top of it and shoots through
+            AddBox(body, new Vector3(1.12f, 0.86f, 0.24f), new Vector3(0, 2.57f, 0), yaw);
             int coded = Array.IndexOf(Code.DoorCells, key);
             if (coded >= 0) node.AddChild(new CodeDoor { Index = coded, Layer = layer, Rotation = new Vector3(0, yaw, 0) });
             else if (key != Odd.Doorway) node.AddChild(new Door { Key = key, Layer = layer, Rotation = new Vector3(0, yaw, 0) });
@@ -825,17 +836,17 @@ public partial class World : Node3D
             // (the room at the top of the slide has one lamp, over the way onto it; the room at the bottom has no ceiling to hang one from)
             bool lamp = c == 'u' || c == 'e' || c == 'm' || c == 's' || c == 'l' ? false : c == 'z' ? key == Slide.TopCell + new Vector3I(0, -1, 0)
                 : study ? key == Deep.DeskCell : c == 'g' ? key == Odd.LampCell : c == 'w' ? Odd.WhiteLamp(cx, cy) : c != 'h' && ((cx + cy) % 2 == 0 || interview);
-            if (lamp && c != 'o')
+            if (lamp && c != 'o' && Array.IndexOf(Seventeen.Columns, key) < 0)
             {
                 float r = Map.Rand(cx, cy, l, 3);
                 int state = l == 0 ? (r < 0.42f ? 0 : r < 0.60f ? 1 : 2) : (r < 0.22f ? 0 : r < 0.42f ? 1 : 2);
-                if (c == 'q') state = r < 0.45f ? 0 : r < 0.75f ? 1 : 2;   // the long room is lit well enough to be shot in
+                if (c == 'q' || c == 'a' || c == 'b' || c == 'k') state = r < 0.45f ? 0 : r < 0.75f ? 1 : 2;   // the long room is lit well enough to be shot in
                 if (study || c == 'g' || c == 'w' || c == 'z') state = 0;
                 if (interview) state = Math.Min(state, 1);   // the one lamp over the table always works, more or less
                 if (gallery) state = (cx + cy) % 4 != 0 ? 2 : c == 'J' ? 0 : 1;   // a few lamps still work in the cistern. Something wants to see.
                 node.AddChild(new Lamp { State = state, Mask = LayerOf(l), Position = new Vector3(0, 3, 0) });
             }
-            if ((c == 'J' && (cx == 17 || cx == 23) && (cy == 13 || cy == 19)) || Array.IndexOf(Sixteen.Columns, key) >= 0)
+            if ((c == 'J' && (cx == 17 || cx == 23) && (cy == 13 || cy == 19)) || Array.IndexOf(Sixteen.Columns, key) >= 0 || Array.IndexOf(Seventeen.Columns, key) >= 0)
             {
                 // a column at each corner of the gallery: the only cover there is
                 Place(node, "pillar", Vector3.Zero);
@@ -945,6 +956,8 @@ public partial class World : Node3D
             node.AddChild(new Turret { Id = turret, Layer = layer, Rotation = new Vector3(0, Mathf.Pi / 2, 0) });   // it faces the way you come in
         else if (turret == BigTurret2)
             node.AddChild(new Turret { Id = turret, Layer = layer, Rotation = new Vector3(0, Mathf.Pi * 0.75f, 0), Scale = Vector3.One * 0.74f });   // three-quarters the size: there is a ceiling
+        else if (turret == BigTurret3)
+            node.AddChild(new Turret { Id = turret, Layer = layer, Rotation = new Vector3(0, -Mathf.Pi / 2, 0), Scale = Vector3.One * 0.74f });   // it looks east, down the room, at the door
         else if (turret >= 0)
             node.AddChild(new Turret { Id = turret, Layer = layer, Position = new Vector3(0, 3, HallLamp(cx, cy, l) >= 0 ? 0.95f : 0) });
 
@@ -1388,6 +1401,17 @@ public partial class World : Node3D
         Fixed("rounds", new Vector3I(10, 22, 9), new Vector3(0.3f, 0, 0.6f));
         Fixed("bomb", new Vector3I(20, 22, 9), new Vector3(-0.2f, 0, -0.7f));
         Fixed("rounds", new Vector3I(5, 19, 10), new Vector3(0.6f, 0, 0.2f));
+        // and for the way to the elevator, which is paid for
+        Fixed("ammobox", new Vector3I(17, 21, 9), new Vector3(0.8f, 0, 0.3f));
+        Fixed("bomb", new Vector3I(17, 17, 9), new Vector3(-0.7f, 0, 0.2f));
+        Fixed("riflemag", new Vector3I(15, 12, 9), new Vector3(-0.6f, 0, 0.8f));
+        Fixed("magazine", new Vector3I(21, 12, 9), new Vector3(0.7f, 0, 0.7f));
+        Fixed("bomb", new Vector3I(18, 7, 9), new Vector3(0.6f, 0, 0.5f));
+        Fixed("bomb", new Vector3I(16, 4, 9), new Vector3(0.2f, 0, -0.8f));
+        Fixed("ammobox", new Vector3I(11, 6, 9), new Vector3(0.7f, 0, 0.8f));
+        Fixed("riflemag", new Vector3I(3, 2, 9), new Vector3(-0.7f, 0, -0.7f));
+        Fixed("rounds", new Vector3I(7, 10, 9), new Vector3(0.6f, 0, 0.4f));
+        Fixed("magazine", new Vector3I(9, 12, 9), new Vector3(0.7f, 0, -0.6f));
         GD.Print($"World: {id} things to find, {Pistols()} of them pistols");
     }
 }

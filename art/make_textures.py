@@ -1160,28 +1160,12 @@ def make_odd():
     Image.fromarray((np.clip(out, 0, 1) * 255).astype(np.uint8), "RGBA").save(os.path.join(UI, "door_sign.png"))
 
 
-def sketch_wiring():
+def sketch_bolt():
+    """The cover of On Electricity: the warning sign, and nothing that would help anybody wire anything."""
     k = Sketch(seed=91)
-    # five wires down out of the conduit, and where each one lands
-    k.line([(150, 40), (450, 40)], w=5.0, passes=3)
-    k.line([(150, 40), (150, 78)], w=3.0)
-    k.line([(450, 40), (450, 78)], w=3.0)
-    xs = [110, 200, 290, 380, 490]
-    tops = [205, 255, 300, 345, 395]
-    names = ["L1", "L2", "L3", "N", ""]
-    wires = ["brown", "orange", "yellow", "grey", "green"]
-    for i, x in enumerate(xs):
-        k.curve(lambda t, i=i, x=x: (tops[i] + (x - tops[i]) * (3 * t * t - 2 * t * t * t), 78 + 300 * t), 0, 1, w=2.6, passes=2)
-        k.line([(x - 34, 378), (x + 34, 378), (x + 34, 440), (x - 34, 440), (x - 34, 378)], w=2.4)
-        k.ellipse(x, 409, 11, 11, w=2.0)
-        k.line([(x - 8, 409), (x + 8, 409)], w=2.0, passes=1)
-        k.text((x - 20, 448), names[i], 30)
-        k.text((x - 34 - (10 if i == 4 else 0), 300 - (i % 2) * 34), wires[i], 22)
-    # the mark for ground: three bars, each shorter
-    for j, half in enumerate((26, 17, 8)):
-        k.line([(490 - half, 462 + j * 13), (490 + half, 462 + j * 13)], w=3.0, passes=2)
-    k.text((96, 520), "B  O  Y   in that order", 30)
-    k.arrow((120, 506), (290, 506))
+    k.line([(300, 70), (540, 500), (60, 500), (300, 70)], w=6.0, passes=3)
+    k.line([(300, 118), (498, 476), (102, 476), (300, 118)], w=2.4, passes=2)
+    k.line([(322, 190), (250, 338), (312, 338), (262, 452), (372, 300), (306, 300), (322, 190)], w=4.0, passes=3)
     return k.mask()
 
 
@@ -1404,7 +1388,7 @@ SKETCHES = {
     "skull": sketch_skull,
     "gavel": sketch_gavel,
     "braces": sketch_braces,
-    "wiring": sketch_wiring,
+    "bolt": sketch_bolt,
 }
 
 BOOKS = [
@@ -1430,7 +1414,7 @@ BOOKS = [
     ("dontread", ["DON'T", "READ ME"], (0.45, 0.05, 0.05), "skull"),
     ("trial", ["THE COURT", "RECORD", "", "JUDGE RATTLES", "PRESIDING"], (0.16, 0.14, 0.26), "gavel"),
     ("csharp", ["C# CODE"], (0.07, 0.20, 0.10), "braces"),
-    ("electricity", ["ON", "ELECTRICITY"], (0.42, 0.30, 0.04), "wiring"),
+    ("electricity", ["ON", "ELECTRICITY"], (0.42, 0.30, 0.04), "bolt"),
 ]
 
 

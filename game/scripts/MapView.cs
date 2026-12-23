@@ -42,7 +42,7 @@ public partial class MapView : Control
         },
         new() { ['w'] = "The white room", ['g'] = "Do not enter", ['S'] = "Stores", ['E'] = "Evidence" },
         new() { ['A'] = "Armoury", ['M'] = "Mess", ['S'] = "Stores", ['B'] = "Boilers", ['K'] = "Kennels", ['q'] = "The long room", ['z'] = "The slide" },
-        new() { ['u'] = "The slide", ['m'] = "Computer room", ['s'] = "Machines", ['l'] = "Elevator room", ['e'] = "Elevator" },
+        new() { ['u'] = "The slide", ['m'] = "Computer room", ['s'] = "Machines", ['l'] = "Elevator room", ['e'] = "Elevator", ['a'] = "Guard room", ['b'] = "The big room", ['k'] = "Post" },
         new() { ['e'] = "Elevator" },
     };
 

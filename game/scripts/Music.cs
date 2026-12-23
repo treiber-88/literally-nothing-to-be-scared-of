@@ -63,6 +63,8 @@ public partial class Music : Node
         // the second one, in the long room of -16
         bool second = !(world.TurretHp.TryGetValue(World.BigTurret2, out int hp2) && hp2 <= 0);
         if (second && Sixteen.InLongRoom(player.GlobalPosition)) return true;
+        // the third, in the big room of -17
+        if (!(world.TurretHp.TryGetValue(World.BigTurret3, out int hp3) && hp3 <= 0) && Seventeen.InBigRoom(player.GlobalPosition)) return true;
         if (world.TurretHp.TryGetValue(World.BigTurret, out int hp) && hp <= 0) return false;
         int level = Map.LevelOf(player.GlobalPosition.Y);
         if (level == Cistern.Top) return true;

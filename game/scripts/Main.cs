@@ -1864,6 +1864,44 @@ public partial class Main : Node3D
         await Shot(dir, "f_machines");
         GD.Print($"SEVENTEEN TEST: {(book != null && book.Cell == Seventeen.BookCell && aimedBook && Items.Books.ContainsKey("electricity") ? "the book is on a desk in the computer room, where it can be picked up" : "FAILED")}  book={(book == null ? "none" : book.Cell.ToString())} aimed={aimedBook}");
 
+        // the way to the elevator: no door from the main hall any more, and guns the whole way
+        Go(17 * C, 21.6f * C, 0, 4, L, false);
+        await Frames(120);
+        await Shot(dir, "f1_hall_north");
+        Go(17.3f * C, 12.2f * C, 20, 6, L, false);
+        await Frames(120);
+        await Shot(dir, "f2_guard_room");
+        Go(11.2f * C, 4 * C, 90, 6, L, false);
+        await Frames(160);
+        await Shot(dir, "f3_big_room");
+        Go(7 * C, 13.3f * C, 0, 8, L, false);
+        await Frames(100);
+        await Shot(dir, "f4_last_room");
+        bool Joined(char p, char q) => p != '#' && q != '#' && (p == q || p == 'D' || q == 'D');
+        bool Reaches(System.Func<Vector2I, bool> shut)
+        {
+            var seen = new HashSet<Vector2I> { new(27, 22) };
+            var todo = new Queue<Vector2I>(seen);
+            while (todo.Count > 0)
+            {
+                var at = todo.Dequeue();
+                if (Map.At(at.X, at.Y, L) == 'l') return true;
+                foreach (var d in Map.Dirs)
+                {
+                    var to = at + d;
+                    if (seen.Contains(to) || shut(to) || !Joined(Map.At(at.X, at.Y, L), Map.At(to.X, to.Y, L))) continue;
+                    seen.Add(to);
+                    todo.Enqueue(to);
+                }
+            }
+            return false;
+        }
+        bool way = Reaches(_ => false);
+        bool only = !Reaches(c => Map.At(c.X, c.Y, L) == 'a') && !Reaches(c => Map.At(c.X, c.Y, L) == 'b') && !Reaches(c => Map.At(c.X, c.Y, L) == 'k');
+        int guns17 = World.TurretCells.Count(t => t.Z == L);
+        bool tripod = _world.Turrets.TryGetValue(World.BigTurret3, out var third) && third.Big && third.Hp == Turret.BigHp;
+        GD.Print($"SEVENTEEN TEST: {(way && only && guns17 >= 13 && tripod ? $"the elevator room can be reached, and only through the guard room, the big room and the last room: {guns17} guns, one of them a tripod" : "FAILED")}  way={way} only={only} guns={guns17} tripod={tripod}");
+
         // the elevator room: a dead button, and the box
         Go(6.4f * C, 19.6f * C, 20, 2, L, false);
         await Frames(200);

@@ -19,6 +19,17 @@ public static class Seventeen
     public static readonly Vector3I BookCell = Islands[1];
     public static readonly Vector3 BookAt = new(-0.50f, 0.748f, 0.50f);
     public static readonly Vector3I BoxCell = new(4, 18, Level);
+    /// <summary>The third tripod, at the west end of the big room, looking down it at the door.</summary>
+    public static readonly Vector3I TripodCell = new(4, 4, Level);
+    /// <summary>Columns in the big room and the guard room: something to stand behind.</summary>
+    public static readonly Vector3I[] Columns = { new(9, 3, Level), new(9, 5, Level), new(6, 3, Level), new(6, 5, Level), new(17, 11, Level), new(19, 11, Level) };
+
+    public static bool InBigRoom(Vector3 pos)
+    {
+        if (Map.LevelOf(pos.Y) != Level) return false;
+        var c = Map.CellOf(pos);
+        return c.X >= 3 && c.X <= 11 && c.Y >= 2 && c.Y <= 6;
+    }
 
     const int Pictures = 6;
     static readonly StandardMaterial3D[] Glass = new StandardMaterial3D[Pictures];

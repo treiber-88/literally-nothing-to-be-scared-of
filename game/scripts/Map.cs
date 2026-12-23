@@ -298,31 +298,31 @@ public static class Map
     };
 
     /// <summary>Level -17: the foot of the slide (u: it has no ceiling, only the shaft), the main hall, and off it the computer room (m), the machines (s) and the elevator room (l). e is the car of the elevator, here and on every level.</summary>
-    static readonly string[] Level17 =
+        static readonly string[] Level17 =
     {
         "################################", //  0
         "################################", //  1
-        "################################", //  2
-        "################################", //  3
-        "################################", //  4
-        "################################", //  5
-        "################################", //  6
-        "################################", //  7
-        "################################", //  8
-        "################################", //  9
-        "################################", // 10
-        "################################", // 11
-        "################################", // 12
-        "################################", // 13
-        "################################", // 14
-        "#####e##########################", // 15  the elevator
-        "#####D####################uuu###", // 16  the foot of the slide: open to the shaft above it
-        "####llll###mmmmmm##sssss##uuu###", // 17  the elevator room / the computer room / the machines it runs on
-        "####llll###mmmmmm##sssss##uuu###", // 18
-        "####llll###mmmmmm##sssss###D####", // 19  the way on
-        "####llll###mmmmmm##sssss###.####", // 20
-        "######D#######D######D#####.####", // 21
-        "####........................####", // 22  the main hall
+        "###bbbbbbbbb####################", //  2  the big room: the third tripod stands at the west end of it
+        "###bbbbbbbbb####################", //  3
+        "###bbbbbbbbbD......#############", //  4  the second hall, round a corner
+        "###bbbbbbbbb######.#############", //  5
+        "###bbbbbbbbb######.#############", //  6
+        "#######D##########.#############", //  7
+        "#######.##########D#############", //  8
+        "#######.#######aaaaaaa##########", //  9  the guard room
+        "#######.#######aaaaaaa##########", // 10
+        "#######D#######aaaaaaa##########", // 11
+        "#####kkkkk#####aaaaaaa##########", // 12  the last room before the elevator
+        "#####kkkkk#######D##############", // 13
+        "#######D#########.##############", // 14
+        "#####e#.#########.##############", // 15  the elevator
+        "#####D#D#########.########uuu###", // 16  the foot of the slide: open to the shaft above it
+        "####llll###mmmmmm.#sssss##uuu###", // 17  the elevator room / the computer room / the hall north / the machines
+        "####llll###mmmmmm.#sssss##uuu###", // 18
+        "####llll###mmmmmm.#sssss###D####", // 19  the way on
+        "####llll###mmmmmm.#sssss###.####", // 20
+        "##############D##.###D#####.####", // 21
+        "##########..................####", // 22  the main hall
         "################################", // 23
         "################################", // 24
         "################################", // 25
