@@ -670,7 +670,7 @@ public partial class Terminal : Node3D, IInteractable
 
     public string Prompt => "Use the computer";
 
-    public static Font Mono => new SystemFont { FontNames = new[] { "Consolas", "Cascadia Mono", "Lucida Console", "Courier New", "Liberation Mono", "monospace" } };
+    public static Font Mono => new SystemFont { FontNames = new[] { "Consolas", "Cascadia Mono", "Lucida Console", "Menlo", "Courier New", "Liberation Mono", "monospace" } };
 
     public override void _Ready()
     {

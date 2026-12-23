@@ -90,7 +90,7 @@ public partial class LiftNotice : Label3D
         FontSize = 96;
         PixelSize = 0.0011f;
         OutlineSize = 0;
-        Font = new SystemFont { FontNames = new[] { "Consolas", "Courier New", "monospace" }, FontWeight = 700 };
+        Font = new SystemFont { FontNames = new[] { "Consolas", "Menlo", "Courier New", "monospace" }, FontWeight = 700 };
         HorizontalAlignment = HorizontalAlignment.Left;
     }
 

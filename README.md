@@ -9,9 +9,16 @@ First-person game set in an underground prison that only feels endless: levels -
 
 Needs a graphics card with Vulkan support. Built and tested on a GTX 1650.
 
+## Running it (macOS, Apple silicon or Intel)
+
+1. Install the .NET 10 SDK if you don't have it: `brew install --cask dotnet-sdk`, or the installer from https://dotnet.microsoft.com/download/dotnet/10.0
+2. Double-click `play.command`. As on Windows, the first run downloads Godot 4.8 (.NET), compiles the code and imports the assets, then starts the game. If macOS will not open it because it was downloaded, right-click it and choose Open, or run `bash play.command` in Terminal from the project folder.
+
+The macOS scripts were written on Windows and have not been run on a Mac.
+
 ## Layout
 
-- `play.bat` starts the game, `setup.bat` is the one-time setup it calls, and `rebuild.bat` regenerates all art and sound (needs Python with numpy/scipy/Pillow and Blender 5.2; not needed just to play).
+- `play.bat` starts the game, `setup.bat` is the one-time setup it calls (`play.command` and `setup.sh` are the same two for macOS), and `rebuild.bat` regenerates all art and sound (needs Python with numpy/scipy/Pillow and Blender 5.2; not needed just to play).
 - `game/` is the Godot project. The floor plan is the text grid in `game/scripts/Map.cs`.
 - `art/make_textures.py` paints the textures (on top of CC0 scans in `art/textures_cc0/`).
 - `art/make_sounds.py` synthesizes every sound, and the title music that plays once when the game is opened.
