@@ -207,6 +207,7 @@ public partial class Player : CharacterBody3D
             {
                 _stride -= 1f;
                 Sfx.Flat(Sfx.Pick("step", 6), running ? -9f : -14f, (float)GD.RandRange(0.92, 1.08), "World");
+                if (running) Walker.Noise(GlobalPosition, 11f);   // running is heard; walking is not
             }
         }
         if (GlobalPosition.Y < Map.FloorY(Map.LevelCount - 1) - 6f)   // should never happen; do not let it be fatal

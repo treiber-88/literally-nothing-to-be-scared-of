@@ -133,8 +133,27 @@ public partial class World
             if (box != Vector3.Zero)
                 body.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = box }, Transform = at.TranslatedLocal(new Vector3(0, box.Y / 2, depth)) });
         }
-        void Desk(Transform3D at, int salt, bool above)
+        void Desk(Transform3D at, int salt, bool above, int slot)
         {
+            // every desk in the room is a workstation with a number, and can be sat at
+            int number = Stations.Number(cx, cy, slot);
+            if (number > 0)
+            {
+                var plate = new MeshInstance3D
+                {
+                    Mesh = new BoxMesh { Size = new Vector3(0.17f, 0.085f, 0.012f), Material = new StandardMaterial3D { AlbedoColor = new Color(0.74f, 0.72f, 0.64f), Roughness = 0.6f } },
+                    Layers = layer, Transform = at.TranslatedLocal(new Vector3(0, 1.31f, 0.262f)),
+                };
+                node.AddChild(plate);
+                plate.AddChild(new Label3D
+                {
+                    Text = number.ToString("00"), FontSize = 64, PixelSize = 0.001f, Modulate = new Color(0.06f, 0.06f, 0.06f), OutlineSize = 0, Layers = layer, Font = Terminal.Mono,
+                    Position = new Vector3(0, 0, 0.0065f),
+                });
+                var use = new InteractBody { CollisionLayer = 2, CollisionMask = 0, Target = new Station { Number = number }, Transform = at };
+                use.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(1.25f, 0.44f, 0.14f) }, Position = new Vector3(0, 1.10f, 0.26f) });
+                node.AddChild(use);
+            }
             Put("pc_desk", at, new Vector3(1.6f, 0.76f, 0.75f), 0.375f);
             if (above) Put("wall_screens", at, Vector3.Zero, 0);
             Seventeen.Screens(node, at, layer, salt, above);
@@ -168,12 +187,12 @@ public partial class World
                 else if (d % 2 == 1 && (north || south))
                     // a corner: the desk has the other wall, and a rack stands on this one, clear of it
                     Put("server_rack", OnWall(d, (d == 1) == north ? 0.75f : -0.75f), new Vector3(0.62f, 2.04f, 0.97f), 0.485f);
-                else Desk(OnWall(d), cx * 4 + d, true);
+                else Desk(OnWall(d), cx * 4 + d, true, d);
             }
             if (Array.IndexOf(Seventeen.Islands, key) >= 0)
             {
-                Desk(new Transform3D(Basis.Identity, Vector3.Zero), cx * 4 + 9, false);
-                Desk(new Transform3D(new Basis(Vector3.Up, Mathf.Pi), Vector3.Zero), cx * 4 + 10, false);
+                Desk(new Transform3D(Basis.Identity, Vector3.Zero), cx * 4 + 9, false, 4);
+                Desk(new Transform3D(new Basis(Vector3.Up, Mathf.Pi), Vector3.Zero), cx * 4 + 10, false, 5);
             }
             if (key == new Vector3I(12, 18, l) || key == new Vector3I(15, 18, l))
                 node.AddChild(new Lamp { State = cx == 12 ? 1 : 2, Mask = layer, Position = new Vector3(0, 3, 0) });

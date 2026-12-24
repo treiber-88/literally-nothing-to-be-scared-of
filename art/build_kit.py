@@ -71,7 +71,7 @@ for v in "abcde":
     tex_mat(f"wall_{v}", f"wall_{v}_col.jpg", f"wall_{v}_nrm.jpg", f"wall_{v}_orm.jpg")
 for n in ("floor", "ceiling", "door", "bars", "steel", "locker", "plate", "mattress", "grip", "can"):
     tex_mat(n, f"{n}_col.jpg", f"{n}_nrm.jpg", f"{n}_orm.jpg")
-BOOK_TAGS = ["liar", "door", "catalogue", "zeno", "visitors", "kennel", "minutes", "stairs", "ship", "round", "pipes", "seventeen", "orientation", "containment", "incident", "petrov", "water", "dontread", "trial", "csharp", "electricity"]
+BOOK_TAGS = ["liar", "door", "catalogue", "zeno", "visitors", "kennel", "minutes", "stairs", "ship", "round", "pipes", "seventeen", "orientation", "containment", "incident", "petrov", "water", "dontread", "trial", "csharp", "electricity", "stations"]
 for b in BOOK_TAGS:
     tex_mat(f"cover_{b}", f"book_{b}_col.jpg", "book_nrm.jpg", "book_orm.jpg")
 tex_mat("pages", "pages_col.jpg")
@@ -1197,6 +1197,110 @@ def power():
 
 
 # ------------------------------------------------------------------ the cistern on -12, its valves on -9, and what guards it
+class SMB(MB):
+    """The same builder, with everything it is given made larger or smaller about the origin."""
+    def __init__(self, s):
+        super().__init__()
+        self.s = s
+
+    def box(self, size, loc, mat, rot=None):
+        super().box([c * self.s for c in size], [c * self.s for c in loc], mat, rot)
+
+    def cyl(self, r, h, loc, mat, axis="z", n=12, r2=None, rot=None, caps=True):
+        super().cyl(r * self.s, h * self.s, [c * self.s for c in loc], mat, axis, n, None if r2 is None else r2 * self.s, rot, caps)
+
+    def seg(self, p0, p1, r0, r1, mat, n=8):
+        MB.seg(self, p0, p1, r0, r1, mat, n)   # (cyl does the scaling)
+
+
+def big_head(mb):
+    """The head of the tripod, and (smaller) of the things that walk."""
+    mb.box((0.62, 0.80, 0.44), (0, 0.0, 0), "wall_b")
+    mb.box((0.54, 0.16, 0.36), (0, 0.47, 0), "wall_b")
+    mb.box((0.64, 0.016, 0.46), (0, -0.405, 0), "steel")
+    mb.box((0.46, 0.014, 0.28), (0, 0.556, 0), "steel")
+    mb.box((0.26, 0.36, 0.15), (0, -0.14, 0.295), "ammobox")
+    for sx in (-1, 1):
+        mb.cyl(0.055, 0.16, (sx * 0.34, 0, 0), "gunmetal", axis="x", n=12)       # trunnions
+        mb.box((0.02, 0.56, 0.05), (sx * 0.318, 0.02, 0.17), "steel")
+        for k in range(4):
+            mb.cyl(0.014, 0.014, (sx * 0.314, -0.28 + k * 0.19, -0.15), "steel", axis="x", n=6)
+        mb.cyl(0.046, 1.00, (sx * 0.15, 0.98, -0.07), "gunmetal", axis="y", n=14)   # barrel
+        mb.cyl(0.074, 0.36, (sx * 0.15, 0.72, -0.07), "gunmetal", axis="y", n=14)   # shroud
+        for k in range(4):
+            mb.cyl(0.078, 0.012, (sx * 0.15, 0.60 + k * 0.08, -0.07), "steel", axis="y", n=14)
+        mb.cyl(0.064, 0.09, (sx * 0.15, 1.47, -0.07), "gunmetal", axis="y", n=14)   # muzzle brake
+        mb.cyl(0.030, 0.012, (sx * 0.15, 1.516, -0.07), "black", axis="y", n=10)
+        mb.seg((sx * 0.10, -0.14, 0.24), (sx * 0.15, 0.50, 0.12), 0.03, 0.03, "steel", n=6)   # feed chutes
+    mb.cyl(0.090, 0.04, (0, 0.568, 0.085), "gunmetal", axis="y", n=20)              # the eye
+    mb.cyl(0.066, 0.014, (0, 0.592, 0.085), "lens", axis="y", n=20)
+
+
+# The legs of the things that walk. game/scripts/Walker.cs puts them together and has to agree with these.
+WALK_THIGH, WALK_SHIN, WALK_ANKLE = 0.56, 0.60, 0.09
+
+
+def walker():
+    # ---- the block the two legs hang from, and what the head turns on. Origin at the middle of the hip axle; it faces +Y.
+    mb = MB()
+    mb.box((0.34, 0.40, 0.24), (0, -0.02, 0.02), "wall_b")
+    mb.box((0.36, 0.016, 0.26), (0, -0.225, 0.02), "steel")
+    mb.box((0.30, 0.014, 0.20), (0, 0.186, 0.02), "steel")
+    mb.cyl(0.052, 0.62, (0, 0, 0), "gunmetal", axis="x", n=14)                  # the axle
+    for sx in (-1, 1):
+        mb.cyl(0.085, 0.03, (sx * 0.185, 0, 0), "steel", axis="x", n=16)
+        for k in range(4):
+            mb.cyl(0.012, 0.012, (sx * 0.176, -0.16 + k * 0.105, 0.11), "steel", axis="x", n=6)
+    mb.box((0.26, 0.24, 0.20), (0, -0.20, -0.16), "locker")                      # whatever it runs on, slung behind
+    mb.box((0.16, 0.006, 0.08), (0, -0.322, -0.14), "paper")
+    mb.cyl(0.10, 0.07, (0, 0, 0.17), "gunmetal", n=16)
+    mb.cyl(0.14, 0.022, (0, 0, 0.212), "steel", n=20)                            # the turning ring
+    for sx in (-1, 1):                                                           # the yoke the head hangs in
+        mb.box((0.03, 0.09, 0.19), (sx * 0.22, 0, 0.31), "gunmetal")
+        mb.box((0.14, 0.09, 0.026), (sx * 0.155, 0, 0.228), "gunmetal")
+    mb.seg((0.10, -0.20, -0.08), (0.13, -0.05, 0.16), 0.011, 0.011, "black", n=6)
+    mb.seg((-0.10, -0.20, -0.08), (-0.13, -0.05, 0.16), 0.011, 0.011, "black", n=6)
+    finish("walker_hub", mb, bevel=0.004, smooth=45, default_scale=1.3)
+
+    # ---- thigh. Origin at the hip; it hangs straight down, and the knee is WALK_THIGH below.
+    mb = MB()
+    mb.cyl(0.075, 0.07, (0, 0, 0), "steel", axis="x", n=14)
+    mb.seg((0, 0, 0), (0, 0, -WALK_THIGH), 0.060, 0.048, "gunmetal", n=10)
+    mb.box((0.085, 0.12, 0.30), (0, 0.0, -0.20), "wall_b")                       # a slab of the building bolted round it
+    mb.box((0.092, 0.126, 0.014), (0, 0, -0.06), "steel")
+    mb.box((0.092, 0.126, 0.014), (0, 0, -0.34), "steel")
+    mb.ball((0.070, 0.070, 0.070), (0, 0, -WALK_THIGH), "steel", n=12, rings=8)
+    mb.seg((0.05, -0.03, -0.06), (0.05, -0.03, -WALK_THIGH + 0.05), 0.010, 0.010, "black", n=6)
+    finish("walker_thigh", mb, bevel=0.003, smooth=50, default_scale=1.3)
+
+    # ---- shin. Origin at the knee; the ankle is WALK_SHIN below. The ram that works the knee runs down its back.
+    mb = MB()
+    mb.seg((0, 0, 0), (0, 0, -WALK_SHIN), 0.046, 0.034, "gunmetal", n=10)
+    mb.seg((0, -0.055, -0.06), (0, -0.05, -0.40), 0.018, 0.018, "steel", n=8)
+    mb.seg((0, -0.055, -0.10), (0, -0.052, -0.28), 0.027, 0.027, "brass", n=10)
+    mb.box((0.03, 0.07, 0.03), (0, -0.03, -0.40), "steel")
+    mb.box((0.03, 0.07, 0.03), (0, -0.03, -0.06), "steel")
+    mb.ball((0.045, 0.045, 0.045), (0, 0, -WALK_SHIN), "steel", n=10, rings=7)
+    finish("walker_shin", mb, bevel=0.002, smooth=50, default_scale=1.3)
+
+    # ---- foot. Origin at the ankle, WALK_ANKLE above the floor. Two toes forward and a spur behind.
+    mb = MB()
+    z = -WALK_ANKLE
+    mb.box((0.10, 0.12, 0.05), (0, 0.0, z + 0.045), "gunmetal")
+    for sx in (-1, 1):
+        mb.box((0.055, 0.25, 0.035), (sx * 0.055, 0.16, z + 0.022), "gunmetal", rot=R(0, 0, -sx * 14))
+        mb.box((0.060, 0.07, 0.012), (sx * 0.083, 0.265, z + 0.006), "steel", rot=R(0, 0, -sx * 14))
+    mb.box((0.05, 0.15, 0.03), (0, -0.11, z + 0.02), "gunmetal")
+    mb.box((0.056, 0.05, 0.012), (0, -0.165, z + 0.006), "steel")
+    mb.cyl(0.03, 0.12, (0, 0, 0), "steel", axis="x", n=10)
+    finish("walker_foot", mb, bevel=0.003, default_scale=1.3)
+
+    # ---- and its head: the tripod's, a little over half the size
+    mb = SMB(0.55)
+    big_head(mb)
+    finish("walker_head", mb, bevel=0.004, default_scale=1.3)
+
+
 def cistern():
     # One 3 m length of railing along X. Origin on the floor under its middle.
     mb = MB()
@@ -1246,25 +1350,7 @@ def cistern():
 
     # Its head: twice the ceiling guns in every direction, and two barrels. Origin at the pivot; +Y is where it looks.
     mb = MB()
-    mb.box((0.62, 0.80, 0.44), (0, 0.0, 0), "wall_b")
-    mb.box((0.54, 0.16, 0.36), (0, 0.47, 0), "wall_b")
-    mb.box((0.64, 0.016, 0.46), (0, -0.405, 0), "steel")
-    mb.box((0.46, 0.014, 0.28), (0, 0.556, 0), "steel")
-    mb.box((0.26, 0.36, 0.15), (0, -0.14, 0.295), "ammobox")
-    for sx in (-1, 1):
-        mb.cyl(0.055, 0.16, (sx * 0.34, 0, 0), "gunmetal", axis="x", n=12)       # trunnions
-        mb.box((0.02, 0.56, 0.05), (sx * 0.318, 0.02, 0.17), "steel")
-        for k in range(4):
-            mb.cyl(0.014, 0.014, (sx * 0.314, -0.28 + k * 0.19, -0.15), "steel", axis="x", n=6)
-        mb.cyl(0.046, 1.00, (sx * 0.15, 0.98, -0.07), "gunmetal", axis="y", n=14)   # barrel
-        mb.cyl(0.074, 0.36, (sx * 0.15, 0.72, -0.07), "gunmetal", axis="y", n=14)   # shroud
-        for k in range(4):
-            mb.cyl(0.078, 0.012, (sx * 0.15, 0.60 + k * 0.08, -0.07), "steel", axis="y", n=14)
-        mb.cyl(0.064, 0.09, (sx * 0.15, 1.47, -0.07), "gunmetal", axis="y", n=14)   # muzzle brake
-        mb.cyl(0.030, 0.012, (sx * 0.15, 1.516, -0.07), "black", axis="y", n=10)
-        mb.seg((sx * 0.10, -0.14, 0.24), (sx * 0.15, 0.50, 0.12), 0.03, 0.03, "steel", n=6)   # feed chutes
-    mb.cyl(0.090, 0.04, (0, 0.568, 0.085), "gunmetal", axis="y", n=20)              # the eye
-    mb.cyl(0.066, 0.014, (0, 0.592, 0.085), "lens", axis="y", n=20)
+    big_head(mb)
     finish("tripod_head", mb, bevel=0.007, default_scale=1.3)
 
     # One line of the valve wall: a painted pipe from floor to header with a gate valve in it.
@@ -1981,6 +2067,54 @@ def seventeen():
     finish("lift_handle", mb, bevel=0.004)
 
 
+def under():
+    # ---- a laptop, open. Black, and nothing written on it. Origin under the middle of its base; the screen is at the back (+Y).
+    mb = MB()
+    mb.box((0.36, 0.25, 0.016), (0, 0, 0.008), "plastic_dark")
+    mb.box((0.30, 0.11, 0.003), (0, 0.035, 0.0170), "keys")                         # the keys, and the pad under them
+    for row in range(5):
+        mb.box((0.30, 0.004, 0.0035), (0, -0.012 + row * 0.022, 0.0172), "plastic_dark")
+    mb.box((0.11, 0.065, 0.002), (0, -0.075, 0.0165), "black")
+    mb.cyl(0.006, 0.34, (0, 0.122, 0.016), "plastic_dark", axis="x", n=8)             # hinge
+    tilt = R(-18, 0, 0)                                                              # leaning back from upright
+    up = tilt @ Vector((0, 0, 1))
+    c = Vector((0, 0.122, 0.016)) + up * 0.118
+    mb.box((0.36, 0.008, 0.236), c, "plastic_dark", rot=tilt)
+    mb.box((0.335, 0.002, 0.205), c + tilt @ Vector((0, -0.0048, 0.004)), "glass_dark", rot=tilt)
+    mb.box((0.006, 0.0022, 0.004), c + tilt @ Vector((0, -0.0048, 0.112)), "black", rot=tilt)       # the camera
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            mb.cyl(0.008, 0.003, (sx * 0.15, sy * 0.10, 0.0015), "black", n=8)
+    mb.box((0.012, 0.004, 0.006), (-0.181, 0.05, 0.008), "steel")                    # a socket in its side
+    mb.cyl(0.002, 0.0015, (0.15, -0.105, 0.0165), "led_blue", n=6)
+    finish("laptop", mb, bevel=0.002, default_scale=1.0)
+
+    # ---- the box CRUC speaks for. Origin on the floor at the wall face; the wall is on +Y. One conduit in, four out.
+    mb = MB()
+    mb.box((0.76, 0.24, 1.20), (0, -0.12, 1.45), "locker")
+    mb.box((0.70, 0.012, 1.12), (0, -0.246, 1.45), "gunmetal")                       # the door of it
+    mb.box((0.74, 0.02, 0.03), (0, -0.25, 2.03), "steel")
+    mb.box((0.74, 0.02, 0.03), (0, -0.25, 0.87), "steel")
+    for sz in (1.05, 1.85):
+        mb.cyl(0.012, 0.03, (-0.335, -0.255, sz), "steel", axis="x", n=8)             # hinges
+    mb.box((0.035, 0.03, 0.14), (0.31, -0.262, 1.50), "steel")                       # the handle, with a lock through it
+    mb.cyl(0.02, 0.012, (0.31, -0.28, 1.44), "brass", axis="y", n=10)
+    mb.box((0.60, 0.006, 0.20), (0, -0.253, 1.27), "plastic_dark")                   # where the lamps are
+    mb.box((0.36, 0.006, 0.22), (0, -0.253, 1.80), "paper")
+    mb.cyl(0.050, 0.95, (-0.22, -0.12, 2.52), "gunmetal", n=14)                       # the supply
+    mb.cyl(0.062, 0.05, (-0.22, -0.12, 2.07), "steel", n=14)
+    for k in range(4):
+        x = -0.02 + k * 0.10
+        mb.cyl(0.022, 0.95, (x, -0.12, 2.52), "gunmetal", n=10)
+        mb.cyl(0.030, 0.04, (x, -0.12, 2.065), "steel", n=10)
+    mb.cyl(0.018, 0.30, (-0.38 - 0.15, -0.10, 1.00), "gunmetal", axis="x", n=8)       # and the lead away to the machine
+    mb.cyl(0.026, 0.03, (-0.385, -0.10, 1.00), "steel", axis="x", n=10)
+    for sx in (-1, 1):
+        for sz in (0.90, 2.00):
+            mb.cyl(0.012, 0.012, (sx * 0.33, -0.253, sz), "steel", axis="y", n=6)
+    finish("cruc_box", mb, bevel=0.004, smooth=40, default_scale=1.2)
+
+
 arch()
 props()
 pickups()
@@ -1993,6 +2127,8 @@ deep()
 terminal()
 slide()
 seventeen()
+walker()
+under()
 
 names = sorted(o.name for o in bpy.context.scene.objects)
 tris = sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in bpy.context.scene.objects)

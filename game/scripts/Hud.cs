@@ -20,6 +20,7 @@ public partial class Hud : CanvasLayer
     public KeypadView Keypad;
     public TerminalView Computer;
     public WiringView Wires;
+    public StationView Station;
     float _flashTime, _age, _titleAge;
     PanelContainer _award;
     Label _awardName, _awardWhat;
@@ -157,6 +158,9 @@ void fragment() {
         Wires = Anchored(new WiringView { MouseFilter = Control.MouseFilterEnum.Stop }, 0, 0, 1, 1);
         Wires.Visible = false;
         AddChild(Wires);
+        Station = Anchored(new StationView { MouseFilter = Control.MouseFilterEnum.Stop }, 0, 0, 1, 1);
+        Station.Visible = false;
+        AddChild(Station);
 
         _paused = Text(0, 0.25f, 1, 0.75f, 24, pale, Serif);
         _paused.Text = "Paused";
@@ -326,7 +330,7 @@ void fragment() {
     {
         _itemName.Text = def.Name;
         _itemDesc.Text = def.Description;
-        _itemKeys.Text = (def.Book != null ? "R  read   \u00b7   " : "") + "Mouse  turn it over   \u00b7   E  " + (justFound ? "keep" : "put away");
+        _itemKeys.Text = (def.Book != null ? "R  read   \u00b7   " : def.Id == "laptop" ? "R  open it   \u00b7   " : "") + "Mouse  turn it over   \u00b7   E  " + (justFound ? "keep" : "put away");
         _itemName.Visible = _itemDesc.Visible = _itemKeys.Visible = true;
     }
 

@@ -73,6 +73,12 @@ public static class Items
         });
         Add(new ItemDef
         {
+            Id = "laptop", Name = "Laptop computer", Mesh = "laptop", Metal = true,
+            Description = "A black Acer, the kind that folds and goes under an arm, running Windows 11. It has one program open and has never been asked to open another. It talks to a door.",
+            RestLift = 0.002f, HeldRot = new Vector3(18, 200, 0), HeldScale = 0.9f,
+        });
+        Add(new ItemDef
+        {
             Id = "can", Name = "Rusted can", Mesh = "can", Metal = true,
             Description = "A skull and crossbones under the rust. Something inside shifts a moment after you stop moving it.",
             HeldRot = new Vector3(0, 200, 0), HeldScale = 1.5f,
@@ -196,6 +202,35 @@ public static class Items
                 {
                     Left = "WHAT IT IS TELLING YOU.\n\nA bang, and the handle is thrown open:\na phase is touching something it should never touch. It is loose, or it is on the copper bar. Look for a phase colour in the wrong place.\n\nA crack from the control board, and it trips:\na phase is on the neutral's terminal. The small things were given the whole voltage.\n\nIt holds a moment, then trips quietly:\nthe neutral and the ground have changed places. Current is coming home on the ground.",
                     Right = "It closes and nothing happens:\nthe green is not where green belongs. The box will not start without a ground, and it is right.\n\nIt closes and the contactor chatters:\nthe grey is not where grey belongs.\n\nIt closes, the motor starts, and lets go again:\neverything is in its place but the phases are going round the wrong way. Open it. Exchange any two phases. Close it.\n\nIt closes and stays closed, and you can hear the motor settle:\nleave it alone. Shut the door of the box if it still has one, and go and see whether the elevator agrees.",
+                },
+            },
+        };
+
+        BookItem("stations", "\u201cWho Sits Where\u201d", "A grey book with a plan of a room on the front. Somebody kept it for a room full of people, and went on keeping it after there was nobody to keep it for.");
+        Books["stations"] = new Book
+        {
+            Title = "Who Sits Where",
+            Spreads = new[]
+            {
+                new BookSpread
+                {
+                    Left = "THE COMPUTER ROOM, LEVEL \u221217.\n\nSeventeen desks, and for a while a person at every one. I kept this book because I was the one who was asked, every morning, where somebody sat and what their machine was for.\n\nThe desks are numbered. Number 01 is in the corner on the left of the big screen as you stand facing it, and they go on round the walls the way a clock goes. The four in the middle of the floor come last. Every desk has its number on a plate above the screens.\n\nMost of them do nothing now. Six still talk to the building, and those six are the ones I have marked.",
+                    Sketch = "stations",
+                },
+                new BookSpread
+                {
+                    Left = "WHAT THEY ARE FOR, AND THE WORD EACH WANTS.\n\n02   LASER CONTROL\n       left signed in. Nobody will sign it out now.\n\n03   CAMERAS\n       watching\n\n06   DEFENCE STATUS\n       ceiling\n\n10   PUMPS AND DRAINS\n       wetfeet\n\n12   LASER BACKEND\n       ramesh\n\n14   LIFT\n       updown\n\nThe other eleven were people's own, and people took their words with them.",
+                    Right = "THE TRAVELLING BARRIERS.\n\nThere are two: one across the way down from \u221218, one across the way down from \u221220. Both are sent from desk 02, and from nowhere else. Press 1 for the upper, 2 for the lower.\n\nA barrier that is sent runs the whole length of its hall, turns, and runs back. It does not wait at the far end. The door behind it can be reached only while it is away.\n\nFrom desk 02 to the door on \u221218 is a hard run and can just be done. From desk 02 to the door on \u221220 cannot be done at all, by anybody, at the speed they are set to. That was the idea of whoever set it.",
+                },
+                new BookSpread
+                {
+                    Left = "DESK 12.\n\nControl only sends them. How FAST they go is not decided at desk 02. It is decided by a file on desk 12, the backend, and the file is called lasers.cs.\n\nThe carriages ask that file one question, Speed(), and travel at whatever number it answers: centimetres in a second. A smaller number is a slower barrier, and a slower barrier is a longer time away from its door.\n\nThe number is written near the top. But read Speed() before you change it, because the file will not simply take your word. It has a floor under it that it will not go below, and the floor is a number too.",
+                    Right = "When you have changed it, F5 saves the file and starts the service again, and it tells you what the barriers will now do. If it tells you the same speed as before, the file has overruled you. Read it again.\n\nBoth barriers go by the one file.\n\nSomewhere near ninety, or under it, is slow enough for \u221220. Much slower does no harm but the waiting. Nought it will not have.\n\nThen go back to desk 02, send it, and go. You will still have to run.\n\n[i]I changed it once, to see. Then I changed it back, and I have thought about that every day since.[/i]",
+                },
+                new BookSpread
+                {
+                    Left = "THE ONES THAT WALK.\n\nDesk 06 counts them for you. I will tell you what desk 06 does not.\n\nThey go up and down a length of hall each, and they go to anything they hear. A shot. A door, opened or shut. Something thrown, where it lands. Somebody running. Walking they do not hear, unless you are nearly on top of them.\n\nWhat they see they follow for as long as they can see it, and when they cannot they go to where they saw it last, and stand, and then go home.",
+                    Right = "They cannot open a door.\n\nNobody gave them hands. A shut door is a wall to them, and an open one is not. Before you run anywhere on \u221219 or \u221220, know which doors are shut behind you and which are not.\n\nThey can be killed. It takes a good deal more than the ones on the ceiling.\n\n[i]If you are reading this on \u221220 then you came down past them, and you know all this already. I am sorry. I wrote it in the order I thought of it.[/i]",
                 },
             },
         };

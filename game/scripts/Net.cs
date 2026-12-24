@@ -101,7 +101,166 @@ public partial class Net : Node
         RpcId(id, nameof(Welcome), new Godot.Collections.Array<int>(World.I.Taken), doors, SaveGame.SpawnsTo(World.I.Dropped.Values),
             new Godot.Collections.Array<int>(World.I.TurretHp.SelectMany(kv => new[] { kv.Key, kv.Value })), World.I.BreakerMask, World.I.Valve, World.I.Water,
             (World.I.CodesOpen[0] ? 1 : 0) | (World.I.CodesOpen[1] ? 2 : 0) | (World.I.Sealed ? 4 : 0) | (World.I.CodesOpen[2] ? 8 : 0) | (World.I.Punched ? 16 : 0) | (World.I.GuardDead ? 32 : 0) | (World.I.CodesOpen[Code.Script] ? 64 : 0) | (World.I.CodesOpen[Code.Slide] ? 128 : 0) | (Wiring.Code << 8), World.I.Lines, World.I.Fire, World.I.Pool, 1 + _seats++ % MostGuests);
+        RpcId(id, nameof(Deeper), World.I.CrucCode, World.I.Emp, World.I.EmpCode[0] ?? "", World.I.EmpCode[1] ?? "", World.I.EmpCode[2] ?? "", World.I.LaptopAt, World.I.Linked, World.I.Wave);
+        RpcId(id, nameof(Below), World.I.Drain2, World.I.Water2, World.I.Sweeps[0], World.I.Sweeps[1], World.I.LaserCode, World.I.Signed);
         Game.Hud?.Flash("Someone else is in the building now.");
+    }
+
+    // ------------------------------------------------------------------ -18 to -20
+    /// <summary>What a newcomer has to be told about the levels below the elevator.</summary>
+    [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void Below(bool drain, float water, float sweep0, float sweep1, string lasers, int signed)
+    {
+        if (World.I == null) return;
+        World.I.Drain2 = drain;
+        World.I.Water2 = water;
+        World.I.Sweeps[0] = sweep0;
+        World.I.Sweeps[1] = sweep1;
+        World.I.SetLaserCode(lasers);
+        World.I.Signed = signed;
+        foreach (var w in Walker.All) w.Reload();
+    }
+
+    /// <summary>And about -21 and -22.</summary>
+    [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void Deeper(string cruc, int emp, string emp0, string emp1, string emp2, int laptopAt, int linked, float wave)
+    {
+        if (World.I == null) return;
+        World.I.SetCruc(cruc);
+        World.I.Emp = emp;
+        World.I.EmpCode[0] = emp0.Length > 0 ? emp0 : null;
+        World.I.EmpCode[1] = emp1.Length > 0 ? emp1 : null;
+        World.I.EmpCode[2] = emp2.Length > 0 ? emp2 : null;
+        World.I.LaptopAt = laptopAt;
+        World.I.Linked = Mathf.Clamp(linked, 0, Staff.Count - 1);
+        World.I.Wave = wave;
+    }
+
+    public void SendCruc(string code)
+    {
+        if (PeerCount > 0) Rpc(nameof(CrucSet), code);
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void CrucSet(string code)
+    {
+        if (World.I != null && code.Length < 20000) World.I.SetCruc(code);
+    }
+
+    public void SendStaff(int door, bool open, string code)
+    {
+        if (PeerCount > 0) Rpc(nameof(StaffSet), door, open, code);
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void StaffSet(int door, bool open, string code)
+    {
+        if (World.I != null && door >= 0 && door < Staff.Count && code.Length < 20000) World.I.SetStaff(door, open, code);
+    }
+
+    public void SendStaffReset()
+    {
+        if (PeerCount > 0) Rpc(nameof(StaffReset));
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void StaffReset()
+    {
+        World.I?.ResetStaff();
+    }
+
+    public void SendLaptop(int at, int linked)
+    {
+        if (PeerCount > 0) Rpc(nameof(LaptopMoved), at, linked);
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void LaptopMoved(int at, int linked)
+    {
+        if (World.I == null) return;
+        World.I.LaptopAt = Mathf.Clamp(at, -1, Staff.Count - 1);
+        World.I.Linked = Mathf.Clamp(linked, 0, Staff.Count - 1);
+    }
+
+    public void SendBeams(int i)
+    {
+        if (PeerCount > 0) Rpc(nameof(BeamsSent), i);
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void BeamsSent(int i)
+    {
+        if (World.I != null && i >= 0 && i < Sweep.Count) World.I.StartSweep(i);
+    }
+
+    public void SendLaserCode(string code)
+    {
+        if (PeerCount > 0) Rpc(nameof(LaserCodeSet), code);
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void LaserCodeSet(string code)
+    {
+        if (World.I != null && code.Length < 20000) World.I.SetLaserCode(code);
+    }
+
+    public void SendSigned(int signed)
+    {
+        if (PeerCount > 0) Rpc(nameof(SignedIn), signed);
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void SignedIn(int signed)
+    {
+        if (World.I != null) World.I.Signed |= signed;
+    }
+
+    public void SendDrain(bool open, float water)
+    {
+        if (PeerCount > 0) Rpc(nameof(DrainSet), open, water);
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void DrainSet(bool open, float water)
+    {
+        if (World.I == null) return;
+        World.I.SetDrain(open, true);
+        World.I.Water2 = water;
+    }
+
+    /// <summary>The host says where one of the walking turrets is.</summary>
+    public void SendWalker(int index, Vector3 pos, float yaw, float head, float pitch, int state)
+    {
+        if (Hosting && PeerCount > 0) Rpc(nameof(WalkerPose), index, pos, yaw, head, pitch, state);
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.UnreliableOrdered)]
+    void WalkerPose(int index, Vector3 pos, float yaw, float head, float pitch, int state)
+    {
+        if (World.I != null && index >= 0 && index < Walker.All.Count && IsInstanceValid(Walker.All[index])) Walker.All[index].Told(pos, yaw, head, pitch, state);
+    }
+
+    public void SendWalkerShot(int index, bool left, Vector3 dir)
+    {
+        if (Hosting && PeerCount > 0) Rpc(nameof(WalkerShot), index, left, dir);
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void WalkerShot(int index, bool left, Vector3 dir)
+    {
+        if (World.I != null && index >= 0 && index < Walker.All.Count && IsInstanceValid(Walker.All[index])) Walker.All[index].Shot(left, dir);
+    }
+
+    /// <summary>A guest made a noise: it is the host's walkers that hear it.</summary>
+    public void SendNoise(Vector3 at, float reach)
+    {
+        if (Joined) RpcId(1, nameof(NoiseMade), at, reach);
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void NoiseMade(Vector3 at, float reach)
+    {
+        if (Hosting) Walker.Noise(at, Mathf.Min(reach, 60f));
     }
 
     void OnPeerDisconnected(long id)
@@ -349,7 +508,13 @@ public partial class Net : Node
     {
         if (World.I == null) return;
         TurretEvents++;
-        if (World.I.Turrets.TryGetValue(id, out var t) && IsInstanceValid(t)) t.SetHp(hp);
+        if (id >= Walker.IdBase)
+        {
+            int k = id - Walker.IdBase;
+            if (k < Walker.All.Count && IsInstanceValid(Walker.All[k])) Walker.All[k].SetHp(hp);
+            else World.I.TurretHp[id] = hp;
+        }
+        else if (World.I.Turrets.TryGetValue(id, out var t) && IsInstanceValid(t)) t.SetHp(hp);
         else World.I.TurretHp[id] = hp;
     }
 

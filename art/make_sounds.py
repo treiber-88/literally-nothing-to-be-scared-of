@@ -1342,8 +1342,73 @@ def make_lift():
     write("server_hum", fans * 0.8 + blades + whine, 0.7)
 
 
+def make_below():
+    """Levels -18 to -20: the feet of the turrets that walk, the carriage the beams ride on, and the horn when it is sent."""
+    r = np.random.default_rng(1820)
+    # a foot: iron on concrete. The toes land, then the spur, and every loose plate on the leg says so after them.
+    for i, (f0, hard) in enumerate(((1.0, 1.0), (0.91, 0.9), (1.09, 1.1))):
+        n = int(0.75 * SR)
+        tm = np.arange(n) / SR
+        x = np.zeros(n)
+        def strike(at, gain, pitch):
+            m = n - int(at * SR)
+            t2 = np.arange(m) / SR
+            ring = np.zeros(m)
+            # a slab of plate has no tune: its partials are nowhere near each other's multiples
+            for f, d, a in ((418, 0.11, 1.0), (733, 0.14, 0.9), (1187, 0.16, 0.85), (1650, 0.12, 0.7), (2390, 0.10, 0.6), (3310, 0.07, 0.45), (4720, 0.05, 0.3), (6100, 0.035, 0.2)):
+                ff = f * f0 * pitch * (1 + 0.004 * r.standard_normal())
+                ring += a * np.sin(2 * np.pi * ff * t2 + r.uniform(0, 6.28)) * np.exp(-t2 / d)
+            click = hp(r.standard_normal(m), 1800) * np.exp(-t2 / 0.004) * 2.2
+            x[int(at * SR):] += (ring + click) * gain * np.minimum(t2 / 0.0006, 1)
+        strike(0.0, 1.0 * hard, 1.0)
+        strike(0.048 + 0.01 * i, 0.62 * hard, 1.31)                 # the spur, a moment after the toes
+        for k in range(5):                                           # and what is loose, rattling itself still
+            strike(0.10 + 0.034 * k + 0.006 * r.standard_normal(), 0.30 * hard * 0.62 ** k, 1.7 + 0.25 * r.standard_normal())
+        weight = np.sin(2 * np.pi * (55 + 50 * np.exp(-tm / 0.02)) * tm) * np.exp(-tm / 0.05) * 0.9
+        hiss = hp(r.standard_normal(n), 3000) * np.exp(-np.maximum(tm - 0.07, 0) / 0.08) * np.minimum(tm / 0.07, 1) * 0.10
+        write(f"walker_step_{i + 1}", wet(x * 0.5 + weight + hiss, IR_HALL, 0.25, 0.8), 0.9)
+    # the carriage: a motor, and iron wheels on a rail that has not been oiled. A loop.
+    n = int(3.0 * SR)
+    tt = np.arange(n) / SR
+    motor = sum(np.sin(2 * np.pi * f * tt + ph) * a for f, a, ph in ((50, 1.0, 0), (100, 0.6, 0.7), (150, 0.4, 1.9), (300, 0.12, 0.3)))
+    wheels = shaped_noise(n, lambda f: np.exp(-((np.log(f / 420)) ** 2) / 1.1), 1821) * (0.7 + 0.3 * np.sin(2 * np.pi * tt * 4))
+    squeal = np.sin(2 * np.pi * (2300 * tt + 14 * np.sin(2 * np.pi * tt * 2 / 3))) * (0.5 + 0.5 * np.sin(2 * np.pi * tt * 4 / 3 + 1.0)) ** 3 * 0.045
+    joints = np.zeros(n)
+    for at in (0.0, 0.75, 1.5, 2.25):
+        j = modes([180, 340, 900], [0.04, 0.03, 0.015], [1, 0.6, 0.3], 0.2)
+        place(joints, j * 0.5, at)
+    write("carriage_loop", motor * 0.35 + wheels * 0.9 + squeal + joints, 0.8)
+    # the horn: two reeds a little apart, on and off three times
+    n = int(2.6 * SR)
+    tt = np.arange(n) / SR
+    reed = np.zeros(n)
+    for f in (311.0, 317.0, 466.0):
+        ph = 2 * np.pi * f * tt
+        reed += sum(np.sin(k * ph) / k ** 0.8 for k in range(1, 12))
+    gate = np.zeros(n)
+    for at in (0.0, 0.8, 1.6):
+        a, b = int(at * SR), int((at + 0.55) * SR)
+        m = b - a
+        gate[a:b] = np.minimum(np.arange(m) / (0.02 * SR), 1) * np.minimum((m - np.arange(m)) / (0.06 * SR), 1)
+    write("klaxon", wet(lp(reed, 3800) * gate, IR_HALL, 0.35, 1.2), 0.8)
+    # the alarm on -22: a horn that climbs twice a second and never gets where it is going, over a buzzer. A loop.
+    n = int(2.0 * SR)
+    tt = np.arange(n) / SR
+    f = 500 + 600 * ((tt / 0.5) % 1.0)
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    horn = sum(np.sin(k * ph) / k ** 0.7 for k in range(1, 14))
+    horn *= 0.75 + 0.25 * np.sign(np.sin(2 * np.pi * 32 * tt))                # the reed, tearing
+    buzz = np.sign(np.sin(2 * np.pi * 110 * tt)) * (np.sin(2 * np.pi * 2 * tt) > 0) * 0.5
+    second = sum(np.sin(k * ph * 1.5) / k for k in range(1, 8)) * 0.35         # another, a fifth up and not quite with it
+    write("alarm_loop", lp(horn + second, 5200) * 0.6 + lp(buzz, 2400), 0.9)
+
+
 if __name__ == "__main__":
     import sys
+    if "below" in sys.argv[1:]:
+        make_below()
+        print("below done")
+        sys.exit()
     if "lift" in sys.argv[1:]:
         make_lift()
         print("lift done")
@@ -1374,4 +1439,5 @@ if __name__ == "__main__":
     make_chase()
     make_slide()
     make_lift()
+    make_below()
     print("done ->", os.path.abspath(OUT), len(os.listdir(OUT)), "files")

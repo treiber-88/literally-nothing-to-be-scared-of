@@ -104,6 +104,7 @@ public partial class Door : Node3D, IInteractable
             Sfx.At(SoundPos, "creak_1", -7f, (float)GD.RandRange(0.9, 1.1));
         }
         _armed = false;
+        Walker.Noise(GlobalPosition, 15f);   // a hinge is heard a good way down a hall
         Game.Main.Net.SendDoor(Key, _motion == Motion.Opening ? 1 : 0, _sign);
     }
 
@@ -167,6 +168,7 @@ public partial class Door : Node3D, IInteractable
             float d = player.GlobalPosition.DistanceTo(GlobalPosition);
             player.Shake(Mathf.Clamp(1.4f / (1 + d * 0.5f), 0, 0.8f));
             Game.SlamCount++;
+            if (d < 12f) Walker.Noise(GlobalPosition, 22f);
         }
         else if (finished == Motion.Closing)
         {

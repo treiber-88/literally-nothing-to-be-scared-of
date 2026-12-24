@@ -171,6 +171,7 @@ public partial class Gun : Node3D
         }
         LoadedOf(Rifle)--;
         Game.ShotsFired++;
+        Walker.Noise(Player.I.GlobalPosition, 38f);   // a shot is heard a long way off
         if (Rifle) Achievements.Unlock(Achievements.FunnyGun);
         _cool = Rifle ? 0.09f : 0.05f;   // as fast as the trigger is pulled
         _recoil = 1f;
@@ -222,7 +223,7 @@ public partial class Gun : Node3D
             Sfx.At(from + dir * nearest, Sfx.Pick("hurt", 2), -2f, 1f, 8f);
             return;
         }
-        if (hit.Count > 0 && hit["collider"].AsGodotObject() is TurretBody tb) tb.Turret.Damage(Rifle ? RifleDamage : 1, true);
+        if (hit.Count > 0 && hit["collider"].AsGodotObject() is TurretBody tb) tb.Damage(Rifle ? (tb.Walker != null ? Walker.RifleDamage : RifleDamage) : 1, true);
         if (hit.Count > 0) Strike(hit["position"].AsVector3(), hit["normal"].AsVector3(), hit["collider"].AsGodotObject() as Node3D);
     }
 

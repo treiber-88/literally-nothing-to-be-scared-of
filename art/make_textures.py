@@ -1368,6 +1368,61 @@ def make_fur():
     save(orm, "fur_orm.jpg")
 
 
+def sketch_stations():
+    """Who Sits Where: the computer room of -17 from above, every desk numbered as game/scripts/Lasers.cs numbers them."""
+    k = Sketch(seed=117)
+    x0, y0, c = 60, 150, 80            # the room is six cells by four; north is up
+    x1, y1 = x0 + 6 * c, y0 + 4 * c
+    door = (x0 + 3 * c + 12, x0 + 4 * c - 12)
+    k.line([(door[0], y1), (x0, y1), (x0, y0), (x1, y0), (x1, y1), (door[1], y1)], w=3.0, passes=3)
+    k.line([(door[0], y1), (door[0] + 40, y1 + 34)], w=2.0, passes=2)          # the door, standing open
+    k.text((door[0] + 2, y1 + 40), "door", 20)
+    k.line([(x0 + 2 * c + 8, y0 + 9), (x0 + 4 * c - 8, y0 + 9)], w=7.0, passes=3, jit=1.0)   # the big screen
+    k.text((x0 + 2 * c + 26, y0 + 20), "big screen", 20)
+
+    def desk(n, x, y, wide):
+        w, h = (27, 13) if wide else (13, 27)
+        k.line([(x - w, y - h), (x + w, y - h), (x + w, y + h), (x - w, y + h), (x - w, y - h)], w=1.6, passes=2, jit=0.9)
+        k.text((x - 12, y - 12), f"{n:02d}", 21)
+
+    north, south = y0 + 22, y1 - 22
+    west, east = x0 + 22, x1 - 22
+    col = lambda i: x0 + c * i + c // 2
+    row = lambda j: y0 + c * j + c // 2
+    desk(1, col(0) + 14, north, True)
+    desk(2, col(1), north, True)
+    desk(3, col(4), north, True)
+    desk(4, col(5) - 14, north, True)
+    desk(5, east, row(1), False)
+    desk(6, east, row(2), False)
+    desk(7, col(5) - 14, south, True)
+    desk(8, col(4), south, True)
+    desk(9, col(2), south, True)
+    desk(10, col(1), south, True)
+    desk(11, col(0) + 14, south, True)
+    desk(12, west, row(2), False)
+    desk(13, west, row(1), False)
+    for n, i in ((14, 1), (16, 4)):
+        desk(n, col(i), row(2) + 15, True)
+        desk(n + 1, col(i), row(2) - 15, True)
+
+    k.text((96, 34), "COMPUTER ROOM,  -17", 34)
+    k.line([(96, 80), (430, 76)], w=1.8, passes=2)
+    k.line([(546, 66), (546, 24)], w=1.6, passes=2)                           # north
+    k.line([(546, 24), (538, 38)], w=1.6, passes=1)
+    k.line([(546, 24), (554, 38)], w=1.6, passes=1)
+    k.text((538, 70), "N", 22)
+    # the two that matter, gone round twice
+    k.ellipse(col(1), north, 40, 25, w=2.2)
+    k.text((col(1) - 62, 96), "control", 24)
+    k.arrow((col(1) - 6, 124), (col(1), north - 28))
+    k.ellipse(west, row(2), 26, 40, w=2.6, passes=3)
+    k.text((30, 506), "LASER BACKEND", 30)
+    k.line([(30, 544), (262, 540)], w=2.2, passes=2)
+    k.arrow((70, 500), (west - 4, row(2) + 44))
+    return k.mask()
+
+
 SKETCHES = {
     "grey": sketch_grey,
     "doorway": sketch_doorway,
@@ -1389,6 +1444,7 @@ SKETCHES = {
     "gavel": sketch_gavel,
     "braces": sketch_braces,
     "bolt": sketch_bolt,
+    "stations": sketch_stations,
 }
 
 BOOKS = [
@@ -1415,6 +1471,7 @@ BOOKS = [
     ("trial", ["THE COURT", "RECORD", "", "JUDGE RATTLES", "PRESIDING"], (0.16, 0.14, 0.26), "gavel"),
     ("csharp", ["C# CODE"], (0.07, 0.20, 0.10), "braces"),
     ("electricity", ["ON", "ELECTRICITY"], (0.42, 0.30, 0.04), "bolt"),
+    ("stations", ["WHO SITS", "WHERE"], (0.26, 0.27, 0.29), "stations"),
 ]
 
 

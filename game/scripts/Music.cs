@@ -63,6 +63,12 @@ public partial class Music : Node
         // the second one, in the long room of -16
         bool second = !(world.TurretHp.TryGetValue(World.BigTurret2, out int hp2) && hp2 <= 0);
         if (second && Sixteen.InLongRoom(player.GlobalPosition)) return true;
+        // the three below that
+        int under = Under.RoomOf(player.GlobalPosition);
+        if (under >= 0 && !(world.TurretHp.TryGetValue(System.Array.IndexOf(World.TurretCells, Under.Tripods[under]), out int hpu) && hpu <= 0)) return true;
+        // the two on -20, each in a room of its own
+        if (!(world.TurretHp.TryGetValue(World.BigTurret4, out int hp4) && hp4 <= 0) && Twenty.InRoom(player.GlobalPosition, 0)) return true;
+        if (!(world.TurretHp.TryGetValue(World.BigTurret5, out int hp5) && hp5 <= 0) && Twenty.InRoom(player.GlobalPosition, 1)) return true;
         // the third, in the big room of -17
         if (!(world.TurretHp.TryGetValue(World.BigTurret3, out int hp3) && hp3 <= 0) && Seventeen.InBigRoom(player.GlobalPosition)) return true;
         if (world.TurretHp.TryGetValue(World.BigTurret, out int hp) && hp <= 0) return false;

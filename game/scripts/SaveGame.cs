@@ -45,6 +45,16 @@ public class SaveData
     /// <summary>The three lines in the plant room of -14, the fire in the hall, and the water in the room.</summary>
     public int Lines = Deep.StartMask;
     public float Fire = 1f, Pool = 1f;
+    /// <summary>-19: the drain of its cistern and the water in it. -18 and -20: how far each travelling barrier has gone (below nought: home), the file they go by (null: as found), and which workstations are signed in.</summary>
+    public bool Drain2;
+    public float Water2 = 1f, Sweep0 = -1f, Sweep1 = -1f;
+    public string LaserCode;
+    public int Signed;
+    /// <summary>-21: CRUC's file (null: as found). -22: which doors are not checking, each door's file, where the laptop is and which door it talks to, and how long until the twelve arrive (-1: they are not coming; 0: they are there).</summary>
+    public string CrucCode;
+    public int Emp, LaptopAt, Linked;
+    public readonly string[] EmpCode = new string[Staff.Count];
+    public float Wave = -1f;
     public bool HasRifle, RifleDrawn;
     public int RifleLoaded, RifleReserve;
 }
@@ -86,6 +96,8 @@ public static class SaveGame
             ["breakers"] = d.Breakers,
             ["valve"] = d.Valve, ["water"] = d.Water, ["code"] = d.Code,
             ["sealed"] = d.Sealed, ["code2"] = d.Code2, ["punched"] = d.Punched, ["code3"] = d.Code3, ["code4"] = d.Code4, ["code5"] = d.Code5, ["crossfire"] = d.Crossfire, ["lift"] = d.Lift, ["script"] = d.Script ?? "", ["guard"] = d.GuardDead, ["lines"] = d.Lines, ["fire"] = d.Fire, ["pool"] = d.Pool,
+            ["drain2"] = d.Drain2, ["water2"] = d.Water2, ["sweep0"] = d.Sweep0, ["sweep1"] = d.Sweep1, ["lasers"] = d.LaserCode ?? "", ["signed"] = d.Signed,
+            ["cruc"] = d.CrucCode ?? "", ["emp"] = d.Emp, ["emp0"] = d.EmpCode[0] ?? "", ["emp1"] = d.EmpCode[1] ?? "", ["emp2"] = d.EmpCode[2] ?? "", ["laptop"] = d.LaptopAt, ["linked"] = d.Linked, ["wave"] = d.Wave,
             ["rifle"] = d.HasRifle, ["rifleDrawn"] = d.RifleDrawn, ["rifleLoaded"] = d.RifleLoaded, ["rifleReserve"] = d.RifleReserve,
             ["seen"] = new Godot.Collections.Array(d.Seen.Select(s => (Variant)s)),
         };
@@ -145,6 +157,19 @@ public static class SaveGame
             if (r.ContainsKey("lines")) d.Lines = r["lines"].AsInt32();
             if (r.ContainsKey("fire")) d.Fire = r["fire"].AsSingle();
             if (r.ContainsKey("pool")) d.Pool = r["pool"].AsSingle();
+            if (r.ContainsKey("drain2")) d.Drain2 = r["drain2"].AsBool();
+            if (r.ContainsKey("water2")) d.Water2 = r["water2"].AsSingle();
+            if (r.ContainsKey("sweep0")) d.Sweep0 = r["sweep0"].AsSingle();
+            if (r.ContainsKey("sweep1")) d.Sweep1 = r["sweep1"].AsSingle();
+            if (r.ContainsKey("lasers") && r["lasers"].AsString().Length > 0) d.LaserCode = r["lasers"].AsString();
+            if (r.ContainsKey("signed")) d.Signed = r["signed"].AsInt32();
+            if (r.ContainsKey("cruc") && r["cruc"].AsString().Length > 0) d.CrucCode = r["cruc"].AsString();
+            if (r.ContainsKey("emp")) d.Emp = r["emp"].AsInt32();
+            for (int i = 0; i < Staff.Count; i++)
+                if (r.ContainsKey($"emp{i}") && r[$"emp{i}"].AsString().Length > 0) d.EmpCode[i] = r[$"emp{i}"].AsString();
+            if (r.ContainsKey("laptop")) d.LaptopAt = r["laptop"].AsInt32();
+            if (r.ContainsKey("linked")) d.Linked = r["linked"].AsInt32();
+            if (r.ContainsKey("wave")) d.Wave = r["wave"].AsSingle();
             if (r.ContainsKey("rifle")) d.HasRifle = r["rifle"].AsBool();
             if (r.ContainsKey("rifleDrawn")) d.RifleDrawn = r["rifleDrawn"].AsBool();
             if (r.ContainsKey("rifleLoaded")) d.RifleLoaded = r["rifleLoaded"].AsInt32();

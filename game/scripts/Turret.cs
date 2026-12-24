@@ -6,6 +6,14 @@ namespace Nothing;
 public partial class TurretBody : StaticBody3D
 {
     public Turret Turret;
+    /// <summary>Or it is part of one of the ones that walk.</summary>
+    public Walker Walker;
+
+    public void Damage(int amount, bool mine, string with = null)
+    {
+        if (Walker != null) Walker.Damage(amount, mine, with);
+        else Turret.Damage(amount, mine, with);
+    }
 }
 
 /// <summary>
@@ -272,7 +280,9 @@ public partial class Turret : Node3D
         if (loudly) Sfx.At(Eye, "turret_die", 2f, (float)GD.RandRange(0.94, 1.06), 14f);
     }
 
-    public void Sparks(int count)
+    public void Sparks(int count) => SparksAt(Eye, count);
+
+    public static void SparksAt(Vector3 at, int count)
     {
         var mat = new StandardMaterial3D
         {
@@ -300,9 +310,9 @@ public partial class Turret : Node3D
         };
         sparks.SetParticleFlag(CpuParticles3D.ParticleFlags.AlignYToVelocity, true);
         Sfx.Holder.AddChild(sparks);
-        sparks.GlobalPosition = Eye;
+        sparks.GlobalPosition = at;
         sparks.Emitting = true;
-        GetTree().CreateTimer(1.2).Timeout += sparks.QueueFree;
+        Sfx.Holder.GetTree().CreateTimer(1.2).Timeout += sparks.QueueFree;
 
         // and the brief light they throw on the wall
         var glint = new OmniLight3D
@@ -311,7 +321,7 @@ public partial class Turret : Node3D
             LightCullMask = World.BothLayers, ShadowEnabled = false,
         };
         Sfx.Holder.AddChild(glint);
-        glint.GlobalPosition = Eye;
+        glint.GlobalPosition = at;
         var fade = glint.CreateTween();
         fade.TweenProperty(glint, "light_energy", 0f, 0.18f);
         fade.TweenCallback(Callable.From(glint.QueueFree));

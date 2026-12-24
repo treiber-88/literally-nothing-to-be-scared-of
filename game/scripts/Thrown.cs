@@ -47,7 +47,8 @@ public partial class Thrown : RigidBody3D
                 QueueFree();
                 return;
             }
-            if (Mine && Def.Heavy && _speed > 3.0f && body is TurretBody tb) tb.Turret.Damage(Turret.FullHp, true, Def.Id == "chunk" ? Achievements.Rocks : null);
+            if (Mine && Def.Heavy && _speed > 3.0f && body is TurretBody tb) tb.Damage(Turret.FullHp, true, Def.Id == "chunk" ? Achievements.Rocks : null);
+            if (Mine && _speed > 1.5f) Walker.Noise(GlobalPosition, Def.Heavy ? 16f : 12f);   // anything thrown is heard where it lands
             Knock();
         };
     }
@@ -170,6 +171,9 @@ public static class Boom
             if (d < BodyReach) Game.Main.Hurt(75f * (1 - d / BodyReach), pos);
         }
         if (!mine) return;
+        foreach (var w in Walker.All.ToArray())
+            if (GodotObject.IsInstanceValid(w) && w.Alive && (w.GlobalPosition + Vector3.Up * 1.0f).DistanceTo(pos) < TurretReach + 0.4f) w.Damage(6, true, Achievements.Clapped);
+        Walker.Noise(pos, 45f);
         foreach (var t in world.Turrets.Values.ToArray())
         {
             if (!GodotObject.IsInstanceValid(t) || t.Hp <= 0) continue;

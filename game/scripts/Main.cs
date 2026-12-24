@@ -5,7 +5,7 @@ using Godot;
 
 namespace Nothing;
 
-public enum GameState { Menu, Playing, Inspecting, Inventory, Reading, Paused, Map, Panel, Keypad, Computer, Wiring }
+public enum GameState { Menu, Playing, Inspecting, Inventory, Reading, Paused, Map, Panel, Keypad, Computer, Wiring, Station }
 
 public static class Game
 {
@@ -236,6 +236,19 @@ public partial class Main : Node3D
             _world.Fire = Mathf.Clamp(data.Fire, 0, 1);
             _world.Pool = Mathf.Clamp(data.Pool, 0, 1);
             _world.Water = Mathf.Clamp(data.Water, 0, 1);
+            _world.Drain2 = data.Drain2;
+            _world.Water2 = Mathf.Clamp(data.Water2, 0, 1);
+            _world.Sweeps[0] = data.Sweep0;
+            _world.Sweeps[1] = data.Sweep1;
+            _world.Signed = data.Signed;
+            if (data.LaserCode != null) _world.SetLaserCode(data.LaserCode);
+            if (data.CrucCode != null) _world.SetCruc(data.CrucCode);
+            _world.Emp = data.Emp;
+            for (int i = 0; i < Staff.Count; i++) _world.EmpCode[i] = data.EmpCode[i];
+            _world.LaptopAt = data.LaptopAt;
+            _world.Linked = Mathf.Clamp(data.Linked, 0, Staff.Count - 1);
+            _world.Wave = data.Wave;
+            foreach (var w in Walker.All) w.Reload();
             if (!guest) Game.Health = Mathf.Clamp(data.Health, 1, 100);
             if (!guest)
                 for (int l = 0; l < data.Seen.Count && l < Map.LevelCount; l++)
@@ -385,6 +398,18 @@ public partial class Main : Node3D
         d.Fire = _world.Fire;
         d.Pool = _world.Pool;
         d.Water = _world.Water;
+        d.Drain2 = _world.Drain2;
+        d.Water2 = _world.Water2;
+        d.Sweep0 = _world.Sweeps[0];
+        d.Sweep1 = _world.Sweeps[1];
+        d.Signed = _world.Signed;
+        d.LaserCode = _world.LaserCode == LaserScript.Original ? null : _world.LaserCode;
+        d.CrucCode = _world.CrucCode == Cruc.Original ? null : _world.CrucCode;
+        d.Emp = _world.Emp;
+        for (int i = 0; i < Staff.Count; i++) d.EmpCode[i] = _world.EmpCode[i];
+        d.LaptopAt = _world.LaptopAt;
+        d.Linked = _world.Linked;
+        d.Wave = _world.Wave;
         foreach (var level in _world.Seen) d.Seen.Add(new string(level.Select(b => b ? '1' : '0').ToArray()));
         return d;
     }
@@ -624,8 +649,9 @@ public partial class Main : Node3D
     {
         // -17 is reached by the slide, and begins where it lets you off
         if (level == Slide.BottomCell.Z) return (Map.Center(Slide.BottomCell.X, Slide.BottomCell.Y, level) + new Vector3(-2.6f, 0, 2.6f), 180);
-        // and -18 by the elevator: you wake in the hall outside it
-        if (level > Slide.BottomCell.Z)
+        // and -18 by the elevator: you wake in the hall outside it. Below that it is stairs again.
+        if (level == Cistern.Bottom2) level = Cistern.Top2;
+        if (level == Slide.BottomCell.Z + 1)
         {
             var (cab, dir) = Lift.Stops[^1];
             return (Map.Center(cab.X + 2 * Map.Dirs[dir].X, cab.Y + 2 * Map.Dirs[dir].Y, level), 180);
@@ -646,9 +672,16 @@ public partial class Main : Node3D
         else if (Game.State == GameState.Keypad) CloseKeypad();
         else if (Game.State == GameState.Computer) CloseComputer();
         else if (Game.State == GameState.Wiring) CloseWiring();
+        else if (Game.State == GameState.Station) CloseStation();
         else if (Game.State == GameState.Reading) { CloseBook(); _justFound = true; EndInspect(); }
         else if (Game.State == GameState.Inspecting) { _justFound = true; EndInspect(); }
         if (_player.Gun.Drawn) _player.Gun.SetDrawn(false);
+        // whatever was let in on -22 has done what it came for: the doors are as they were found
+        if (_world.Wave >= 0 || _world.Emp != 0)
+        {
+            _world.ResetStaff();
+            Net.SendStaffReset();
+        }
         Slide.I?.Stop();
         Lift.Abort();
         var (wake, facing) = LevelStart(Map.LevelOf(_player.GlobalPosition.Y));
@@ -821,7 +854,145 @@ public partial class Main : Node3D
     {
         _hud.Computer.Close();
         Game.State = GameState.Playing;
-        Input.MouseMode = Input.MouseModeEnum.Captured;
+        if (!_testing) Input.MouseMode = Input.MouseModeEnum.Captured;
+    }
+
+    // ------------------------------------------------------------------ the workstations of -17, the beams they send, and the drain on -19
+    public void OpenStation(int number)
+    {
+        // the backend, once it knows you, is a file and an editor
+        if (number == Stations.Backend && Stations.SignedIn(number))
+        {
+            Game.State = GameState.Computer;
+            _hud.MoveChild(_hud.Computer, -1);
+            _hud.Computer.Open(true);
+        }
+        else
+        {
+            Game.State = GameState.Station;
+            _hud.MoveChild(_hud.Station, -1);
+            _hud.Station.Open(number);
+        }
+        Input.MouseMode = Input.MouseModeEnum.Visible;
+        Sfx.Flat("key_beep", -14f, 0.6f);
+    }
+
+    void CloseStation()
+    {
+        _hud.Station.Close();
+        Game.State = GameState.Playing;
+        if (!_testing) Input.MouseMode = Input.MouseModeEnum.Captured;
+    }
+
+    /// <summary>The right password was typed at one of them.</summary>
+    public void SignIn(int number)
+    {
+        _world.Signed |= 1 << number;
+        Net.SendSigned(_world.Signed);
+        if (number != Stations.Backend || Game.State != GameState.Station) return;
+        CloseStation();
+        OpenStation(number);
+    }
+
+    /// <summary>Send the beams of one of the two halls away down it. False: they are out already.</summary>
+    public bool SendBeams(int i, bool fromDesk)
+    {
+        if (!_world.StartSweep(i))
+        {
+            if (!fromDesk) _hud.Flash("Nothing. They are on their way already.");
+            return false;
+        }
+        Net.SendBeams(i);
+        if (fromDesk) Sfx.Flat("key_beep", -8f, 1.2f);
+        else
+        {
+            Sfx.Flat("click", -4f);
+            _hud.Flash("Behind the door, something heavy starts to move.");
+        }
+        return true;
+    }
+
+    /// <summary>F5 on the backend, with a file that runs: both carriages go by it from now on.</summary>
+    public void SetLaserCode(string code)
+    {
+        _world.SetLaserCode(code);
+        Net.SendLaserCode(_world.LaserCode);
+    }
+
+    // ------------------------------------------------------------------ CRUC on -21, and the laptop and its three doors on -22
+    public void OpenCruc()
+    {
+        Game.State = GameState.Computer;
+        _hud.MoveChild(_hud.Computer, -1);
+        _hud.Computer.Open(TerminalView.CrucFile);
+        Input.MouseMode = Input.MouseModeEnum.Visible;
+        Sfx.Flat("key_beep", -14f, 0.6f);
+    }
+
+    /// <summary>F5 on CRUC, with a file the box will close on.</summary>
+    public void SetCruc(string code)
+    {
+        bool stair = _world.GateOpen(0);
+        if (!_world.SetCruc(code)) return;
+        Net.SendCruc(_world.CrucCode);
+        if (!stair && _world.GateOpen(0)) _hud.Flash("Somewhere on the far side of the level, a lock lets go.");
+    }
+
+    /// <summary>The laptop: on a ledge, or out of a pocket. It talks to the door it was last plugged in beside.</summary>
+    public void OpenLaptop()
+    {
+        if (Game.State == GameState.Inspecting)
+        {
+            _hud.HideInspect();
+            _player.HideHeld();
+        }
+        Game.State = GameState.Computer;
+        _hud.MoveChild(_hud.Computer, -1);
+        _hud.Computer.Open(TerminalView.StaffFile);
+        Input.MouseMode = Input.MouseModeEnum.Visible;
+        Sfx.Flat("key_beep", -14f, 0.9f);
+    }
+
+    public void PlaceLaptop(int ledge)
+    {
+        var def = Items.All["laptop"];
+        if (!Game.Counts.ContainsKey(def.Id)) return;
+        Game.Remove(def);
+        if (_player.InHand == def) _player.SetInHand(null);
+        _world.LaptopAt = _world.Linked = ledge;
+        Net.SendLaptop(_world.LaptopAt, _world.Linked);
+        Sfx.Flat("pickup", -8f, 0.8f);
+        _hud.Flash($"It finds the door at once. Door {ledge + 1} of 3.");
+    }
+
+    /// <summary>F9 in the laptop's editor, while it is on a ledge.</summary>
+    void TakeLaptop()
+    {
+        if (_hud.Computer.Mode != TerminalView.StaffFile || _world.LaptopAt < 0) return;
+        CloseComputer();
+        _world.LaptopAt = -1;
+        Net.SendLaptop(_world.LaptopAt, _world.Linked);
+        Game.Take(Items.All["laptop"]);
+        Sfx.Flat("pickup", -8f);
+        _hud.Flash($"You have the computer. It still talks to door {_world.Linked + 1}:  Tab, then E to look at it, then R.");
+    }
+
+    /// <summary>F5 on the laptop, with a file that makes sense.</summary>
+    public void SetStaff(int door, bool open, string code)
+    {
+        bool sounding = _world.Wave > 0;
+        _world.SetStaff(door, open, code);
+        Net.SendStaff(door, open, code);
+        if (!sounding && _world.Wave > 0) _hud.Flash("Every horn on the level goes off at once.");
+    }
+
+    /// <summary>The hand wheel in the plant room of -19.</summary>
+    public void TurnDrain()
+    {
+        _world.SetDrain(!_world.Drain2, true);
+        Net.SendDrain(_world.Drain2, _world.Water2);
+        if (!_world.Drain2) _hud.Flash("The wheel comes back hard against its stop.");
+        else _hud.Flash(_world.Water2 > 0 ? "The wheel gives all at once. Along the hall, a great deal of water begins to go somewhere else." : "Air sighs down the pipe. Whatever it emptied is empty.");
     }
 
     /// <summary>The file was asked whether the door is locked, and said no.</summary>
@@ -1037,6 +1208,7 @@ public partial class Main : Node3D
                 break;
             case GameState.Inspecting:
                 if (key == Key.E || key == Key.Escape || key == Key.Tab) EndInspect();
+                else if (key == Key.R && _inspecting?.Id == "laptop") OpenLaptop();
                 else if (key == Key.R) OpenBook();
                 else handled = false;
                 break;
@@ -1060,6 +1232,12 @@ public partial class Main : Node3D
                 if (key == Key.Escape) CloseComputer();
                 else if (key == Key.F5) _hud.Computer.Run();
                 else if (key == Key.F8) _hud.Computer.Restore();
+                else if (key == Key.F9 && _hud.Computer.Mode == TerminalView.StaffFile) TakeLaptop();
+                else handled = false;
+                break;
+            case GameState.Station:
+                if (key == Key.Escape || (!_hud.Station.SigningIn && (key == Key.E || key == Key.Tab))) CloseStation();
+                else if (!_hud.Station.SigningIn && _hud.Station.Key(key)) { }
                 else handled = false;
                 break;
             case GameState.Wiring:
@@ -1200,6 +1378,24 @@ public partial class Main : Node3D
         if (dir.EndsWith("deep"))
         {
             await RunDeepTest(dir);
+            GetTree().Quit();
+            return;
+        }
+        if (dir.EndsWith("wave"))
+        {
+            await RunWaveTest();
+            GetTree().Quit();
+            return;
+        }
+        if (dir.EndsWith("under"))
+        {
+            await RunUnderTest(dir);
+            GetTree().Quit();
+            return;
+        }
+        if (dir.EndsWith("below"))
+        {
+            await RunBelowTest(dir);
             GetTree().Quit();
             return;
         }
@@ -1832,6 +2028,417 @@ public partial class Main : Node3D
     }
 
     /// <summary>Level -17: the computer room, the box, the elevator, and a ride down to -18 and up to -9.</summary>
+    /// <summary>The twelve on -22, and nothing else: how long they take to get to a shut door, and where each one is.</summary>
+    async Task RunWaveTest()
+    {
+        Turret.Blind = true;
+        Go(29 * Map.Cell, 12 * Map.Cell, 0, 0, Under.Second, true);
+        _world.Wave = 0.2f;
+        await Until(() => Walker.All.Count(w => w.Hunter) == 12, 3);
+        ulong t0 = Time.GetTicksMsec();
+        for (int k = 0; k < 7; k++)
+        {
+            await Until(() => false, 10);
+            var at = string.Join(" ", Walker.All.Where(w => w.Hunter).Select(w => $"{Map.CellOf(w.GlobalPosition).X},{Map.CellOf(w.GlobalPosition).Y}:{w.State.ToString()[0]}"));
+            GD.Print($"WAVE TEST: t={(Time.GetTicksMsec() - t0) / 1000f:0}s fps={Engine.GetFramesPerSecond():0}  {at}");
+        }
+        int outside = Walker.All.Where(w => w.Hunter).Count(w => Map.CellOf(w.GlobalPosition).X >= 23 && Map.CellOf(w.GlobalPosition).Y < 10);
+        GD.Print($"WAVE TEST: {(outside == 12 ? "all twelve are stood outside the shut door" : "FAILED")}  outside={outside}");
+    }
+
+    /// <summary>Levels -21 to -23: CRUC and what it feeds, the laptop and its three doors, and the twelve that come if the first is left open.</summary>
+    async Task RunUnderTest(string dir)
+    {
+        Turret.Blind = true;
+        const float C = Map.Cell;
+        // ---- the files
+        string o = Cruc.Original;
+        var found = Cruc.Ask(o);
+        var starved = Cruc.Ask(o.Replace("stairDoor = 20", "stairDoor = 0"));
+        var guarded = Cruc.Ask(o.Replace("stairDoor = 20", "stairDoor = 0").Replace("lasers = 20", "lasers = 30").Replace("storeA = 10", "storeA = 15").Replace("storeB = 10", "storeB = 15"));
+        var over = Cruc.Ask(o.Replace("Least = 10", "Least = 0").Replace("stairDoor = 20", "stairDoor = 0").Replace("lasers = 20", "lasers = 40"));
+        string solved = o.Replace("Least = 10", "Least = 0").Replace("stairDoor = 20", "stairDoor = 0").Replace("lasers = 20", "lasers = 30").Replace("storeA = 10", "storeA = 15").Replace("storeB = 10", "storeB = 15");
+        var right = Cruc.Ask(solved);
+        var d0 = Staff.Ask(Staff.Original(0));
+        var d1 = Staff.Ask(Staff.Original(0).Replace("MustBeEmployee=true;", "MustBeEmployee=false;"));
+        bool files = found.Ran && found.Feeds[0] == 20 && !starved.Ran && !guarded.Ran && !over.Ran && right.Ran && right.Feeds[0] == 0 && d0.Ran && !d0.Open && d1.Ran && d1.Open;
+        GD.Print($"UNDER TEST: {(files ? "CRUC holds the stair door as found, will not lose current, guards the door, and lets it go when the current is sent elsewhere; the door file opens on false" : "FAILED")}  found={found.Ran} starved={starved.Ran} guarded={guarded.Ran}:{guarded.Message} over={over.Ran} right={right.Ran} d0={d0.Ran}/{d0.Open} d1={d1.Ran}/{d1.Open}");
+
+        // ---- -21
+        Go(29 * C, 22 * C, 0, 0, Under.First, true);
+        await Frames(80);
+        await Shot(dir, "u_21_start");
+        Go(24 * C - 0.6f, 5 * C + 0.3f, 0, -18, Under.First, false);
+        await Frames(60);
+        bool desk = _player.Target is CrucDesk;
+        await Shot(dir, "u_cruc_desk");
+        Go(24 * C + 0.9f, 6 * C + 0.6f, 0, 2, Under.First, false);
+        await Frames(20);
+        await Shot(dir, "u_cruc_box");
+        OpenCruc();
+        await Frames(10);
+        await Shot(dir, "u_cruc_file");
+        _hud.Computer.Source = o.Replace("stairDoor = 20", "stairDoor = 0");
+        _hud.Computer.Run();
+        await Frames(10);
+        bool refused = !_world.GateOpen(0);
+        await Shot(dir, "u_cruc_refused");
+        _hud.Computer.Source = solved;
+        _hud.Computer.Run();
+        await Frames(10);
+        bool letGo = _world.GateOpen(0) && !_world.GateOpen(1) && _world.Feeds[Cruc.Beams] == 30;
+        await Shot(dir, "u_cruc_solved");
+        CloseComputer();
+        Go(24 * C, 12 * C, 180, 0, Under.First, true);
+        await Frames(60);
+        await Shot(dir, "u_beams");
+        Go(7 * C, 17 * C, -90, 0, Under.First, true);
+        await Frames(90);
+        await Shot(dir, "u_stair_door_open");
+        _world.SetCruc(o);
+        await Frames(120);
+        bool shut = !_world.DoorOpen(Cruc.StairDoor);
+        bool tried = _player.Target is PowerDoor;
+        await Shot(dir, "u_stair_door_shut");
+        Go(15 * C, 6 * C, -90, 0, Under.First, true);
+        await Frames(60);
+        await Shot(dir, "u_21_tripod");
+        GD.Print($"UNDER TEST: {(desk && refused && letGo && shut ? "the machine in the control room can be sat at; the box refuses a file that loses current and lets the stair door go on one that moves it" : "FAILED")}  desk={desk} refused={refused} letGo={letGo} shut={shut} tried={tried} feeds={string.Join(",", _world.Feeds)}");
+
+        // ---- -22: the ledge and the laptop
+        Go(13 * C, 17 * C, -90, 0, Under.Second, true);
+        await Frames(80);
+        await Shot(dir, "u_22_start");
+        Go(29 * C - 0.4f, 9 * C + 0.35f, -90, -22, Under.Second, true);
+        await Frames(60);
+        bool ledge = _player.Target is Ledge;
+        await Shot(dir, "u_ledge");
+        Go(29 * C, 8 * C, 180, 0, Under.Second, true);
+        await Frames(30);
+        await Shot(dir, "u_door1");
+        Go(29 * C - 0.4f, 9 * C + 0.35f, -90, -22, Under.Second, true);
+        await Frames(30);
+        _player.Target?.Interact(_player);
+        await Frames(10);
+        bool editing = Game.State == GameState.Computer && _hud.Computer.Mode == TerminalView.StaffFile;
+        await Shot(dir, "u_laptop_file");
+        _hud.Computer.Source = Staff.Original(0).Replace("MustBeEmployee=true;", "MustBeEmployee=false;");
+        _hud.Computer.Run();
+        await Frames(10);
+        bool opened = _world.DoorOpen(Staff.Doors[0]) && _world.Wave > 55;
+        await Shot(dir, "u_laptop_open");
+        TakeLaptop();
+        bool carried = Game.Counts.ContainsKey("laptop") && _world.LaptopAt == -1;
+        if (Game.State == GameState.Inspecting) EndInspect();
+        Go(29 * C, 8 * C, 180, 0, Under.Second, true);
+        await Frames(140);
+        await Shot(dir, "u_door1_open");
+        // through, and shut it from the other side, by radio
+        Go(29 * C, 12 * C, 180, 0, Under.Second, true);
+        BeginInspect(Items.All["laptop"], false);
+        await Frames(20);
+        await Shot(dir, "u_laptop_held");
+        OpenLaptop();
+        _hud.Computer.Source = Staff.Original(0);
+        _hud.Computer.Run();
+        await Frames(10);
+        bool closed = !_world.DoorOpen(Staff.Doors[0]) && _world.Wave > 0;
+        CloseComputer();
+        // the second ledge
+        Go(29 * C - 0.4f, 13 * C + 0.35f, -90, -22, Under.Second, true);
+        await Frames(40);
+        _player.Target?.Interact(_player);
+        bool placed = _world.LaptopAt == 1 && _world.Linked == 1 && !Game.Counts.ContainsKey("laptop");
+        await Frames(20);
+        await Shot(dir, "u_ledge2");
+        GD.Print($"UNDER TEST: {(ledge && editing && opened && carried && closed && placed ? "the laptop is on the first ledge; false opens the door and starts the minute; it can be carried, shuts the door from the far side, and goes on the next ledge" : "FAILED")}  ledge={ledge} editing={editing} opened={opened} carried={carried} closed={closed} placed={placed} wave={_world.Wave:0.0}");
+
+        // ---- the twelve: with the door shut they stand outside it
+        Go(29 * C, 12 * C, 0, 0, Under.Second, true);
+        _world.Wave = 0.2f;
+        await Until(() => Walker.All.Count(w => w.Hunter) == 12, 3);
+        int came = Walker.All.Count(w => w.Hunter);
+        Go(16 * C, 17 * C, -90, -6, Under.Second, true);
+        await Frames(30);
+        await Shot(dir, "u_wave_arrives");
+        Go(29 * C, 12 * C, 0, 0, Under.Second, true);
+        await Until(() => Walker.All.Where(w => w.Hunter).Count(w => Map.CellOf(w.GlobalPosition).X >= 22) >= 10, 40);
+        int outside = Walker.All.Where(w => w.Hunter).Count(w => Map.CellOf(w.GlobalPosition).X >= 22 && Map.CellOf(w.GlobalPosition).Y < 10);
+        int inside = Walker.All.Where(w => w.Hunter).Count(w => Map.CellOf(w.GlobalPosition).Y > 10 && Map.CellOf(w.GlobalPosition).X == 29);
+        Go(24 * C, 4 * C, -90, -6, Under.Second, true);
+        await Frames(30);
+        await Shot(dir, "u_wave_outside");
+        // and with it open they come in, and that is that
+        Go(29 * C, 13 * C - 0.5f, 0, 0, Under.Second, true);
+        Game.Health = 100;
+        int deaths = Game.Deaths;
+        Turret.Blind = false;
+        _world.SetStaff(0, true, Staff.Original(0).Replace("MustBeEmployee=true;", "MustBeEmployee=false;"));
+        await Frames(150);
+        await Shot(dir, "u_wave_in");
+        await Until(() => Game.Deaths > deaths, 25);
+        bool killed = Game.Deaths > deaths;
+        Turret.Blind = true;
+        await Frames(20);
+        bool reset = _world.Wave < 0 && _world.Emp == 0 && Walker.All.Count(w => w.Hunter) == 0;
+        GD.Print($"UNDER TEST: {(came == 12 && outside >= 10 && inside == 0 && killed && reset ? "twelve come after the minute; a shut door keeps them out, an open one does not, and afterwards the doors are as they were" : "FAILED")}  came={came} outside={outside} inside={inside} killed={killed} reset={reset} wave={_world.Wave} emp={_world.Emp} woke={Map.CellOf(_player.GlobalPosition)}");
+
+        // ---- three from the rifle
+        var w0 = Walker.All[8];
+        w0.Damage(Walker.RifleDamage, true);
+        w0.Damage(Walker.RifleDamage, true);
+        bool two = w0.Alive;
+        w0.Damage(Walker.RifleDamage, true);
+        bool three = !w0.Alive;
+        Go(26 * C, 22 * C, -90, 0, Under.Second, true);
+        await Frames(60);
+        await Shot(dir, "u_22_stairs");
+        Go(28 * C, 22 * C, 0, 0, Under.Third, true);
+        await Frames(80);
+        await Shot(dir, "u_23_start");
+        Go(19 * C, 6 * C, -90, 0, Under.Third, true);
+        await Frames(60);
+        await Shot(dir, "u_23_tripod");
+        var saved = Snapshot();
+        var (w21, _) = LevelStart(Under.First);
+        var (w22, _) = LevelStart(Under.Second);
+        var (w23, _) = LevelStart(Under.Third);
+        bool wakes = Map.CellOf(w21) == new Vector2I(29, 22) && Map.CellOf(w22) == new Vector2I(13, 17) && Map.CellOf(w23) == new Vector2I(28, 22);
+        int walkers = Walker.All.Count, turrets = World.TurretCells.Count(c => c.Z >= Under.First);
+        GD.Print($"UNDER TEST: {(two && three && wakes && saved.LaptopAt == 1 ? "a walker takes three from the rifle; each level has somewhere to wake; the save knows where the laptop is" : "FAILED")}  two={two} three={three} wakes={wakes} laptop={saved.LaptopAt} walkers={walkers} turretsBelow={turrets}");
+    }
+
+    /// <summary>Levels -18 to -20: the workstations and the file the beams go by, the beams themselves, the turrets that walk, and the second cistern.</summary>
+    async Task RunBelowTest(string dir)
+    {
+        Turret.Blind = true;
+        const float C = Map.Cell;
+        // ---- the file
+        string o = LaserScript.Original;
+        var asFound = LaserScript.Ask(o);
+        var speedOnly = LaserScript.Ask(o.Replace("speed = 110", "speed = 60"));
+        var both = LaserScript.Ask(o.Replace("speed = 110", "speed = 60").Replace("slowest = 100", "slowest = 20"));
+        var nought = LaserScript.Ask(o.Replace("speed = 110", "speed = 0").Replace("slowest = 100", "slowest = 0"));
+        var broken = LaserScript.Ask(o.Replace("speed = 110;", "speed = 110"));
+        var fast = LaserScript.Ask(o.Replace("speed = 110", "speed = 900"));
+        bool file = asFound.Ran && asFound.Speed == 110 && speedOnly.Ran && speedOnly.Speed == 100 && both.Ran && both.Speed == 60 && !nought.Ran && !broken.Ran && broken.Line > 0 && fast.Speed == 400;
+        GD.Print($"BELOW TEST: {(file ? "lasers.cs answers 110 as found, holds a slower speed to its floor, and gives way when the floor is moved too" : "FAILED")}  found={asFound.Speed} speedOnly={speedOnly.Speed} both={both.Speed} nought={nought.Ran} broken={broken.Ran}@{broken.Line} fast={fast.Speed}");
+
+        // ---- the desks
+        Go(12 * C, 17 * C + 0.35f, 0, -18, Seventeen.Level, false);
+        await Frames(50);
+        bool desk = _player.Target is Station st && st.Number == Stations.Control;
+        await Shot(dir, "b_desk02");
+        Go(13.5f * C, 19.6f * C, 0, -4, Seventeen.Level, false);
+        await Frames(20);
+        await Shot(dir, "b_room");
+        OpenStation(Stations.Control);
+        await Frames(10);
+        await Shot(dir, "b_control_home");
+        bool sent = _hud.Station.Key(Key.Key1) && _world.Sweeps[0] >= 0;
+        bool again = !SendBeams(0, true);
+        _world.Sweeps[0] = 30;
+        await Frames(10);
+        await Shot(dir, "b_control_out");
+        CloseStation();
+        OpenStation(Stations.Backend);
+        await Frames(10);
+        bool asks = Game.State == GameState.Station && _hud.Station.SigningIn;
+        await Shot(dir, "b_backend_signin");
+        SignIn(Stations.Backend);
+        await Frames(10);
+        bool editor = Game.State == GameState.Computer && _hud.Computer.Lasers && _hud.Computer.Source == o;
+        await Shot(dir, "b_backend_file");
+        _hud.Computer.Source = o.Replace("speed = 110", "speed = 80");
+        _hud.Computer.Run();
+        await Frames(10);
+        bool held = _world.LaserSpeed == 100;
+        await Shot(dir, "b_backend_held");
+        _hud.Computer.Source = o.Replace("speed = 110", "speed = 80").Replace("slowest = 100", "slowest = 50");
+        _hud.Computer.Run();
+        await Frames(10);
+        bool slowed = _world.LaserSpeed == 80;
+        await Shot(dir, "b_backend_slowed");
+        CloseComputer();
+        OpenStation(Stations.Turrets);
+        SignIn(Stations.Turrets);
+        await Frames(10);
+        await Shot(dir, "b_status");
+        CloseStation();
+        OpenStation(7);
+        await Frames(5);
+        bool nobody = _hud.Station.SigningIn && Stations.Password(7) == null;
+        CloseStation();
+        GD.Print($"BELOW TEST: {(desk && sent && again && asks && editor && held && slowed && nobody ? "desk 02 sends the beams once; desk 12 wants its word, then opens the file, and the file sets the speed" : "FAILED")}  desk={desk} sent={sent} again={again} asks={asks} editor={editor} held={held} slowed={slowed} nobody={nobody}");
+
+        // ---- the beams on -18
+        _world.Sweeps[0] = -1;
+        _world.SetLaserCode(o);
+        Go(19 * C, 6 * C, -90, 0, 10, true);
+        await Frames(70);
+        await Shot(dir, "b_hall18_home");
+        _world.Sweeps[0] = 2 * Sweep.Length(0) - 16;
+        await Frames(30);
+        await Shot(dir, "b_hall18_coming");
+        Go(15 * C, 8 * C, 0, 0, 10, true);
+        await Frames(40);
+        await Shot(dir, "b_hall18_junction");
+        // stand in the way of it
+        _world.Sweeps[0] = 10;
+        Go(Sweep.X(0, 10) - 0.9f, 6 * C, -90, 0, 10, true);
+        Game.Health = 100;
+        await Until(() => Game.Health < 100, 4);
+        bool burnt = Game.Health < 100;
+        Game.Health = 100;
+        Go(15 * C, 9 * C, 0, 0, 10, true);
+        _world.Sweeps[0] = 2 * Sweep.Length(0) - 0.5f;
+        await Until(() => _world.Sweeps[0] < 0, 5);
+        bool home = _world.Sweeps[0] < 0;
+        Go(25 * C + 0.3f, 6 * C + 0.2f, 20, -8, 10, true);
+        await Frames(40);
+        bool button = _player.Target is SweepButton;
+        await Shot(dir, "b_release");
+        _player.Target?.Interact(_player);
+        bool released = _world.Sweeps[0] >= 0;
+        _world.Sweeps[0] = -1;
+        GD.Print($"BELOW TEST: {(burnt && home && button && released ? "the beams burn whoever is in their way, come home by themselves, and can be sent from behind the door" : "FAILED")}  burnt={burnt} home={home} button={button} released={released}  hall={Sweep.Length(0):0.0}m and {Sweep.Length(1):0.0}m at {_world.LaserSpeed} cm/s");
+        Go(8 * C, 12 * C, -90, 0, 10, true);
+        await Frames(40);
+        await Shot(dir, "b_hall18_turrets");
+
+        // ---- -19: the ones that walk
+        var w = Walker.All[0];
+        w.Place(new Vector2I(11, 11), Mathf.Pi / 2);
+        Go(9 * C, 11 * C, -90, -4, 11, true);
+        await Frames(70);
+        await Shot(dir, "b_walker");
+        Go(11 * C - 2.2f, 11 * C - 1.0f, -115, -12, 11, true);
+        await Frames(20);
+        await Shot(dir, "b_walker_close");
+        // a shut door is a wall to it
+        w.Place(new Vector2I(8, 11), -Mathf.Pi / 2);
+        Go(24 * C, 11 * C, 90, 0, 11, true);
+        _world.DoorStates[new Vector3I(11, 10, 11)] = (false, 1);
+        _world.DoorStates[new Vector3I(11, 4, 11)] = (false, 1);
+        Walker.Noise(Map.Center(11, 8, 11), 40);
+        await Frames(5);
+        bool shutOut = w.Heard == 0;
+        _world.DoorStates[new Vector3I(11, 10, 11)] = (true, 1);
+        Walker.Noise(Map.Center(11, 8, 11), 40);
+        await Frames(5);
+        bool heard = w.Heard == 1 && w.State == Walker.Mode.Listen;
+        var from = w.GlobalPosition;
+        await Until(() => Map.CellOf(w.GlobalPosition) == new Vector2I(11, 8), 14);
+        bool went = Map.CellOf(w.GlobalPosition) == new Vector2I(11, 8);
+        // too far off to hear
+        var w2 = Walker.All[2];
+        int before = w2.Heard;
+        Walker.Noise(Map.Center(28, 20, 11), 11);
+        bool deaf = w2.Heard == before;
+        GD.Print($"BELOW TEST: {(shutOut && heard && went && deaf ? "a walker goes to what it hears, by the open door and not the shut one, and does not hear what is far off" : "FAILED")}  shutOut={shutOut} heard={heard} went={went} at={Map.CellOf(w.GlobalPosition)} from={from} deaf={deaf}");
+
+        // it sees, it follows, it fires; out of sight it gives up
+        w.Place(new Vector2I(10, 11), -Mathf.Pi / 2);
+        Go(22 * C, 11 * C, 90, 0, 11, true);
+        Game.Health = 100;
+        Turret.Blind = false;
+        await Until(() => w.State == Walker.Mode.Chase, 3);
+        bool saw = w.State == Walker.Mode.Chase;
+        float x0 = w.GlobalPosition.X;
+        await Until(() => w.ShotsFired > 2 && w.GlobalPosition.X > x0 + 4, 8);
+        bool came = w.GlobalPosition.X > x0 + 4, fired = w.ShotsFired > 0;
+        await Shot(dir, "b_walker_chase");
+        // into a room, and the door shut behind
+        Go(21 * C, 7 * C, 0, 0, 11, true);
+        _world.DoorStates[new Vector3I(21, 10, 11)] = (false, 1);
+        _world.DoorStates[new Vector3I(21, 4, 11)] = (false, 1);
+        Game.Health = 100;
+        await Until(() => w.State == Walker.Mode.Wait || w.State == Walker.Mode.Patrol, 16);
+        bool lost = w.State == Walker.Mode.Wait || w.State == Walker.Mode.Patrol;
+        bool outside = Map.At(Map.CellOf(w.GlobalPosition).X, Map.CellOf(w.GlobalPosition).Y, 11) == '.';
+        float health = Game.Health;
+        Turret.Blind = true;
+        int shots = w.ShotsFired;
+        w.Damage(Walker.FullHp - 1, true);
+        bool hurt = w.Alive;
+        w.Damage(1, true);
+        bool dead = !w.Alive && _world.TurretHp[w.Id] == 0;
+        Go(w.GlobalPosition.X - 2.6f, w.GlobalPosition.Z + 0.6f, -100, -14, 11, true);
+        await Frames(120);
+        await Shot(dir, "b_walker_dead");
+        GD.Print($"BELOW TEST: {(saw && came && fired && lost && outside && hurt && dead ? "a walker sees, comes on and fires, gives up at a shut door, and can be killed" : "FAILED")}  saw={saw} came={came} fired={fired} shots={shots} lost={lost} outside={outside} health={health:0} hurt={hurt} dead={dead}");
+
+        // ---- the cistern of -19
+        Go(5 * C, 14 * C, 150, -30, 11, true);
+        await Frames(70);
+        await Shot(dir, "b_cistern_full");
+        var pit = Walker.All[Walker.Sunk];
+        bool asleep = pit.State == Walker.Mode.Asleep;
+        Go(Cistern.WheelCell.X * C, Cistern.WheelCell.Y * C + 0.2f, 0, -8, 11, true);
+        await Frames(60);
+        bool wheel = _player.Target is DrainWheel;
+        await Shot(dir, "b_wheel");
+        _player.Target?.Interact(_player);
+        await Frames(30);
+        bool draining = _world.Drain2 && _world.Water2 < 1;
+        _world.Water2 = 0.5f;
+        Go(5 * C, 14 * C, 150, -30, 11, true);
+        await Frames(60);
+        await Shot(dir, "b_cistern_half");
+        _world.Water2 = 0.01f;
+        await Until(() => pit.State != Walker.Mode.Asleep, 3);
+        bool woke = pit.State != Walker.Mode.Asleep;
+        pit.Place(new Vector2I(8, 17), Mathf.Pi / 2);
+        Go(7 * C, 15 * C, 170, -12, Cistern.Bottom2, true);
+        await Frames(90);
+        await Shot(dir, "b_cistern_floor");
+        Go(9 * C, 17 * C, -90, 0, Cistern.Bottom2, true);
+        await Frames(40);
+        await Shot(dir, "b_cistern_door");
+        GD.Print($"BELOW TEST: {(asleep && wheel && draining && woke ? "the wheel in the plant room drains the cistern, and what stands in it wakes when the water is gone" : "FAILED")}  asleep={asleep} wheel={wheel} draining={draining} water={_world.Water2:0.00} woke={woke}");
+
+        // ---- -20
+        Go(14 * C, 17 * C, -90, 0, Twenty.Level, true);
+        await Frames(70);
+        await Shot(dir, "b_twenty_start");
+        Go(19 * C, 5 * C, -90, 0, Twenty.Level, true);
+        await Frames(60);
+        await Shot(dir, "b_twenty_tripod");
+        Go(Twenty.BookCell.X * C + 0.3f, Twenty.BookCell.Y * C - 1.0f, 180, -35, Twenty.Level, true);
+        await Frames(60);
+        bool book = _player.Target is Pickup pk && pk.Spawn.Item == "book_stations";
+        await Shot(dir, "b_twenty_book");
+        Go(18 * C, 22 * C, -90, 0, Twenty.Level, true);
+        await Frames(60);
+        await Shot(dir, "b_twenty_hall");
+        Walker.All[4].Place(new Vector2I(12, 10), Mathf.Pi / 2);
+        Go(8 * C, 10 * C, -90, 0, Twenty.Level, true);
+        await Frames(60);
+        await Shot(dir, "b_twenty_walker");
+
+        // the book, open
+        if (_player.Target == null) { Go(Twenty.BookCell.X * C + 0.3f, Twenty.BookCell.Y * C - 1.0f, 180, -35, Twenty.Level, true); await Frames(40); }
+        _hud.ShowBook(Items.Books["stations"], 0);
+        await Frames(10);
+        await Shot(dir, "b_book_1");
+        _hud.ShowBook(Items.Books["stations"], 1);
+        await Frames(10);
+        await Shot(dir, "b_book_2");
+        _hud.HideBook();
+
+        // ---- and it is all still so after a save
+        _world.Sweeps[1] = 12;
+        _world.SetLaserCode(o.Replace("speed = 110", "speed = 80").Replace("slowest = 100", "slowest = 50"));
+        var saved = Snapshot();
+        bool kept = saved.Drain2 && saved.Water2 < 0.1f && saved.Sweep1 > 11 && saved.LaserCode != null && (saved.Signed & (1 << Stations.Backend)) != 0 && saved.Turrets[Walker.IdBase] == 0;
+        var (wake19, _) = LevelStart(11);
+        var (wakePit, _) = LevelStart(Cistern.Bottom2);
+        var (wake20, _) = LevelStart(Twenty.Level);
+        var (wake18, _) = LevelStart(10);
+        bool wakes = Map.CellOf(wake19) == new Vector2I(28, 6) && wakePit == wake19 && Map.CellOf(wake20) == new Vector2I(14, 17) && Map.At(Map.CellOf(wake18).X, Map.CellOf(wake18).Y, 10) == '.';
+        GD.Print($"BELOW TEST: {(book && kept && wakes ? "the book is on its table on -20, the save keeps the drain, the beams, the file and the desks, and each level has somewhere to wake" : "FAILED")}  book={book} kept={kept} wakes={wakes} wake18={Map.CellOf(wake18)} wake19={Map.CellOf(wake19)} wake20={Map.CellOf(wake20)}");
+    }
+
     async Task RunSeventeenTest(string dir)
     {
         const int L = Seventeen.Level;

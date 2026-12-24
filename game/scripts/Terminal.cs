@@ -88,6 +88,23 @@ class Door
         }
     }
 
+    /// <summary>What a file answered when it was asked for one of its methods by name.</summary>
+    public readonly record struct Answer(bool Ran, object Value, int Line, string Message);
+
+    /// <summary>The same machine, asked for some other method: `type` is what it has to give back (int, bool or string).</summary>
+    public static Answer AskFor(string source, string method, string type)
+    {
+        try
+        {
+            var file = new Parser(Lex(source.Replace("\r", ""))).File();
+            return new Answer(true, new Machine(file).AskFor(method, type), 0, "");
+        }
+        catch (ScriptError e)
+        {
+            return new Answer(false, null, e.Line, e.Message);
+        }
+    }
+
     // ------------------------------------------------------------------ words
     enum T { Name, Number, Text, Sym, End }
     readonly record struct Tok(T Kind, string Text, int Line);
@@ -465,6 +482,15 @@ class Door
             return (bool)Invoke(m, new List<object>(), m.Line);
         }
 
+        public object AskFor(string name, string type)
+        {
+            if (!_methods.TryGetValue(name, out var m))
+                throw new ScriptError(0, $"The service asks the file for  {type} {name}()  and there is no such method in it. Capitals matter.");
+            if (m.Type != type || m.Params.Count != 0)
+                throw new ScriptError(m.Line, $"The service asks for  {type} {name}()  with nothing in the brackets. This is something else by the same name.");
+            return Invoke(m, new List<object>(), m.Line);
+        }
+
         void Tick(int line)
         {
             if (++_steps > Patience) throw new ScriptError(line, "It thought about this for a very long time and gave up. Something here goes round for ever.");
@@ -736,7 +762,13 @@ public partial class TerminalView : Control
 {
     static readonly Color Green = new(0.42f, 0.95f, 0.55f), Dim = new(0.22f, 0.50f, 0.30f), Red = new(1.0f, 0.38f, 0.28f);
     CodeEdit _edit;
-    Label _says, _name;
+    Label _says, _name, _keys;
+    /// <summary>It is showing lasers.cs, on the workstation in the computer room, and not the file of the door.</summary>
+    public bool Lasers => Mode == 1;
+    /// <summary>Which file it has open: 0 the door of -15, 1 lasers.cs on -17, 2 CRUC on -21, 3 the laptop and one of the doors of -22.</summary>
+    public int Mode;
+    public const int DoorFile = 0, LaserFile = 1, CrucFile = 2, StaffFile = 3;
+    int Door => World.I.Linked;
     float _done = -1;
     int _marked = -1;
 
@@ -795,7 +827,7 @@ public partial class TerminalView : Control
         _says.AddThemeFontSizeOverride("font_size", 17);
         AddChild(_says);
 
-        var keys = Fill(new Label
+        var keys = _keys = Fill(new Label
         {
             Text = "F5   ask the door      \u00b7      F8   put the file back as he left it      \u00b7      Esc   step back",
             HorizontalAlignment = HorizontalAlignment.Center, MouseFilter = MouseFilterEnum.Ignore,
@@ -839,22 +871,47 @@ public partial class TerminalView : Control
         }
     }
 
-    public void Open()
+    public void Open(bool lasers) => Open(lasers ? LaserFile : DoorFile);
+
+    public void Open(int mode = DoorFile)
     {
         _done = -1;
-        Source = World.I.Script;
+        Mode = mode;
+        bool lasers = mode == LaserFile;
+        _name.Text = lasers ? LaserScript.FileName + "      workstation 12  \u00b7  LASER BACKEND" : DoorScript.FileName;
+        _keys.Text = lasers
+            ? "F5   save, and restart the service      \u00b7      F8   put the file back as it was      \u00b7      Esc   step back"
+            : "F5   ask the door      \u00b7      F8   put the file back as he left it      \u00b7      Esc   step back";
+        Source = lasers ? World.I.LaserCode : World.I.Script;
+        if (mode == CrucFile)
+        {
+            _name.Text = Cruc.FileName + "      CRUC  \u00b7  plant control, level \u221221";
+            _keys.Text = "F5   save, and close the box on it      \u00b7      F8   put the file back as it was      \u00b7      Esc   step back";
+            Source = World.I.CrucCode;
+        }
+        else if (mode == StaffFile)
+        {
+            bool onLedge = World.I.LaptopAt >= 0;
+            _name.Text = Staff.FileName(Door) + (onLedge ? "      plugged in at the door" : "      by radio, from wherever you are standing");
+            _keys.Text = "F5   save, and tell the door      \u00b7      F8   put the file back as it was" + (onLedge ? "      \u00b7      F9   unplug it and take it with you" : "") + "      \u00b7      Esc   step back";
+            Source = World.I.EmpCode[Door] ?? Staff.Original(Door);
+        }
         _edit.Editable = true;
         _edit.ClearUndoHistory();
         _edit.SetCaretLine(0);
         _edit.SetCaretColumn(0);
-        Say(World.I.CodesOpen[Code.Script] ? "> The door is open. The file can still be read." : "> Ready. The door is waiting to be asked.", Dim);
+        if (mode == CrucFile) Say("> The box is closed. " + Lines(), Dim);
+        else if (mode == StaffFile) Say((World.I.Emp & (1 << Door)) != 0 ? $"> Door {Door + 1} is not checking. It is standing open." : $"> Door {Door + 1} is checking. It is shut.", Dim);
+        else if (lasers) Say($"> Service running. Both barriers travel at {World.I.LaserSpeed} cm/s.", Dim);
+        else Say(World.I.CodesOpen[Code.Script] ? "> The door is open. The file can still be read." : "> Ready. The door is waiting to be asked.", Dim);
         Visible = true;
         _edit.GrabFocus();
     }
 
     public void Close()
     {
-        if (World.I != null && _edit.Text != World.I.Script) World.I.Script = _edit.Text;
+        // (what was typed into lasers.cs and never run is not kept: the carriages go by the last file that was saved)
+        if (Mode == DoorFile && World.I != null && _edit.Text != World.I.Script) World.I.Script = _edit.Text;
         Visible = false;
         _edit.ReleaseFocus();
     }
@@ -863,8 +920,8 @@ public partial class TerminalView : Control
     public void Restore()
     {
         if (_done > 0) return;
-        Source = DoorScript.Original;
-        Say("> The file is as he left it.", Dim);
+        Source = Mode == CrucFile ? Cruc.Original : Mode == StaffFile ? Staff.Original(Door) : Lasers ? LaserScript.Original : DoorScript.Original;
+        Say(Mode != DoorFile ? "> The file is as it was. It has not been saved: F5." : "> The file is as he left it.", Dim);
         Sfx.Flat("key_beep", -12f, 0.8f);
     }
 
@@ -873,18 +930,51 @@ public partial class TerminalView : Control
     {
         if (_done > 0) return;
         Unmark();
+        if (Mode == CrucFile)
+        {
+            var c = Cruc.Ask(_edit.Text);
+            if (!c.Ran)
+            {
+                Wrong(Cruc.FileName, c.Line, c.Message);
+                return;
+            }
+            Game.Main.SetCruc(_edit.Text);
+            Say("> Saved. The box closes on it.\n> " + Lines(), new Color(0.8f, 1f, 0.85f));
+            Sfx.Flat("breaker", -6f);
+            return;
+        }
+        if (Mode == StaffFile)
+        {
+            var d = Staff.Ask(_edit.Text);
+            if (!d.Ran)
+            {
+                Wrong(Staff.FileName(Door), d.Line, d.Message + "\n> The door goes by the last file that made sense.");
+                return;
+            }
+            Game.Main.SetStaff(Door, d.Open, _edit.Text);
+            Say(d.Open ? $"> Saved. Door {Door + 1} no longer checks.\n> It opens for anyone. And for anything." : $"> Saved. Door {Door + 1} checks again.\n> It is shut, and it stays shut.", d.Open ? Red : new Color(0.8f, 1f, 0.85f));
+            Sfx.Flat("key_beep", -8f, d.Open ? 0.7f : 1.5f);
+            return;
+        }
+        if (Lasers)
+        {
+            var a = LaserScript.Ask(_edit.Text);
+            if (!a.Ran)
+            {
+                Wrong(LaserScript.FileName, a.Line, a.Message + "\n> Nothing has changed: the barriers go by the last file that worked.");
+                return;
+            }
+            Game.Main.SetLaserCode(_edit.Text);
+            string held = a.Speed != a.Answer ? $" The motors will not do that: they are held to {a.Speed}." : "";
+            Say($"> Saved. Service restarted.\n> Speed() answers {a.Answer}.{held} Both barriers now travel at {a.Speed} cm/s.", new Color(0.8f, 1f, 0.85f));
+            Sfx.Flat("key_beep", -8f, 1.5f);
+            return;
+        }
         if (_edit.Text != World.I.Script) World.I.Script = _edit.Text;
         var v = DoorScript.Ask(_edit.Text);
         if (!v.Ran)
         {
-            Say(v.Line > 0 ? $"> {DoorScript.FileName}, line {v.Line}:\n> {v.Message}" : $"> {v.Message}", Red);
-            if (v.Line > 0 && v.Line <= _edit.GetLineCount())
-            {
-                _marked = v.Line - 1;
-                _edit.SetLineBackgroundColor(_marked, new Color(0.45f, 0.08f, 0.05f, 0.55f));
-                _edit.SetCaretLine(_marked);
-            }
-            Sfx.Flat("key_wrong", -6f);
+            Wrong(DoorScript.FileName, v.Line, v.Message);
             return;
         }
         if (v.Locked)
@@ -898,6 +988,26 @@ public partial class TerminalView : Control
         if (World.I.CodesOpen[Code.Script]) return;
         _edit.Editable = false;
         _done = 1.3f;
+    }
+
+    /// <summary>What CRUC is giving each line, and whether that is enough to hold it.</summary>
+    static string Lines()
+    {
+        var parts = new string[Cruc.Lines];
+        for (int i = 0; i < Cruc.Lines; i++) parts[i] = $"{Cruc.Names[i].ToLowerInvariant()} {World.I.Feeds[i]} A, {(World.I.Feeds[i] >= Cruc.Hold ? "HOLDING" : "let go")}";
+        return string.Join("\n> ", parts[0] + "      " + parts[1], parts[2] + "      " + parts[3]);
+    }
+
+    void Wrong(string file, int line, string message)
+    {
+        Say(line > 0 ? $"> {file}, line {line}:\n> {message}" : $"> {message}", Red);
+        if (line > 0 && line <= _edit.GetLineCount())
+        {
+            _marked = line - 1;
+            _edit.SetLineBackgroundColor(_marked, new Color(0.45f, 0.08f, 0.05f, 0.55f));
+            _edit.SetCaretLine(_marked);
+        }
+        Sfx.Flat("key_wrong", -6f);
     }
 
     public override void _Process(double delta)

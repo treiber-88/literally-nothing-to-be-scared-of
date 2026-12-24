@@ -43,7 +43,14 @@ public partial class MapView : Control
         new() { ['w'] = "The white room", ['g'] = "Do not enter", ['S'] = "Stores", ['E'] = "Evidence" },
         new() { ['A'] = "Armoury", ['M'] = "Mess", ['S'] = "Stores", ['B'] = "Boilers", ['K'] = "Kennels", ['q'] = "The long room", ['z'] = "The slide" },
         new() { ['u'] = "The slide", ['m'] = "Computer room", ['s'] = "Machines", ['l'] = "Elevator room", ['e'] = "Elevator", ['a'] = "Guard room", ['b'] = "The big room", ['k'] = "Post" },
-        new() { ['e'] = "Elevator" },
+        new() { ['e'] = "Elevator", ['A'] = "Armoury", ['W'] = "Barracks", ['S'] = "Stores", ['T'] = "Duty", ['K'] = "Kennels", ['B'] = "Boilers", ['X'] = "Stores", ['M'] = "Mess" },
+        new() { ['j'] = "Cistern", ['L'] = "Records", ['G'] = "Morgue", ['P'] = "Plant", ['X'] = "Stores" },
+        new() { ['o'] = "Cistern" },
+        new() { ['q'] = "The first gun", ['b'] = "The second gun", ['A'] = "Armoury", ['I'] = "Infirmary", ['S'] = "Stores" },
+        new() { ['q'] = "The gun", ['C'] = "Control room", ['M'] = "Mess", ['X'] = "Store A", ['Y'] = "Store B", ['A'] = "Armoury" },
+        new() { ['q'] = "The gun", ['W'] = "Barracks", ['S'] = "Stores" },
+        new() { ['q'] = "The gun", ['A'] = "Armoury", ['W'] = "Barracks", ['M'] = "Mess" },
+        new(),
     };
 
     static readonly Color Ink = new(0.15f, 0.10f, 0.06f);
