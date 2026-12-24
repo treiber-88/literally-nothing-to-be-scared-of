@@ -34,7 +34,7 @@ public partial class World : Node3D
     public static World I;
     public const int Radius = 12;
     /// <summary>Every level's layer at once (the name is from when there were two).</summary>
-    public const uint BothLayers = 524277;
+    public const uint BothLayers = 1048565;
     /// <summary>What the player holds draws on its own layer: every lamp lights it, the torch beside it does not.</summary>
     public const uint HandLayer = 8;
     const float Half = Map.Cell / 2;
@@ -86,6 +86,9 @@ public partial class World : Node3D
         new(18, 8, 15), new(18, 21, 15), new(12, 3, 15), new(4, 7, 15), new(4, 16, 15), new(13, 22, 15), new(22, 8, 15), new(26, 4, 15), new(29, 7, 15), new(15, 6, 15),
         // level -23: six and a tripod
         new(4, 8, 16), new(16, 7, 16), new(29, 8, 16), new(10, 3, 16), new(23, 12, 16), new(10, 22, 16), new(26, 8, 16),
+        // level -24: eleven on the ceilings, and the three tripods of the test hall
+        new(15, 9, 17), new(4, 9, 17), new(28, 9, 17), new(22, 5, 17), new(10, 12, 17), new(15, 16, 17), new(4, 16, 17), new(28, 16, 17), new(22, 19, 17), new(18, 24, 17), new(8, 3, 17),
+        new(14, 0, 17), new(16, 2, 17), new(18, 1, 17),
     };
     public const int BigTurret = 8;
     /// <summary>The tripod in the long room of -16. It is the same machine, made to fit under a ceiling.</summary>
@@ -94,7 +97,7 @@ public partial class World : Node3D
     public static readonly int BigTurret3 = Array.IndexOf(TurretCells, Seventeen.TripodCell);
     /// <summary>And the two on -20, one at the end of each of its long rooms.</summary>
     public static readonly int BigTurret4 = Array.IndexOf(TurretCells, Twenty.Tripods[0]), BigTurret5 = Array.IndexOf(TurretCells, Twenty.Tripods[1]);
-    public static bool IsBig(int turret) => (turret >= 0 && turret < TurretCells.Length && Array.IndexOf(Under.Tripods, TurretCells[turret]) >= 0) || turret == BigTurret || turret == BigTurret2 || turret == BigTurret3 || turret == BigTurret4 || turret == BigTurret5;
+    public static bool IsBig(int turret) => (turret >= 0 && turret < TurretCells.Length && (Array.IndexOf(Under.Tripods, TurretCells[turret]) >= 0 || Array.IndexOf(Tall.Tripods, TurretCells[turret]) >= 0)) || turret == BigTurret || turret == BigTurret2 || turret == BigTurret3 || turret == BigTurret4 || turret == BigTurret5;
     /// <summary>Where somebody has scratched the tripod on a wall: the cell, and which of its sides (N E S W).</summary>
     public static readonly (Vector3I cell, int dir, string picture)[] Drawings =
     {
@@ -473,7 +476,7 @@ public partial class World : Node3D
         }
     }
 
-    public static uint LayerOf(int level) => level == 0 ? 1u : level == 1 ? 4u : level == 2 ? 16u : level == 3 ? 32u : level == 4 ? 64u : level == 5 ? 128u : level == 6 ? 256u : level == 7 ? 512u : level <= 9 ? 1024u : level == 10 ? 2048u : level == 11 ? 4096u : level == 12 ? 8192u : level == 13 ? 16384u : level == 14 ? 32768u : level == 15 ? 65536u : level == 16 ? 131072u : 262144u;
+    public static uint LayerOf(int level) => level == 0 ? 1u : level == 1 ? 4u : level == 2 ? 16u : level == 3 ? 32u : level == 4 ? 64u : level == 5 ? 128u : level == 6 ? 256u : level == 7 ? 512u : level <= 9 ? 1024u : level == 10 ? 2048u : level == 11 ? 4096u : level == 12 ? 8192u : level == 13 ? 16384u : level == 14 ? 32768u : level == 15 ? 65536u : level == 16 ? 131072u : level == 17 ? 262144u : 524288u;
 
     /// <summary>A stair cell is lit from the two levels it joins; anything else gives 0.</summary>
     public static uint StairMask(int x, int y, int l)
@@ -499,6 +502,7 @@ public partial class World : Node3D
         Walker.All.Clear();
         for (int i = 0; i < Walker.Posts.Length; i++) AddChild(new Walker { Index = i });
         AddChild(new Robot());
+        AddChild(new Grid());
     }
 
     // ------------------------------------------------------------------ streaming
@@ -600,6 +604,7 @@ public partial class World : Node3D
             }
         }
         RunWave((float)delta);
+        RunTall((float)delta);
         // the hall on -14 goes out under the sprinklers, and takes light again without them
         Fire = Mathf.MoveToward(Fire, Spraying ? 0 : 1, (float)delta / (Spraying ? 12f : 30f));
         Pool = Mathf.MoveToward(Pool, Spraying ? 0 : 1, (float)delta / 35f);
@@ -642,6 +647,7 @@ public partial class World : Node3D
     Node3D BuildCell(int cx, int cy, int l)
     {
         char c = Map.At(cx, cy, l);
+        var key3 = new Vector3I(cx, cy, l);
         var node = new Node3D { Position = Map.Center(cx, cy, l) };
         var body = new StaticBody3D();
         node.AddChild(body);
@@ -674,7 +680,7 @@ public partial class World : Node3D
                 if (!Map.Stair(c) && !pit) Place(node, "floor", new Vector3(0, -sunk, 0), (Map.Hash(cx, cy, l, 1) % 4) * Mathf.Pi / 2, false);
                 if (c != 'v' && !pit) AddBox(body, new Vector3(3, 0.5f, 3), new Vector3(0, -0.25f - sunk, 0));
             }
-            if (c != '^' && c != 'o' && c != 'u') Place(node, "ceiling", Vector3.Zero, 0, false);
+            if (c != '^' && c != 'o' && c != 'u' && !Tall.Inside(cx, cy, l) && !Tall.Raised(cx, cy, l) && key3 != Tall.StairCell) Place(node, "ceiling", Vector3.Zero, 0, false);
         }
         if (cistern) BuildPit(node, body, cx, cy, l);
         if (c == 'v' && Map.At(cx - 1, cy, l) != 'v') BuildStairs(node, body);
@@ -684,6 +690,7 @@ public partial class World : Node3D
 
         if (Map.EdgeBetween(cx, cy, l, 0) != Map.Edge.None || Map.EdgeBetween(cx - 1, cy, l, 0) != Map.Edge.None ||
             Map.EdgeBetween(cx, cy, l, 3) != Map.Edge.None || Map.EdgeBetween(cx, cy - 1, l, 3) != Map.Edge.None)
+        if (!(Tall.Raised(cx, cy, l) || Tall.Raised(cx - 1, cy, l) || Tall.Raised(cx, cy - 1, l) || Tall.Raised(cx - 1, cy - 1, l)))
         {
             _layer = MaskOr(StairMask(cx, cy, l) | StairMask(cx - 1, cy, l) | StairMask(cx, cy - 1, l) | StairMask(cx - 1, cy - 1, l), l);
             Place(node, "pillar", new Vector3(-Half, 0, -Half));
@@ -826,6 +833,7 @@ public partial class World : Node3D
         char b = Map.At(cx + Map.Dirs[dir].X, cy + Map.Dirs[dir].Y, l);
         _layer = MaskOr(StairMask(cx, cy, l) | StairMask(cx + Map.Dirs[dir].X, cy + Map.Dirs[dir].Y, l), l);
 
+        if (Tall.Raised(cx, cy, l) || Tall.Raised(cx + Map.Dirs[dir].X, cy + Map.Dirs[dir].Y, l)) return;   // the control room on -24 stands a metre and a half up, and builds its own walls
         if (kind == Map.Edge.Wall)
         {
             float r = Map.Rand(cx, cy, l, 11 + dir);
@@ -931,7 +939,7 @@ public partial class World : Node3D
                 bool alongX = !Map.Solid(Map.At(cx - 1, cy, l)) || !Map.Solid(Map.At(cx + 1, cy, l));
                 node.AddChild(new Lamp { State = state, Mask = layer, Position = new Vector3(0, 3, 0), Rotation = new Vector3(0, alongX ? 0 : Mathf.Pi / 2, 0) });
             }
-            float h = (l == Odd.Level && cx <= 2) || Sweep.HallOf(cx, cy, l) >= 0 ? 1 : Map.Rand(cx, cy, l, 31);   // nothing is left lying in front of that door, or where the beams run
+            float h = (l == Odd.Level && cx <= 2) || Sweep.HallOf(cx, cy, l) >= 0 || key == Tall.StairCell ? 1 : Map.Rand(cx, cy, l, 31);   // nothing is left lying in front of that door, or where the beams run
             var jitter = new Vector3(Map.Rand(cx, cy, l, 32) - 0.5f, 0, Map.Rand(cx, cy, l, 33) - 0.5f) * 1.6f;
             float spin = Map.Rand(cx, cy, l, 34) * Mathf.Tau;
             if (h < 0.08f) Place(node, "papers", jitter * 0.5f, spin, false);
@@ -975,7 +983,8 @@ public partial class World : Node3D
             bool gallery = Map.Fold(c) == 'J';
             bool study = c == 'y';   // one lamp, over the desk, and it works
             // (the room at the top of the slide has one lamp, over the way onto it; the room at the bottom has no ceiling to hang one from)
-            bool lamp = c == 'u' || c == 'e' || c == 'm' || c == 's' || c == 'l' ? false : c == 'z' ? key == Slide.TopCell + new Vector3I(0, -1, 0)
+            bool hall24 = l == Tall.Level && (c == 't' || c == 'n');   // the test hall and its control room are lit and furnished by FurnishTall
+            bool lamp = hall24 || c == 'u' || c == 'e' || c == 'm' || c == 's' || c == 'l' ? false : c == 'z' ? key == Slide.TopCell + new Vector3I(0, -1, 0)
                 : study ? key == Deep.DeskCell : c == 'g' ? key == Odd.LampCell : c == 'w' ? Odd.WhiteLamp(cx, cy) : c != 'h' && ((cx + cy) % 2 == 0 || interview);
             if (lamp && c != 'o' && Array.IndexOf(Seventeen.Columns, key) < 0 && Array.IndexOf(Twenty.Columns, key) < 0 && Array.IndexOf(Under.Columns, key) < 0)
             {
@@ -993,7 +1002,7 @@ public partial class World : Node3D
                 Place(node, "pillar", Vector3.Zero);
                 AddBox(body, new Vector3(0.38f, 3, 0.38f), new Vector3(0, 1.5f, 0));
             }
-            bool valves = (l == Cistern.ValveCell.Z && c == 'U') || key == Deep.ManifoldCell;   // the valve room is kept clear
+            bool valves = (l == Cistern.ValveCell.Z && c == 'U') || key == Deep.ManifoldCell || hall24;   // the valve room is kept clear
             foreach (var p in valves ? new List<Prop>() : PropsFor(cx, cy, l))
             {
                 Place(node, p.Name, p.Pos, p.Yaw);
@@ -1016,6 +1025,7 @@ public partial class World : Node3D
         if (key == Cistern.WheelCell) node.AddChild(new DrainWheel { Layer = layer, Position = new Vector3(0, 0, -Half + 0.12f) });
         FurnishLasers(node, body, key, layer);
         FurnishUnder(node, body, key, layer);
+        FurnishTall(node, body, key, layer);
         if (key == Twenty.BookCell)
         {
             Place(node, "table", new Vector3(0, 0, 0.6f), 0);
@@ -1102,7 +1112,9 @@ public partial class World : Node3D
         }
 
         int turret = Array.IndexOf(TurretCells, key);
-        if (turret == BigTurret)
+        if (Tall.TripodOf(turret) >= 0)
+            node.AddChild(new Turret { Id = turret, Layer = layer, Rotation = new Vector3(0, Tall.Facing[Tall.TripodOf(turret)], 0) });   // full size: there is room for them here
+        else if (turret == BigTurret)
             node.AddChild(new Turret { Id = turret, Layer = layer, Rotation = new Vector3(0, Mathf.Pi / 2, 0) });   // it faces the way you come in
         else if (turret == BigTurret2)
             node.AddChild(new Turret { Id = turret, Layer = layer, Rotation = new Vector3(0, Mathf.Pi * 0.75f, 0), Scale = Vector3.One * 0.74f });   // three-quarters the size: there is a ceiling
@@ -1640,6 +1652,25 @@ public partial class World : Node3D
             ("riflemag", 14, 14, 0.7f, -0.7f), ("riflemag", 7, 20, -0.4f, 0.6f), ("ammobox", 13, 20, 0.6f, 0.7f),
         })
             Fixed(item, new Vector3I(x, y, 16), new Vector3(px, 0, pz));
+        // -24: more again, most of it in the four rooms
+        foreach (var (item, x, y, px, pz) in new[]
+        {
+            ("riflemag", 9, 24, 0.4f, 0.8f), ("ammobox", 12, 24, -0.3f, -0.8f), ("riflemag", 22, 24, 0.5f, 0.8f), ("bomb", 28, 22, 0.8f, 0.2f),
+            ("riflemag", 7, 8, 0.4f, 0.3f), ("riflemag", 9, 9, -0.5f, 0.5f), ("riflemag", 12, 10, 0.6f, -0.4f), ("ammobox", 11, 8, 0.2f, 0.6f), ("ammobox", 13, 10, 0.7f, 0.7f),
+            ("bomb", 6, 10, -0.6f, 0.5f), ("bomb", 10, 7, 0.3f, -0.6f), ("magazine", 8, 10, 0.5f, 0.5f), ("riflemag", 13, 7, 0.6f, -0.5f),
+            ("riflemag", 18, 8, 0.3f, 0.4f), ("riflemag", 21, 9, -0.4f, 0.6f), ("riflemag", 24, 10, 0.5f, -0.3f), ("ammobox", 23, 7, 0.6f, 0.2f), ("bomb", 19, 10, -0.5f, -0.5f),
+            ("riflemag", 25, 8, 0.7f, 0.6f), ("rounds", 17, 10, -0.7f, 0.7f),
+            ("riflemag", 7, 15, 0.4f, -0.4f), ("riflemag", 10, 16, -0.3f, 0.5f), ("ammobox", 12, 14, 0.5f, 0.5f), ("bomb", 13, 17, 0.6f, 0.6f), ("magazine", 6, 17, -0.6f, 0.6f),
+            ("riflemag", 9, 14, 0.2f, -0.7f), ("can", 11, 17, 0.4f, 0.3f),
+            ("riflemag", 18, 15, 0.3f, 0.3f), ("riflemag", 22, 16, -0.5f, -0.4f), ("riflemag", 25, 17, 0.6f, 0.6f), ("ammobox", 20, 17, 0.4f, 0.7f), ("ammobox", 24, 14, -0.6f, -0.6f),
+            ("bomb", 17, 17, -0.7f, 0.7f), ("chunk", 21, 14, 0.5f, -0.5f),
+            ("riflemag", 4, 12, -0.8f, 0.3f), ("riflemag", 28, 12, 0.8f, -0.3f), ("riflemag", 15, 19, 0.8f, 0.5f), ("ammobox", 4, 19, -0.8f, 0.6f), ("riflemag", 8, 5, 0.5f, -0.8f),
+            ("riflemag", 6, 7, -0.5f, -0.5f), ("riflemag", 11, 10, -0.4f, 0.7f), ("riflemag", 20, 7, 0.6f, -0.6f), ("riflemag", 23, 10, 0.3f, 0.7f), ("riflemag", 8, 17, 0.5f, 0.6f),
+            ("riflemag", 12, 15, -0.6f, -0.3f), ("riflemag", 19, 14, 0.4f, -0.6f), ("riflemag", 24, 16, 0.5f, 0.4f), ("riflemag", 28, 19, 0.8f, 0.5f), ("riflemag", 4, 5, -0.7f, -0.7f),
+            ("ammobox", 9, 16, 0.7f, -0.6f), ("ammobox", 22, 9, -0.6f, 0.2f),
+            ("ammobox", 15, 5, 0.8f, -0.8f), ("riflemag", 8, 2, -0.8f, 0.4f), ("bomb", 8, 1, -0.8f, -0.8f), ("riflemag", 12, 4, 0.8f, 0.4f),
+        })
+            Fixed(item, new Vector3I(x, y, 17), new Vector3(px, 0, pz));
         // -20: the book, on a table behind the first tripod; and the most there has been of everything
         Fixed("book_stations", Twenty.BookCell, new Vector3(0.05f, 0.762f, 0.62f));
         Fixed("riflemag", Twenty.BookCell, new Vector3(-0.4f, 0.762f, 0.55f));

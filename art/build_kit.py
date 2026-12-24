@@ -107,6 +107,7 @@ flat_mat("led_green", (0.1, 0.9, 0.3), 0.0, 0.3, emission=((0.15, 1.0, 0.35), 4.
 flat_mat("led_amber", (0.9, 0.55, 0.1), 0.0, 0.3, emission=((1.0, 0.55, 0.10), 4.0))
 flat_mat("shell", (0.009, 0.009, 0.011), 0.0, 0.46)
 flat_mat("visor", (0.55, 0.70, 0.80), 0.0, 0.2, emission=((0.70, 0.88, 1.0), 4.0))
+flat_mat("button_red", (0.50, 0.03, 0.02), 0.0, 0.35)
 flat_mat("led_blue", (0.2, 0.45, 1.0), 0.0, 0.3, emission=((0.25, 0.5, 1.0), 4.0))
 WIRES = [("brown", (0.20, 0.09, 0.035)), ("orange", (0.85, 0.30, 0.02)), ("yellow", (0.85, 0.68, 0.03)), ("grey", (0.36, 0.36, 0.36)), ("green", (0.02, 0.36, 0.07))]
 for wname, wcol in WIRES:
@@ -2311,6 +2312,133 @@ def robot():
     finish("robot_dock", mb, bevel=0.003, smooth=40, default_scale=1.2)
 
 
+# ------------------------------------------------------------------ level -24: the test hall, seven metres high, and the grid over it
+def tall():
+    # The wall from three metres up to seven. Origin on the floor, on the middle of the wall under it.
+    mb = MB()
+    mb.box((3.0, 0.24, 4.0), (0, 0, 5.0), "wall_b")
+    for s in (-1, 1):
+        mb.box((0.19, 0.38, 4.0), (s * 1.405, 0, 5.0), "wall_a")                      # half a pilaster at each end: two make one
+    mb.box((3.0, 0.34, 0.22), (0, 0, 3.11), "ceiling")                               # where one pour stopped and the next began
+    mb.box((3.0, 0.30, 0.34), (0, 0, 6.83), "ceiling")
+    finish("tall_wall", mb, uv={"wall_b": uv_wall(), "wall_a": uv_wall(0.31)}, bevel=0.012, default_scale=1 / 2.0)
+
+    # The same wall over the windows of the control room, which stand a metre and a half up: from 4.5 m to seven.
+    mb = MB()
+    mb.box((3.0, 0.24, 2.5), (0, 0, 5.75), "wall_b")
+    for s in (-1, 1):
+        mb.box((0.19, 0.38, 2.5), (s * 1.405, 0, 5.75), "wall_a")
+    mb.box((3.0, 0.30, 0.34), (0, 0, 6.83), "ceiling")
+    finish("tall_top", mb, uv={"wall_b": uv_wall(), "wall_a": uv_wall(0.31)}, bevel=0.012, default_scale=1 / 2.0)
+
+    # A metre and a half of wall: what the control room stands on, and what closes its stair in above three metres.
+    mb = MB()
+    mb.box((3.0, 0.24, 1.5), (0, 0, 0.75), "wall_b")
+    finish("wall_half", mb, uv={"wall_b": uv_wall()})
+
+    # The stair up to the control room: a metre and a half over one cell, climbing toward +X. Origin: the middle of the cell, on the floor.
+    mb = MB()
+    for i in range(10):
+        top = 0.15 * (i + 1)
+        mb.box((0.30, 2.76, top), (-1.5 + 0.3 * i + 0.15, 0, top / 2), "floor")
+        mb.box((0.035, 2.76, 0.012), (-1.5 + 0.3 * i + 0.02, 0, top + 0.004), "plate")   # a steel nosing on every tread
+    slope = math.degrees(math.atan2(1.5, 3.0))
+    for s in (-1, 1):
+        mb.cyl(0.022, 3.30, (0, s * 1.30, 0.75 + 0.92), "steel", axis="x", n=10, rot=R(0, -slope, 0))
+        for k in range(4):
+            x = -1.3 + k * 0.85
+            z = (x + 1.5) * 0.5 + 0.92
+            mb.box((0.03, 0.09, 0.03), (x, s * 1.345, z), "bars")
+    finish("ctrl_stair", mb, bevel=0.008, smooth=50, default_scale=1 / 1.5)
+
+    mb = MB()
+    mb.quad([(-1.5, 1.5, 7), (1.5, 1.5, 7), (1.5, -1.5, 7), (-1.5, -1.5, 7)], "ceiling")
+    for s in (-1, 1):
+        mb.box((3.0, 0.26, 0.46), (0, s * 1.37, 6.77), "ceiling")
+        mb.box((0.26, 2.48, 0.46), (s * 1.37, 0, 6.77), "ceiling")
+    finish("tall_ceiling", mb, default_scale=1 / 2.0, bevel=0.012)
+
+    # The wall of the control room, with the window in it. The glass is put in by the game.
+    mb = MB()
+    mb.box((3.0, 0.24, 0.95), (0, 0, 0.475), "wall_a")
+    mb.box((3.0, 0.24, 0.75), (0, 0, 2.625), "wall_a")
+    for s in (-1, 1):
+        mb.box((0.35, 0.24, 1.30), (s * 1.325, 0, 1.60), "wall_a")
+        mb.box((0.05, 0.30, 1.30), (s * 1.125, 0, 1.60), "door")
+        for side in (-1, 1):
+            mb.box((0.10, 0.016, 1.42), (s * 1.17, side * 0.128, 1.60), "door")
+    for z in (0.975, 2.225):
+        mb.box((2.30, 0.30, 0.05), (0, 0, z), "door")
+        for side in (-1, 1):
+            mb.box((2.44, 0.016, 0.10), (0, side * 0.128, z + (0.045 if z > 1.6 else -0.045)), "door")
+            for i in range(10):
+                mb.cyl(0.011, 0.008, (-1.08 + i * 0.24, side * 0.138, z + (0.045 if z > 1.6 else -0.045)), "steel", axis="y", n=8)
+    mb.box((0.05, 0.12, 1.20), (0, 0, 1.60), "door")                                  # the bar down the middle
+    for side in (-1, 1):
+        mb.box((2.20, 0.012, 0.03), (0, side * 0.03, 1.015), "black")                 # the rubber the glass sits in
+        mb.box((2.20, 0.012, 0.03), (0, side * 0.03, 2.185), "black")
+        for s in (-1, 1):
+            for z in (1.15, 1.60, 2.05):
+                mb.cyl(0.011, 0.008, (s * 1.17, side * 0.138, z), "steel", axis="y", n=8)
+    finish("window_wall", mb, uv={"wall_a": uv_wall()}, bevel=0.004, default_scale=1.0)
+
+    # One of the masts the grid climbs. Origin on the floor, on the middle of the wall; the hall is on -Y.
+    mb = MB()
+    mb.box((0.30, 0.03, 0.30), (0, -0.135, 0.15), "steel")
+    mb.box((0.13, 0.10, 6.55), (0, -0.17, 3.40), "gunmetal")
+    for sx in (-1, 1):
+        mb.box((0.012, 0.13, 6.55), (sx * 0.071, -0.175, 3.40), "steel")
+    for i in range(64):
+        mb.box((0.05, 0.022, 0.045), (0, -0.228, 0.30 + i * 0.10), "steel")           # the rack
+    for z in (0.6, 1.8, 3.0, 4.2, 5.4, 6.5):
+        mb.box((0.30, 0.05, 0.09), (0, -0.145, z), "locker")
+        for sx in (-1, 1):
+            mb.cyl(0.013, 0.012, (sx * 0.12, -0.175, z), "steel", axis="y", n=6)
+    mb.box((0.30, 0.22, 0.26), (0, -0.23, 6.80), "locker")                            # the motor, at the top of it
+    mb.cyl(0.07, 0.10, (0, -0.39, 6.80), "gunmetal", axis="y", n=14)
+    mb.cyl(0.018, 0.36, (0.10, -0.20, 6.74), "gunmetal", axis="x", n=8)
+    finish("grid_mast", mb, bevel=0.003, smooth=40, default_scale=1.4)
+
+    # Three metres of the rail that rides on them: an emitter every 75 cm, looking across the hall (-Y). Origin at the height of the beams.
+    mb = MB()
+    mb.box((3.0, 0.10, 0.15), (0, -0.33, 0), "gunmetal")
+    for sz in (-1, 1):
+        mb.box((3.0, 0.15, 0.012), (0, -0.33, sz * 0.081), "steel")
+    mb.cyl(0.015, 3.0, (0, -0.30, 0.115), "black", axis="x", n=8, caps=False)          # the loom along the top of it
+    mb.cyl(0.010, 3.0, (0, -0.335, 0.108), "cable_0", axis="x", n=6, caps=False)
+    for k in range(4):
+        x = -1.5 + k * 0.75
+        mb.box((0.13, 0.05, 0.13), (x, -0.40, 0), "locker")
+        mb.cyl(0.044, 0.09, (x, -0.455, 0), "gunmetal", axis="y", n=14)
+        for j in range(3):
+            mb.cyl(0.056, 0.008, (x, -0.43 - j * 0.022, 0), "steel", axis="y", n=14)   # fins: they run hot
+        mb.cyl(0.024, 0.012, (x, -0.504, 0), "lens", axis="y", n=12)
+        mb.seg((x, -0.40, 0.06), (x, -0.31, 0.11), 0.007, 0.007, "black", n=6)
+    # the truck that holds it to the mast, behind it
+    mb.box((0.24, 0.07, 0.24), (0, -0.265, 0), "steel")
+    for sz in (-1, 1):
+        mb.cyl(0.035, 0.05, (0, -0.25, sz * 0.085), "gunmetal", axis="x", n=12)
+    finish("grid_rail", mb, bevel=0.003, smooth=40, default_scale=1.4)
+
+    # The button. Origin on the wall behind it, at its middle; it faces -Y.
+    mb = MB()
+    mb.box((0.22, 0.09, 0.36), (0, -0.045, 0), "locker")
+    mb.box((0.19, 0.006, 0.33), (0, -0.092, 0), "gunmetal")
+    mb.cyl(0.066, 0.022, (0, -0.105, -0.03), "steel", axis="y", n=18)
+    mb.cyl(0.050, 0.034, (0, -0.128, -0.03), "button_red", axis="y", n=18)
+    mb.cyl(0.058, 0.010, (0, -0.148, -0.03), "button_red", axis="y", n=18)
+    mb.cyl(0.026, 0.016, (0, -0.100, 0.115), "gunmetal", axis="y", n=12)               # what the lamp sits in
+    mb.box((0.15, 0.004, 0.035), (0, -0.096, -0.135), "paper")
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            mb.cyl(0.008, 0.008, (sx * 0.085, -0.097, sz * 0.155), "steel", axis="y", n=6)
+    mb.cyl(0.017, 1.30, (0, -0.035, 0.83), "gunmetal", n=10)                           # the conduit up from it
+    mb.cyl(0.024, 0.03, (0, -0.035, 0.195), "steel", n=10)
+    for z in (0.6, 1.2):
+        mb.box((0.07, 0.012, 0.03), (0, -0.035, z), "steel")
+    finish("grid_button", mb, bevel=0.003, smooth=40, default_scale=1.4)
+
+
 arch()
 props()
 pickups()
@@ -2326,6 +2454,7 @@ seventeen()
 walker()
 under()
 robot()
+tall()
 
 names = sorted(o.name for o in bpy.context.scene.objects)
 tris = sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in bpy.context.scene.objects)

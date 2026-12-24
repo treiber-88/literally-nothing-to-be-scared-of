@@ -102,6 +102,7 @@ public partial class Net : Node
             new Godot.Collections.Array<int>(World.I.TurretHp.SelectMany(kv => new[] { kv.Key, kv.Value })), World.I.BreakerMask, World.I.Valve, World.I.Water,
             (World.I.CodesOpen[0] ? 1 : 0) | (World.I.CodesOpen[1] ? 2 : 0) | (World.I.Sealed ? 4 : 0) | (World.I.CodesOpen[2] ? 8 : 0) | (World.I.Punched ? 16 : 0) | (World.I.GuardDead ? 32 : 0) | (World.I.CodesOpen[Code.Script] ? 64 : 0) | (World.I.CodesOpen[Code.Slide] ? 128 : 0) | (Wiring.Code << 8), World.I.Lines, World.I.Fire, World.I.Pool, 1 + _seats++ % MostGuests);
         RpcId(id, nameof(Deeper), World.I.CrucCode, World.I.Emp | (World.I.Pushed << 8), World.I.EmpCode[0] ?? "", World.I.EmpCode[1] ?? "", World.I.EmpCode[2] ?? "", World.I.EmpCode[3] ?? "", World.I.LaptopAt, World.I.Linked, World.I.Wave);
+        RpcId(id, nameof(TallSet), World.I.PowerCode, World.I.GridCode, World.I.GridDown, World.I.GridH);
         RpcId(id, nameof(Below), World.I.Drain2, World.I.Water2, World.I.Sweeps[0], World.I.Sweeps[1], World.I.LaserCode, World.I.Signed);
         // one more of them: one more rifle in the armoury, and a fifth more of what lies in the rooms. Everybody is told.
         World.I.SetCrowd(1 + PeerCount);
@@ -143,6 +144,22 @@ public partial class Net : Node
         World.I.LaptopAt = laptopAt;
         World.I.Linked = Mathf.Clamp(linked, 0, Staff.Count - 1);
         World.I.Wave = wave;
+    }
+
+    /// <summary>-24: the two files, whether the grid has been sent down, and where it has got to.</summary>
+    public void SendTall()
+    {
+        if (PeerCount > 0) Rpc(nameof(TallSet), World.I.PowerCode, World.I.GridCode, World.I.GridDown, World.I.GridH);
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void TallSet(string power, string grid, bool down, float h)
+    {
+        if (World.I == null || power.Length > 20000 || grid.Length > 20000) return;
+        World.I.SetPower(power);
+        World.I.SetGrid(grid);
+        World.I.GridDown = down;
+        World.I.GridH = Mathf.Clamp(h, Tall.Lowest, Tall.Parked);
     }
 
     public void SendCruc(string code)

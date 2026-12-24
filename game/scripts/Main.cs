@@ -244,6 +244,10 @@ public partial class Main : Node3D
             _world.Signed = data.Signed;
             if (data.LaserCode != null) _world.SetLaserCode(data.LaserCode);
             if (data.CrucCode != null) _world.SetCruc(data.CrucCode);
+            if (data.PowerCode != null) _world.SetPower(data.PowerCode);
+            if (data.GridCode != null) _world.SetGrid(data.GridCode);
+            _world.GridDown = data.GridDown;
+            _world.GridH = Mathf.Clamp(data.GridH, Tall.Lowest, Tall.Parked);
             _world.Emp = data.Emp;
             _world.Pushed = data.Pushed & data.Emp;
             for (int i = 0; i < Staff.Count; i++) _world.EmpCode[i] = data.EmpCode[i];
@@ -408,6 +412,10 @@ public partial class Main : Node3D
         d.Signed = _world.Signed;
         d.LaserCode = _world.LaserCode == LaserScript.Original ? null : _world.LaserCode;
         d.CrucCode = _world.CrucCode == Cruc.Original ? null : _world.CrucCode;
+        d.PowerCode = _world.PowerCode == Tall.PowerOriginal ? null : _world.PowerCode;
+        d.GridCode = _world.GridCode == Tall.GridOriginal ? null : _world.GridCode;
+        d.GridDown = _world.GridDown;
+        d.GridH = _world.GridH;
         d.Crowd = _world.Crowd;
         d.Emp = _world.Emp;
         d.Pushed = _world.Pushed;
@@ -934,6 +942,59 @@ public partial class Main : Node3D
         Sfx.Flat("key_beep", -14f, 0.6f);
     }
 
+    /// <summary>One of the two machines in the control room of -24 that have a file on them.</summary>
+    public void OpenTall(int which)
+    {
+        Game.State = GameState.Computer;
+        _hud.MoveChild(_hud.Computer, -1);
+        _hud.Computer.Open(which == 0 ? TerminalView.PowerFile : TerminalView.GridFile);
+        Input.MouseMode = Input.MouseModeEnum.Visible;
+        Sfx.Flat("key_beep", -14f, 0.6f);
+    }
+
+    public void SetPower(string code)
+    {
+        bool live = _world.ButtonLive, lit = _world.TallFeeds[Tall.Lamps] >= Tall.Hold;
+        if (!_world.SetPower(code)) return;
+        Net.SendTall();
+        if (!live && _world.ButtonLive) _hud.Flash("On the wall by the window, a small lamp comes on.");
+        else if (lit && _world.TallFeeds[Tall.Lamps] < Tall.Hold) _hud.Flash("The lamps go out.");
+    }
+
+    public void SetGrid(string code)
+    {
+        if (!_world.SetGrid(code)) return;
+        Net.SendTall();
+    }
+
+    /// <summary>The third machine has no file on it, only how things stand.</summary>
+    public void ReadGrid()
+    {
+        Sfx.Flat("key_beep", -14f, 0.6f);
+        _hud.Flash(_world.TripodsLeft == 0 ? "Grid at " + Mathf.RoundToInt(_world.GridH) + " cm. Guns: none."
+            : $"Grid at {Mathf.RoundToInt(_world.GridH)} cm, to stop at {_world.GridStop}. Button: {_world.TallFeeds[Tall.Button]} A of {Tall.ButtonNeeds}. Guns: {_world.TripodsLeft}.");
+    }
+
+    /// <summary>The button on the wall of the control room: down to where the file says, and the next time back up.</summary>
+    public void PressGrid()
+    {
+        Sfx.Flat("click", -4f);
+        if (!_world.ButtonLive)
+        {
+            _hud.Flash("Nothing. The lamp over the button is dark.");
+            return;
+        }
+        if (!_world.GridDown && _world.GridStop >= Tall.Parked)
+        {
+            _hud.Flash($"Over the hall the motors take up, and let go. The grid has been told to stop at {Tall.Parked}, and it is there.");
+            return;
+        }
+        _world.GridDown = !_world.GridDown;
+        Net.SendTall();
+        Sfx.At(Tall.Middle + Vector3.Up * 5f, "klaxon", 2f, 1f, 40f, 7000f);
+        _hud.Flash(_world.GridDown ? "Over the hall, the grid starts down." : "The grid goes back up.");
+    }
+
     /// <summary>F5 on CRUC, with a file the box will close on.</summary>
     public void SetCruc(string code)
     {
@@ -1397,6 +1458,12 @@ public partial class Main : Node3D
         if (dir.EndsWith("deep"))
         {
             await RunDeepTest(dir);
+            GetTree().Quit();
+            return;
+        }
+        if (dir.EndsWith("tall"))
+        {
+            await RunTallTest(dir);
             GetTree().Quit();
             return;
         }
@@ -2073,6 +2140,129 @@ public partial class Main : Node3D
 
     /// <summary>Level -17: the computer room, the box, the elevator, and a ride down to -18 and up to -9.</summary>
     /// <summary>-23: the door with the skull on it, what is behind it, and the way down that it holds shut.</summary>
+    async Task RunTallTest(string dir)
+    {
+        const float C = Map.Cell;
+        const int L = Tall.Level;
+        Turret.Blind = true;
+        string p0 = Tall.PowerOriginal, g0 = Tall.GridOriginal;
+        var found = Tall.AskPower(p0);
+        var greedy = Tall.AskPower(p0.Replace("button = 5", "button = 15"));
+        var capped = Tall.AskPower(p0.Replace("button = 5", "button = 15").Replace("lamps = 25", "lamps = 15"));
+        string fixedPower = p0.Replace("Most = 5", "Most = 15").Replace("button = 5", "button = 15").Replace("lamps = 25", "lamps = 15");
+        var right = Tall.AskPower(fixedPower);
+        var over = Tall.AskPower(p0.Replace("Most = 5", "Most = 30").Replace("button = 5", "button = 30").Replace("lamps = 25", "lamps = 0"));
+        var gFound = Tall.AskGrid(g0);
+        var gFar = Tall.AskGrid(g0.Replace("stopAt = 640", "stopAt = 900"));
+        var gHead = Tall.AskGrid(g0.Replace("stopAt = 640", "stopAt = 350"));
+        bool files = found.Ran && found.Feeds[Tall.Button] == 5 && greedy.Ran && greedy.Feeds[Tall.Button] == 5 && !capped.Ran && right.Ran && right.Feeds[Tall.Button] == 15 && !over.Ran
+            && gFound.Ran && gFound.Stop == Tall.Parked && !gFar.Ran && gHead.Ran && gHead.Stop == 350;
+        GD.Print($"TALL TEST: {(files ? "the box gives the button 5 as found, will not lose current, keeps the button to 5 until the guard is changed, and then gives it 15; the grid file stops where it says and not off its rails" : "FAILED")}  found={found.Ran} greedy={greedy.Ran} capped={capped.Ran} right={right.Ran} over={over.Ran} far={gFar.Ran} head={gHead.Ran}");
+
+        // ---- what is there
+        void Up(float x, float z, float yaw, float pitch)
+        {
+            Go(x, z, yaw, pitch, L, false);
+            _player.Teleport(new Vector3(x, Map.FloorY(L) + Tall.Rise, z), yaw, pitch);
+        }
+        Go(12 * C, 5 * C, 0, 0, L, true);
+        await Until(() => false, 1.5);
+        await Shot(dir, "01_hall_door");
+        Go(8 * C - 0.6f, 1 * C, -90, 12, L, true);
+        await Until(() => false, 0.8);
+        await Shot(dir, "02_control_stair");
+        Up(10 * C - 0.7f, 1 * C, -90, 2);
+        await Until(() => false, 1.5);
+        await Shot(dir, "03_window");
+        Up(10 * C - 0.2f, 1 * C - 0.6f, -75, 14);
+        await Until(() => false, 0.5);
+        await Shot(dir, "04_window_up");
+        Up(10 * C + 0.35f, 0 * C + 0.2f, 0, -18);
+        await Frames(20);
+        bool deskA = _player.Target is TallDesk { Which: 0 };
+        await Shot(dir, "05_desk_power");
+        Up(10 * C + 0.35f, 2 * C - 0.2f, 180, -18);
+        await Frames(20);
+        bool deskB = _player.Target is TallDesk { Which: 1 };
+        await Shot(dir, "06_desk_grid");
+        Up(10 * C + 0.45f, 1 * C + 1.5f, -90, -6);
+        await Frames(20);
+        bool button = _player.Target is GridButton;
+        await Shot(dir, "07_button");
+        OpenTall(0);
+        await Frames(10);
+        await Shot(dir, "08_power_file");
+        _hud.Computer.Source = p0.Replace("button = 5", "button = 15").Replace("lamps = 25", "lamps = 15");
+        _hud.Computer.Run();
+        await Frames(10);
+        bool refused = !_world.ButtonLive;
+        await Shot(dir, "09_power_refused");
+        CloseComputer();
+        OpenTall(1);
+        await Frames(10);
+        await Shot(dir, "10_grid_file");
+        CloseComputer();
+        int ceiling = World.TurretCells.Count(t => t.Z == L) - Tall.Tripods.Length, walkers = Walker.Posts.Count(p => p.level == L), mags = _world.Lying("riflemag").Count(sp => sp.Cell.Z == L);
+        var (w25, _) = LevelStart(L + 1);
+        bool there = deskA && deskB && button && refused && ceiling == 11 && walkers == 10 && mags >= 30 && Map.CellOf(w25) == new Vector2I(24, 1);
+        GD.Print($"TALL TEST: {(there ? "the control room has its two machines and its button, and the level has its guns, its walkers and its ammunition" : "FAILED")}  deskA={deskA} deskB={deskB} button={button} refused={refused} ceiling={ceiling} walkers={walkers} mags={mags} wake25={Map.CellOf(w25)}");
+
+        // ---- the window
+        Turret.Blind = false;
+        Up(10 * C + 0.5f, 1 * C, -90, 2);
+        Game.Health = 100;
+        await Until(() => false, 4);
+        var guns = Tall.Tripods.Select(c => _world.Turrets.TryGetValue(System.Array.IndexOf(World.TurretCells, c), out var t) ? t : null).ToArray();
+        bool built = guns.All(g => g != null);
+        var chest = _player.GlobalPosition + Vector3.Up * 1.15f;
+        var inHall = new Vector3(12 * C, Map.FloorY(L) + 1.15f, 2 * C);
+        bool blind = built && guns.All(g => !g.Sees(chest) && g.ShotsFired == 0) && Game.Health >= 100;
+        bool seesHall = built && guns.All(g => g.Sees(inHall));
+        GD.Print($"TALL TEST: {(blind && seesHall ? "three tripods stand in the hall, any of them would see somebody who walked in, and none of them sees or shoots through the window" : "FAILED")}  built={built} blind={blind} seesHall={seesHall} health={Game.Health:0}");
+
+        // ---- the button and the grid
+        PressGrid();
+        bool dead = !_world.GridDown;
+        SetPower(fixedPower);
+        PressGrid();
+        bool nowhere = _world.ButtonLive && !_world.GridDown;
+        SetGrid(g0.Replace("stopAt = 640", "stopAt = 200"));
+        PressGrid();
+        bool went = _world.GridDown;
+        await Until(() => !_world.GridMoving, 12);
+        await Until(() => false, 3);
+        bool low = Mathf.Abs(_world.GridH - 200) < 0.5f && _world.Heat <= 0 && _world.TripodsLeft == 3;
+        await Shot(dir, "11_too_low");
+        SetGrid(g0.Replace("stopAt = 640", "stopAt = 350"));
+        await Until(() => !_world.GridMoving, 12);
+        bool at = Mathf.Abs(_world.GridH - 350) < 0.5f;
+        await Until(() => _world.Heat > Tall.FlameAfter + 1.5f, 10);
+        bool burning = _world.Heat > Tall.FlameAfter && _world.TripodsLeft == 3;
+        await Shot(dir, "12_burning");
+        await Until(() => _world.TripodsLeft == 0, 12);
+        bool blown = _world.TripodsLeft == 0 && guns.All(g => g.Hp <= 0);
+        await Until(() => false, 0.6);
+        await Shot(dir, "13_blown");
+        var s = Snapshot();
+        bool kept = s.GridDown && s.PowerCode == fixedPower && s.GridCode != null && Mathf.Abs(s.GridH - 350) < 0.5f;
+        GD.Print($"TALL TEST: {(dead && nowhere && went && low && at && burning && blown && kept ? "the button does nothing until it is given 15, the grid stops where it is told, burns nothing below the heads, and across them the three burn and then burst" : "FAILED")}  dead={dead} nowhere={nowhere} went={went} low={low} at={at} burning={burning} blown={blown} kept={kept} h={_world.GridH:0}");
+
+        // ---- and then the hall can be walked
+        Game.Health = 100;
+        Go(12 * C, 2 * C, -90, 8, L, true);
+        await Until(() => false, 2.5);
+        bool safe = Game.Health >= 100;
+        await Shot(dir, "14_hall_after");
+        Go(19 * C, 1 * C, 90, 10, L, true);
+        await Until(() => false, 1.0);
+        await Shot(dir, "15_hall_back");
+        SetGrid(g0.Replace("stopAt = 640", "stopAt = 100"));
+        await Until(() => Game.Health < 100, 8);
+        bool burnt = Game.Health < 100;
+        GD.Print($"TALL TEST: {(safe && burnt ? "with the three of them out the hall can be crossed under the grid, and the grid still burns whoever it is brought down on" : "FAILED")}  safe={safe} burnt={burnt}");
+        Turret.Blind = false;
+    }
+
     async Task RunRobotTest(string dir)
     {
         const float C = Map.Cell;

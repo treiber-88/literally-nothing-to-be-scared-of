@@ -15,7 +15,7 @@ public static class Achievements
 {
     public const string TinCan = "ACH_TIN_CAN", Yeet = "ACH_YEET", Lost = "ACH_LOST", Turret = "ACH_TURRET", Rocks = "ACH_ROCKS",
         Pistol = "ACH_PISTOL", FunnyGun = "ACH_FUNNY_GUN", Clapped = "ACH_CLAPPED", LevelDown = "ACH_LEVEL_DOWN", Plumber = "ACH_PLUMBER",
-        Loaded = "ACH_LOADED", Excessive = "ACH_EXCESSIVE", Rabbit = "ACH_RABBIT", CSharp = "ACH_CSHARP", Assistant = "ACH_ASSISTANT";
+        Loaded = "ACH_LOADED", Excessive = "ACH_EXCESSIVE", Rabbit = "ACH_RABBIT", CSharp = "ACH_CSHARP", Assistant = "ACH_ASSISTANT", Grid = "ACH_GRID";
 
     public static readonly Achievement[] All =
     {
@@ -34,6 +34,7 @@ public static class Achievements
         new(Rabbit, "Biggest rabbit I've ever seen", "Meet the rabbit on level -15."),
         new(CSharp, "C# Developer", "Unlock the door."),
         new(Assistant, "Thank you for your assistance", "Destroy the laboratory's assistant."),
+        new(Grid, "Well done", "Cook three tripods at once."),
     };
 
     const string File = "user://achievements.json";

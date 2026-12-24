@@ -25,6 +25,10 @@ public partial class Walker : CharacterBody3D
         (Under.Third, new(6, 3), new(27, 3)), (Under.Third, new(6, 12), new(14, 12)), (Under.Third, new(16, 14), new(16, 21)), (Under.Third, new(8, 22), new(20, 22)),
         // and four more of them on -23
         (Under.Third, new(29, 5), new(29, 20)), (Under.Third, new(4, 5), new(4, 20)), (Under.Third, new(18, 12), new(28, 12)), (Under.Third, new(16, 4), new(16, 11)),
+        // -24: ten
+        (Tall.Level, new(17, 24), new(27, 24)), (Tall.Level, new(4, 6), new(4, 19)), (Tall.Level, new(15, 7), new(15, 18)), (Tall.Level, new(28, 6), new(28, 22)),
+        (Tall.Level, new(6, 5), new(14, 5)), (Tall.Level, new(17, 5), new(27, 5)), (Tall.Level, new(6, 12), new(14, 12)), (Tall.Level, new(17, 12), new(27, 12)),
+        (Tall.Level, new(6, 19), new(14, 19)), (Tall.Level, new(17, 19), new(27, 19)),
     };
     /// <summary>The one that stands in the cistern of -19, under the water, until the water is let out.</summary>
     public const int Sunk = 3;

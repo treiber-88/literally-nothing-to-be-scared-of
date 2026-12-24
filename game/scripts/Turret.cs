@@ -129,6 +129,9 @@ public partial class Turret : Node3D
         return GetWorld3D().DirectSpaceState.IntersectRay(q).Count == 0;
     }
 
+    /// <summary>Test hook: could it see somebody whose chest was there?</summary>
+    public bool Sees(Vector3 chest) => CanSee(chest);
+
     /// <summary>The nearest person it can see: you, or one of the others.</summary>
     void Look()
     {
@@ -154,6 +157,7 @@ public partial class Turret : Node3D
         if (World.I == null) return;   // the game it belonged to is being put away
         float dt = (float)delta;
         _age += dt;
+        if (Tall.TripodOf(Id) >= 0) Cook(dt);
         if (_flash > 0 && (_flash -= dt) <= 0) _muzzle.Visible = false;
         if (Hp <= 0)
         {

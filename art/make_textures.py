@@ -1649,6 +1649,28 @@ def make_skull_door():
     Image.fromarray((np.clip(out, 0, 1) * 255).astype(np.uint8), "RGBA").save(os.path.join(UI, "door_skull.png"))
 
 
+def make_grid_scale():
+    """The heights painted up the north wall of the test hall on -24: a mark every 10 cm, a number every 50. 1.5 m by 7 m."""
+    Wd, Hd, px = 384, 1792, 256.0
+    im = Image.new("L", (Wd, Hd), 0)
+    d = ImageDraw.Draw(im)
+    f = font(STENCIL, 62)
+    d.rectangle((20, 0, 30, Hd), fill=255)
+    for cm in range(10, 700, 10):
+        y = Hd - cm / 100.0 * px
+        long = cm % 50 == 0
+        d.rectangle((30, y - (4 if long else 2), 150 if long else (96 if cm % 50 != 0 and cm % 10 == 0 else 80), y + (4 if long else 2)), fill=255)
+        if long:
+            d.text((170, y - 34), str(cm), fill=255, font=f)
+    paint = np.asarray(im).astype(np.float32) / 255.0
+    rng = np.random.default_rng(2401)
+    wear = np.clip(0.50 + 0.9 * fbm((Hd, Wd), rng, 40, 4), 0, 1) * (0.82 + 0.18 * rng.random((Hd, Wd)).astype(np.float32))
+    out = np.zeros((Hd, Wd, 4), np.float32)
+    out[..., :3] = np.array([0.90, 0.86, 0.72])
+    out[..., 3] = paint * wear
+    Image.fromarray((np.clip(out, 0, 1) * 255).astype(np.uint8), "RGBA").save(os.path.join(UI, "grid_scale.png"))
+
+
 def make_can():
     rng = np.random.default_rng(21)
     W, H = 1024, 512
@@ -1938,6 +1960,8 @@ if __name__ == "__main__":
         make_fire()
     if want("drawing") or want("skull"):
         make_skull_door()
+    if want("scale"):
+        make_grid_scale()
     if want("person"):
         make_person()
     print("done ->", OUT)

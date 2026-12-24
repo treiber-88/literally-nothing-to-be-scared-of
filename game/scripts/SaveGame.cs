@@ -52,6 +52,10 @@ public class SaveData
     public int Signed;
     /// <summary>-21: CRUC's file (null: as found). -22: which doors are not checking, each door's file, where the laptop is and which door it talks to, and how long until the twelve arrive (-1: they are not coming; 0: they are there).</summary>
     public string CrucCode;
+    /// <summary>-24: the two files in the control room (null: as found), whether the grid has been sent down, and where it is.</summary>
+    public string PowerCode, GridCode;
+    public bool GridDown;
+    public float GridH = Tall.Parked;
     public int Emp, Pushed, LaptopAt, Linked;
     /// <summary>The most players this game has had in it at once.</summary>
     public int Crowd = 1;
@@ -99,6 +103,7 @@ public static class SaveGame
             ["valve"] = d.Valve, ["water"] = d.Water, ["code"] = d.Code,
             ["sealed"] = d.Sealed, ["code2"] = d.Code2, ["punched"] = d.Punched, ["code3"] = d.Code3, ["code4"] = d.Code4, ["code5"] = d.Code5, ["crossfire"] = d.Crossfire, ["lift"] = d.Lift, ["script"] = d.Script ?? "", ["guard"] = d.GuardDead, ["lines"] = d.Lines, ["fire"] = d.Fire, ["pool"] = d.Pool,
             ["drain2"] = d.Drain2, ["water2"] = d.Water2, ["sweep0"] = d.Sweep0, ["sweep1"] = d.Sweep1, ["lasers"] = d.LaserCode ?? "", ["signed"] = d.Signed,
+            ["power24"] = d.PowerCode ?? "", ["grid24"] = d.GridCode ?? "", ["gridDown"] = d.GridDown, ["gridH"] = d.GridH,
             ["cruc"] = d.CrucCode ?? "", ["emp"] = d.Emp, ["pushed"] = d.Pushed, ["emp0"] = d.EmpCode[0] ?? "", ["emp1"] = d.EmpCode[1] ?? "", ["emp2"] = d.EmpCode[2] ?? "", ["emp3"] = d.EmpCode[3] ?? "", ["crowd"] = d.Crowd, ["laptop"] = d.LaptopAt, ["linked"] = d.Linked, ["wave"] = d.Wave,
             ["rifle"] = d.HasRifle, ["rifleDrawn"] = d.RifleDrawn, ["rifleLoaded"] = d.RifleLoaded, ["rifleReserve"] = d.RifleReserve,
             ["seen"] = new Godot.Collections.Array(d.Seen.Select(s => (Variant)s)),
@@ -166,6 +171,10 @@ public static class SaveGame
             if (r.ContainsKey("lasers") && r["lasers"].AsString().Length > 0) d.LaserCode = r["lasers"].AsString();
             if (r.ContainsKey("signed")) d.Signed = r["signed"].AsInt32();
             if (r.ContainsKey("cruc") && r["cruc"].AsString().Length > 0) d.CrucCode = r["cruc"].AsString();
+            if (r.ContainsKey("power24") && r["power24"].AsString().Length > 0) d.PowerCode = r["power24"].AsString();
+            if (r.ContainsKey("grid24") && r["grid24"].AsString().Length > 0) d.GridCode = r["grid24"].AsString();
+            if (r.ContainsKey("gridDown")) d.GridDown = r["gridDown"].AsBool();
+            if (r.ContainsKey("gridH")) d.GridH = r["gridH"].AsSingle();
             if (r.ContainsKey("emp")) d.Emp = r["emp"].AsInt32();
             if (r.ContainsKey("pushed")) d.Pushed = r["pushed"].AsInt32();
             if (r.ContainsKey("crowd")) d.Crowd = r["crowd"].AsInt32();

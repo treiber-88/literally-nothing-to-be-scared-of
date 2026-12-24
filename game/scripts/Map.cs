@@ -545,11 +545,42 @@ public static class Map
         "################################", // 25
     };
 
-    /// <summary>What there is of -24 so far.</summary>
+    /// <summary>-24.</summary>
     static readonly string[] Level24 =
     {
+        "##########nttttttttt############", //  0  the test hall: seven metres of it, and nothing of -23 over it
+        "########..ntttttttttD.vv########", //  1  the stair up to the control room at one end, the way on at the other
+        "########.#nttttttttt############", //  2
+        "########.###D###################", //  3  the way into the hall
+        "########.###.###################", //  4
+        "####..........................##", //  5
+        "####.###D######.####D#######.###", //  6
+        "####.#AAAAAAAA#.#SSSSSSSSS##.###", //  7
+        "####.#AAAAAAAA#.#SSSSSSSSS##.###", //  8
+        "####.#AAAAAAAA#.#SSSSSSSSS##.###", //  9
+        "####.#AAAAAAAA#.#SSSSSSSSS##.###", // 10
+        "####.##########.############.###", // 11
+        "####..........................##", // 12
+        "####.###D######.####D#######.###", // 13
+        "####.#MMMMMMMM#.#WWWWWWWWW##.###", // 14
+        "####.#MMMMMMMM#.#WWWWWWWWW##.###", // 15
+        "####.#MMMMMMMM#.#WWWWWWWWW##.###", // 16
+        "####.#MMMMMMMM#.#WWWWWWWWW##.###", // 17
+        "####.##########.############.###", // 18
+        "####..........................##", // 19
+        "########.######.############.###", // 20
+        "########.######.############.###", // 21
+        "########.######.############.###", // 22
+        "########.######.############.###", // 23
+        "######^^......................##", // 24  where the stair from -23 comes down
+        "################################", // 25
+    };
+
+    /// <summary>What there is of -25 so far.</summary>
+    static readonly string[] Level25 =
+    {
         "################################", //  0
-        "################################", //  1
+        "######################^^...#####", //  1
         "################################", //  2
         "################################", //  3
         "################################", //  4
@@ -572,12 +603,12 @@ public static class Map
         "################################", // 21
         "################################", // 22
         "################################", // 23
-        "######^^..######################", // 24
+        "################################", // 24
         "################################", // 25
     };
 
-    public static readonly string[][] Levels = { Level9, Level10, Level11, Level12a, Level12, Level13, Level14, Level15, Level16, Level17, Level18, Level19, Level19b, Level20, Level21, Level22, Level23, Level24 };
-    public static readonly string[] Names = { "LEVEL  \u22129", "LEVEL  \u221210", "LEVEL  \u221211", "LEVEL  \u221212  \u00b7  THE GALLERY", "LEVEL  \u221212", "LEVEL  \u221213  \u00b7  LABORATORY", "LEVEL  \u221214", "LEVEL  \u221215", "LEVEL  \u221216", "LEVEL  \u221217", "LEVEL  \u221218", "LEVEL  \u221219", "LEVEL  \u221219  \u00b7  THE CISTERN", "LEVEL  \u221220", "LEVEL  \u221221", "LEVEL  \u221222", "LEVEL  \u221223", "LEVEL  \u221224" };
+    public static readonly string[][] Levels = { Level9, Level10, Level11, Level12a, Level12, Level13, Level14, Level15, Level16, Level17, Level18, Level19, Level19b, Level20, Level21, Level22, Level23, Level24, Level25 };
+    public static readonly string[] Names = { "LEVEL  \u22129", "LEVEL  \u221210", "LEVEL  \u221211", "LEVEL  \u221212  \u00b7  THE GALLERY", "LEVEL  \u221212", "LEVEL  \u221213  \u00b7  LABORATORY", "LEVEL  \u221214", "LEVEL  \u221215", "LEVEL  \u221216", "LEVEL  \u221217", "LEVEL  \u221218", "LEVEL  \u221219", "LEVEL  \u221219  \u00b7  THE CISTERN", "LEVEL  \u221220", "LEVEL  \u221221", "LEVEL  \u221222", "LEVEL  \u221223", "LEVEL  \u221224", "LEVEL  \u221225" };
     public const int W = 32, H = 26;
     public static int LevelCount => Levels.Length;
 

@@ -767,7 +767,7 @@ public partial class TerminalView : Control
     public bool Lasers => Mode == 1;
     /// <summary>Which file it has open: 0 the door of -15, 1 lasers.cs on -17, 2 CRUC on -21, 3 the laptop and one of the doors of -22.</summary>
     public int Mode;
-    public const int DoorFile = 0, LaserFile = 1, CrucFile = 2, StaffFile = 3;
+    public const int DoorFile = 0, LaserFile = 1, CrucFile = 2, StaffFile = 3, PowerFile = 4, GridFile = 5;
     int Door => World.I.Linked;
     float _done = -1;
     int _marked = -1;
@@ -896,11 +896,25 @@ public partial class TerminalView : Control
             _keys.Text = "F5   save, and tell the door      \u00b7      F8   put the file back as it was" + (onLedge ? "      \u00b7      F9   unplug it and take it with you" : "") + "      \u00b7      Esc   step back";
             Source = World.I.EmpCode[Door] ?? Staff.Original(Door);
         }
+        else if (mode == PowerFile)
+        {
+            _name.Text = Tall.PowerFile + "      CRUC  \u00b7  plant control, level \u221224";
+            _keys.Text = "F5   save, and close the box on it      \u00b7      F8   put the file back as it was      \u00b7      Esc   step back";
+            Source = World.I.PowerCode;
+        }
+        else if (mode == GridFile)
+        {
+            _name.Text = Tall.GridFile + "      CRUC  \u00b7  the grid, test hall, level \u221224";
+            _keys.Text = "F5   save, and tell the grid      \u00b7      F8   put the file back as it was      \u00b7      Esc   step back";
+            Source = World.I.GridCode;
+        }
         _edit.Editable = true;
         _edit.ClearUndoHistory();
         _edit.SetCaretLine(0);
         _edit.SetCaretColumn(0);
-        if (mode == CrucFile) Say("> The box is closed. " + Lines(), Dim);
+        if (mode == PowerFile) Say("> The box is closed. " + TallLines(), Dim);
+        else if (mode == GridFile) Say(GridLine(), Dim);
+        else if (mode == CrucFile) Say("> The box is closed. " + Lines(), Dim);
         else if (mode == StaffFile) Say((World.I.Emp & (1 << Door)) != 0 ? $"> Door {Door + 1} is not checking. It opens for anyone, and for anything." : $"> Door {Door + 1} is checking. It is shut.", Dim);
         else if (lasers) Say($"> Service running. StopAtEnd is {(World.I.LaserStops ? "true: a barrier that is sent stops at the far end" : "false: a barrier that is sent comes back")}.", Dim);
         else Say(World.I.CodesOpen[Code.Script] ? "> The door is open. The file can still be read." : "> Ready. The door is waiting to be asked.", Dim);
@@ -920,7 +934,7 @@ public partial class TerminalView : Control
     public void Restore()
     {
         if (_done > 0) return;
-        Source = Mode == CrucFile ? Cruc.Original : Mode == StaffFile ? Staff.Original(Door) : Lasers ? LaserScript.Original : DoorScript.Original;
+        Source = Mode == PowerFile ? Tall.PowerOriginal : Mode == GridFile ? Tall.GridOriginal : Mode == CrucFile ? Cruc.Original : Mode == StaffFile ? Staff.Original(Door) : Lasers ? LaserScript.Original : DoorScript.Original;
         Say(Mode != DoorFile ? "> The file is as it was. It has not been saved: F5." : "> The file is as he left it.", Dim);
         Sfx.Flat("key_beep", -12f, 0.8f);
     }
@@ -930,6 +944,32 @@ public partial class TerminalView : Control
     {
         if (_done > 0) return;
         Unmark();
+        if (Mode == PowerFile)
+        {
+            var c = Tall.AskPower(_edit.Text);
+            if (!c.Ran)
+            {
+                Wrong(Tall.PowerFile, c.Line, c.Message);
+                return;
+            }
+            Game.Main.SetPower(_edit.Text);
+            Say("> Saved. The box closes on it.\n> " + TallLines(), new Color(0.8f, 1f, 0.85f));
+            Sfx.Flat("breaker", -6f);
+            return;
+        }
+        if (Mode == GridFile)
+        {
+            var g = Tall.AskGrid(_edit.Text);
+            if (!g.Ran)
+            {
+                Wrong(Tall.GridFile, g.Line, g.Message);
+                return;
+            }
+            Game.Main.SetGrid(_edit.Text);
+            Say("> Saved.\n" + GridLine(), new Color(0.8f, 1f, 0.85f));
+            Sfx.Flat("key_beep", -8f, 1.5f);
+            return;
+        }
         if (Mode == CrucFile)
         {
             var c = Cruc.Ask(_edit.Text);
@@ -989,6 +1029,21 @@ public partial class TerminalView : Control
         if (World.I.CodesOpen[Code.Script]) return;
         _edit.Editable = false;
         _done = 1.3f;
+    }
+
+    /// <summary>The same for the box on -24. The button is not held or let go: it has enough or it has not.</summary>
+    static string TallLines()
+    {
+        var f = World.I.TallFeeds;
+        string Held(int i) => $"{Tall.Names[i]} {f[i]} A, {(f[i] >= Tall.Hold ? "HOLDING" : "let go")}";
+        return Held(Tall.Lamps) + "      " + Held(Tall.Fans) + $"\n> {Tall.Names[Tall.Button]} {f[Tall.Button]} A, {(World.I.ButtonLive ? "LIVE" : $"DEAD: it wants {Tall.ButtonNeeds}")}";
+    }
+
+    static string GridLine()
+    {
+        var w = World.I;
+        string doing = !w.GridDown ? "The button will send it down" : w.GridMoving ? "It is on its way" : "It has been sent down";
+        return $"> The grid is {Mathf.RoundToInt(w.GridH)} cm above the floor. {doing}, to stop at {w.GridStop}.";
     }
 
     /// <summary>What CRUC is giving each line, and whether that is enough to hold it.</summary>
