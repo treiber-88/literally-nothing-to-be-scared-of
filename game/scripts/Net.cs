@@ -101,7 +101,7 @@ public partial class Net : Node
         RpcId(id, nameof(Welcome), new Godot.Collections.Array<int>(World.I.Taken), doors, SaveGame.SpawnsTo(World.I.Dropped.Values),
             new Godot.Collections.Array<int>(World.I.TurretHp.SelectMany(kv => new[] { kv.Key, kv.Value })), World.I.BreakerMask, World.I.Valve, World.I.Water,
             (World.I.CodesOpen[0] ? 1 : 0) | (World.I.CodesOpen[1] ? 2 : 0) | (World.I.Sealed ? 4 : 0) | (World.I.CodesOpen[2] ? 8 : 0) | (World.I.Punched ? 16 : 0) | (World.I.GuardDead ? 32 : 0) | (World.I.CodesOpen[Code.Script] ? 64 : 0) | (World.I.CodesOpen[Code.Slide] ? 128 : 0) | (Wiring.Code << 8), World.I.Lines, World.I.Fire, World.I.Pool, 1 + _seats++ % MostGuests);
-        RpcId(id, nameof(Deeper), World.I.CrucCode, World.I.Emp, World.I.EmpCode[0] ?? "", World.I.EmpCode[1] ?? "", World.I.EmpCode[2] ?? "", World.I.LaptopAt, World.I.Linked, World.I.Wave);
+        RpcId(id, nameof(Deeper), World.I.CrucCode, World.I.Emp | (World.I.Pushed << 8), World.I.EmpCode[0] ?? "", World.I.EmpCode[1] ?? "", World.I.EmpCode[2] ?? "", World.I.LaptopAt, World.I.Linked, World.I.Wave);
         RpcId(id, nameof(Below), World.I.Drain2, World.I.Water2, World.I.Sweeps[0], World.I.Sweeps[1], World.I.LaserCode, World.I.Signed);
         Game.Hud?.Flash("Someone else is in the building now.");
     }
@@ -127,7 +127,8 @@ public partial class Net : Node
     {
         if (World.I == null) return;
         World.I.SetCruc(cruc);
-        World.I.Emp = emp;
+        World.I.Emp = emp & 7;
+        World.I.Pushed = (emp >> 8) & emp & 7;
         World.I.EmpCode[0] = emp0.Length > 0 ? emp0 : null;
         World.I.EmpCode[1] = emp1.Length > 0 ? emp1 : null;
         World.I.EmpCode[2] = emp2.Length > 0 ? emp2 : null;
@@ -156,6 +157,17 @@ public partial class Net : Node
     void StaffSet(int door, bool open, string code)
     {
         if (World.I != null && door >= 0 && door < Staff.Count && code.Length < 20000) World.I.SetStaff(door, open, code);
+    }
+
+    public void SendStaffPush(int door, bool shut)
+    {
+        if (PeerCount > 0) Rpc(nameof(StaffPushed), door, shut);
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void StaffPushed(int door, bool shut)
+    {
+        if (World.I != null && door >= 0 && door < Staff.Count) World.I.PushStaff(door, shut);
     }
 
     public void SendStaffReset()

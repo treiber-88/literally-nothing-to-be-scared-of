@@ -151,7 +151,8 @@ $@"// {FileName(door)}
 // here is an employee.
 //
 // Tell it that it need not check and it swings open
-// for anyone. And for anything. And it stays open.
+// for anyone. And for anything. Push it shut by hand
+// and it opens again for the next thing to walk up.
 //
 // MustBeEmployee=true=safe
 
@@ -199,8 +200,11 @@ public partial class PowerDoor : Node3D, IInteractable
 
     bool StaffDoor => Index >= Gates.FirstStaff;
     bool Open => World.I.GateOpen(Index);
+    /// <summary>Is the lock holding it? (A door on -22 that is not checking can be shut, but it is not locked.)</summary>
+    bool Held => StaffDoor ? !World.I.Unchecked(Index - Gates.FirstStaff) : !Open;
+    bool _wasHeld;
 
-    public string Prompt => World.I == null || Open ? "" : "Try the door";
+    public string Prompt => World.I == null ? "" : Held ? "Try the door" : !StaffDoor ? "" : Open ? "Shut the door" : "Open the door";
 
     public override void _Ready()
     {
@@ -235,9 +239,10 @@ public partial class PowerDoor : Node3D, IInteractable
         body.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(1.0f, 2.1f, 0.09f) }, Position = new Vector3(0.5f, 1.05f, 0) });
         _pivot.AddChild(body);
         _wasOpen = Open;
+        _wasHeld = Held;
         _angle = _wasOpen ? 1.7f : 0;
         _pivot.Rotation = new Vector3(0, _angle, 0);
-        Show(!_wasOpen);
+        Show(_wasHeld);
     }
 
     void Show(bool held)
@@ -256,9 +261,9 @@ public partial class PowerDoor : Node3D, IInteractable
         if (open != _wasOpen)
         {
             _wasOpen = open;
-            Show(!open);
             Sfx.At(GlobalPosition + Vector3.Up * 1.2f, open ? "key_open" : "latch", open ? 2f : 4f, open ? 1f : 0.7f, 12f);
         }
+        if (Held != _wasHeld) Show(_wasHeld = !_wasHeld);
         float to = open ? 1.7f : 0;
         if (_angle == to) return;
         _angle = Mathf.MoveToward(_angle, to, (float)delta * (open ? 1.1f : 2.6f));
@@ -268,6 +273,12 @@ public partial class PowerDoor : Node3D, IInteractable
 
     public void Interact(Player player)
     {
+        if (!Held)
+        {
+            // not locked: it can be pushed shut, and pulled open again. It will not stay shut for anything that walks up to it.
+            if (StaffDoor) Game.Main.PushStaff(Index - Gates.FirstStaff, Open);
+            return;
+        }
         Sfx.At(GlobalPosition + Vector3.Up * 1.1f, "latch", -6f, 0.8f);
         Game.Hud.Flash(StaffDoor ? "It does not move. EMPLOYEES ONLY (NO EXCEPTIONS)." : "It does not move. The lock hums: something is feeding it.");
     }
@@ -475,6 +486,8 @@ public partial class World
     public readonly int[] Feeds = (int[])Cruc.Found.Clone();
     /// <summary>-22: which of the three doors have been told not to check (a bit each), and each door's file (null: as found).</summary>
     public int Emp;
+    /// <summary>And which of those somebody has pushed shut by hand. They are not locked: they open again for whatever walks up.</summary>
+    public int Pushed;
     public readonly string[] EmpCode = new string[Staff.Count];
     /// <summary>Which ledge the laptop is on (-1: somebody has it, or it is lying about), and which door it last talked to.</summary>
     public int LaptopAt, Linked;
@@ -483,7 +496,37 @@ public partial class World
     readonly List<Walker> _wave = new();
     AudioStreamPlayer _alarm;
 
-    public bool GateOpen(int gate) => gate < Gates.FirstStaff ? Feeds[Gates.LineOf(gate)] < Cruc.Hold : (Emp & (1 << (gate - Gates.FirstStaff))) != 0;
+    public bool GateOpen(int gate) => gate < Gates.FirstStaff ? Feeds[Gates.LineOf(gate)] < Cruc.Hold : (Emp & ~Pushed & (1 << (gate - Gates.FirstStaff))) != 0;
+
+    /// <summary>Has this door on -22 been told not to check? Open or pushed shut, it is not locked.</summary>
+    public bool Unchecked(int door) => (Emp & (1 << door)) != 0;
+
+    /// <summary>Would the door in this doorway open for a walker that came up to it?</summary>
+    public bool OpensForAnything(Vector3I key) => Array.IndexOf(Staff.Doors, key) is int d and >= 0 && Unchecked(d);
+
+    /// <summary>A hand on one of those doors: pushed shut, or pulled open again. Only a door that is not checking moves.</summary>
+    public void PushStaff(int door, bool shut)
+    {
+        if (!Unchecked(door)) return;
+        Pushed = shut ? Pushed | (1 << door) : Pushed & ~(1 << door);
+    }
+
+    /// <summary>A door that is not checking swings open for anything on legs that comes up to it.</summary>
+    void OpenForWalkers()
+    {
+        if (Pushed == 0) return;
+        for (int d = 0; d < Staff.Count; d++)
+        {
+            if ((Pushed & (1 << d)) == 0) continue;
+            var at = Map.Center(Staff.Doors[d].X, Staff.Doors[d].Y, Staff.Doors[d].Z);
+            foreach (var w in Walker.All)
+                if (w.Alive && Mathf.Abs(w.GlobalPosition.Y - at.Y) < 2.5f && new Vector2(w.GlobalPosition.X - at.X, w.GlobalPosition.Z - at.Z).Length() < 3.4f)
+                {
+                    Game.Main.PushStaff(d, false);
+                    break;
+                }
+        }
+    }
 
     /// <summary>False: the box would not close on that file, and nothing has changed.</summary>
     public bool SetCruc(string code)
@@ -501,6 +544,7 @@ public partial class World
         bool was = (Emp & (1 << door)) != 0;
         EmpCode[door] = code == Staff.Original(door) ? null : code;
         Emp = open ? Emp | (1 << door) : Emp & ~(1 << door);
+        Pushed &= ~(1 << door);
         if (door == 0 && open && !was && Wave < 0) Wave = Staff.Minute;
     }
 
@@ -515,7 +559,7 @@ public partial class World
             }
         _wave.Clear();
         Wave = -1;
-        Emp = 0;
+        Emp = Pushed = 0;
         for (int i = 0; i < Staff.Count; i++) EmpCode[i] = null;
     }
 
@@ -534,6 +578,7 @@ public partial class World
 
     void RunWave(float dt)
     {
+        OpenForWalkers();
         bool sounding = Wave > 0 && Player.I != null && Map.LevelOf(Player.I.GlobalPosition.Y) == Staff.Level && Game.State != GameState.Menu;
         if (sounding && _alarm == null)
         {

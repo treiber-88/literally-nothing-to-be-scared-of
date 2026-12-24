@@ -1361,12 +1361,18 @@ def make_below():
             click = hp(r.standard_normal(m), 1800) * np.exp(-t2 / 0.004) * 2.2
             x[int(at * SR):] += (ring + click) * gain * np.minimum(t2 / 0.0006, 1)
         strike(0.0, 1.0 * hard, 1.0)
-        strike(0.048 + 0.01 * i, 0.62 * hard, 1.31)                 # the spur, a moment after the toes
-        for k in range(5):                                           # and what is loose, rattling itself still
-            strike(0.10 + 0.034 * k + 0.006 * r.standard_normal(), 0.30 * hard * 0.62 ** k, 1.7 + 0.25 * r.standard_normal())
-        weight = np.sin(2 * np.pi * (55 + 50 * np.exp(-tm / 0.02)) * tm) * np.exp(-tm / 0.05) * 0.9
-        hiss = hp(r.standard_normal(n), 3000) * np.exp(-np.maximum(tm - 0.07, 0) / 0.08) * np.minimum(tm / 0.07, 1) * 0.10
-        write(f"walker_step_{i + 1}", wet(x * 0.5 + weight + hiss, IR_HALL, 0.25, 0.8), 0.9)
+        strike(0.05 + 0.01 * i, 0.5 * hard, 1.31)                   # the spur, a moment after the toes
+        # the iron is heard through the weight on it: muffled, and well under the thump
+        plate = lp(x, 900) * 0.10
+        # the thump: a great deal of weight put down on a concrete floor, and the floor answering low
+        f = f0 * (46 + 70 * np.exp(-tm / 0.018))
+        weight = np.sin(2 * np.pi * np.cumsum(f) / SR) * np.exp(-tm / 0.11) * np.minimum(tm / 0.002, 1)
+        floor = sum(a * np.sin(2 * np.pi * ff * f0 * tm + r.uniform(0, 6.28)) * np.exp(-tm / d)
+                    for ff, d, a in ((38, 0.16, 0.5), (71, 0.10, 0.45), (112, 0.06, 0.3), (163, 0.04, 0.2)))
+        knock = lp(r.standard_normal(n), 520, 2) * np.exp(-tm / 0.03) * 3.2     # the dull slap of the sole
+        grit = bp(r.standard_normal(n), 400, 1400) * np.exp(-tm / 0.025) * 0.5
+        body = (weight * 1.2 + floor + knock) * hard + grit + plate
+        write(f"walker_step_{i + 1}", wet(body, IR_HALL, 0.18, 0.7), 0.9)
     # the carriage: a motor, and iron wheels on a rail that has not been oiled. A loop.
     n = int(3.0 * SR)
     tt = np.arange(n) / SR

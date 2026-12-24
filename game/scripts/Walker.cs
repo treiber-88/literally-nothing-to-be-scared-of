@@ -217,7 +217,7 @@ public partial class Walker : CharacterBody3D
         var key = new Vector3I(c.X, c.Y, _level);
         if (Array.IndexOf(Twenty.Tripods, key) >= 0 || Array.IndexOf(Twenty.Columns, key) >= 0 || Array.IndexOf(Under.Tripods, key) >= 0 || Array.IndexOf(Under.Columns, key) >= 0) return false;
         if (_avoid.Contains(c)) return false;
-        return ch != 'D' || World.I.DoorOpen(key);
+        return ch != 'D' || World.I.DoorOpen(key) || World.I.OpensForAnything(key);
     }
 
     /// <summary>The shortest way from where it stands to that cell, by cells that are open to it. False: there is none.</summary>

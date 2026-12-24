@@ -161,7 +161,7 @@ public partial class LaserRun : Node3D
         _carriage.GlobalPosition = at;
         bool here = Mathf.Abs(player.GlobalPosition.Y - at.Y) < 5.5f;
         Visible = here;
-        bool moving = world.Sweeps[Index] >= 0 && !(Game.State == GameState.Paused && Game.Main.Net.PeerCount == 0);
+        bool moving = world.Sweeps[Index] >= 0 && !world.Stopped(Index) && !(Game.State == GameState.Paused && Game.Main.Net.PeerCount == 0);
         if (here && !_hum.Playing) _hum.Play();
         else if (!here && _hum.Playing) _hum.Stop();
         if (here && moving && !_motor.Playing) _motor.Play();
@@ -256,28 +256,38 @@ public partial class World
 }
 
 /// <summary>
-/// The file on the laser backend. The carriages ask it one thing, Speed(), and go at whatever it answers:
-/// centimetres a second. It is read by the same machine as the file that holds the door on -15.
+/// The file on the laser backend, in CRUC. The carriages ask it two things: StopsAtEnd(), whether to stand at the
+/// far end of the hall or turn and come back, and Speed(), in centimetres a second. It is read by the same machine as the file that holds the door on -15.
 /// </summary>
 public static class LaserScript
 {
-    public const string FileName = "lasers.cs";
+    public const string FileName = "lasers.cruc";
     public const int Default = 110, Slowest = 5, Fastest = 400;
 
     public const string Original =
-@"// lasers.cs
+@"// lasers.cruc
+// CRUC: Contemplative Recognisable Usable Code.
 // Travelling barriers, levels -18 and -20.     Plant control
 //
-// Both carriages ask this file for Speed() and travel at
-// what it answers, in centimetres a second. They go the
-// length of the hall and come back.
+// Both carriages go by this file. A barrier that is sent
+// runs the length of its hall. What it does when it gets
+// to the far end is StopAtEnd: false, and it turns and
+// comes straight back to its door. True, and it stops
+// there and stands until it is told otherwise.
 //
-// DO NOT SLOW THEM DOWN. As they are, nobody can start
-// them here and be at the door on -20 before they are home
-// again. That is what they are for.
+// LEAVE IT FALSE. As they are, nobody can start them here
+// and be at the door on -20 before they are home again.
+// That is what they are for.
 
 class Lasers
 {
+    bool StopAtEnd=false;
+
+    bool StopsAtEnd()
+    {
+        return StopAtEnd;
+    }
+
     const int Fastest = 400;     // the rails will not take more
     int slowest = 100;           // and they are not to crawl. See above.
     int speed = 110;             // centimetres a second, both levels
@@ -298,7 +308,7 @@ class Lasers
 ";
 
     /// <summary>Ran: the file made sense and Speed() gave a number the motors can use. Answer is what it said; Speed is what they will do.</summary>
-    public readonly record struct Verdict(bool Ran, int Speed, int Answer, int Line, string Message);
+    public readonly record struct Verdict(bool Ran, int Speed, int Answer, int Line, string Message, bool Stops = false);
 
     public static Verdict Ask(string source)
     {
@@ -306,7 +316,9 @@ class Lasers
         if (!a.Ran) return new Verdict(false, Default, 0, a.Line, a.Message);
         int n = (int)a.Value;
         if (n <= 0) return new Verdict(false, Default, n, 0, $"Speed() answers {n}. A carriage cannot be sent at nothing, or backwards. The service will not start.");
-        return new Verdict(true, Mathf.Clamp(n, Slowest, Fastest), n, 0, "");
+        var s = DoorScript.AskFor(source, "StopsAtEnd", "bool");
+        if (!s.Ran) return new Verdict(false, Default, 0, s.Line, s.Message);
+        return new Verdict(true, Mathf.Clamp(n, Slowest, Fastest), n, 0, "", (bool)s.Value);
     }
 }
 
@@ -498,7 +510,7 @@ public partial class StationView : Control
     void Send(int i)
     {
         bool went = Game.Main.SendBeams(i, true);
-        _said = went ? $"SENT: BARRIER \u2212{Sweep.Floors[i]}" : $"BARRIER \u2212{Sweep.Floors[i]} IS ALREADY OUT. IT CANNOT BE SENT AGAIN UNTIL IT IS HOME.";
+        _said = went ? $"SENT: BARRIER \u2212{Sweep.Floors[i]}" : World.I.Stopped(i) ? $"BARRIER \u2212{Sweep.Floors[i]} IS STANDING AT THE FAR END OF ITS HALL. THE BACKEND IS HOLDING IT THERE." : $"BARRIER \u2212{Sweep.Floors[i]} IS ALREADY OUT. IT CANNOT BE SENT AGAIN UNTIL IT IS HOME.";
         _saidColour = went ? Amber : Red;
     }
 
@@ -552,7 +564,7 @@ public partial class StationView : Control
                 bool away = s >= 0, back = away && s > length;
                 float gone = !away ? 0 : back ? 2 * length - s : s;
                 DrawString(_mono, new Vector2(left, y), $"[{i + 1}]  BARRIER, LEVEL \u2212{Sweep.Floors[i]}", HorizontalAlignment.Left, -1, px, Pale);
-                string state = !away ? "HOME, across the door" : back ? $"COMING BACK   {gone:0} m from the door" : $"GOING OUT   {gone:0} m from the door";
+                string state = !away ? "HOME, across the door" : world.Stopped(i) ? $"STOPPED at the far end   {gone:0} m from the door" : back ? $"COMING BACK   {gone:0} m from the door" : $"GOING OUT   {gone:0} m from the door";
                 DrawString(_mono, new Vector2(left + size.X * 0.30f, y), state, HorizontalAlignment.Left, -1, px, away ? Amber : Blue);
                 // the hall, end to end: the door is on the right
                 var track = new Rect2(left, y + size.Y * 0.03f, glass.Size.X - size.X * 0.044f, size.Y * 0.03f);
@@ -568,12 +580,12 @@ public partial class StationView : Control
                 DrawString(_mono, new Vector2(track.Position.X, track.End.Y + px * 1.9f), "door", HorizontalAlignment.Right, track.Size.X, (int)(px * 0.8f), Dim);
             }
             DrawString(_mono, new Vector2(left, top + size.Y * 0.70f), _said, HorizontalAlignment.Left, -1, px, _saidColour);
-            DrawString(_mono, new Vector2(left, top + size.Y * 0.745f), "A barrier that is sent goes to the far end of its hall and comes back. It does not wait.", HorizontalAlignment.Left, -1, (int)(px * 0.85f), Dim);
+            DrawString(_mono, new Vector2(left, top + size.Y * 0.745f), world.LaserStops ? "A barrier that is sent goes to the far end of its hall and stops there. The backend says so." : "A barrier that is sent goes to the far end of its hall and comes back. It does not wait.", HorizontalAlignment.Left, -1, (int)(px * 0.85f), Dim);
             keys = "1   send the barrier on \u221218      \u00b7      2   send the barrier on \u221220      \u00b7      Esc   step back";
         }
         else if (Current == Stations.Backend)
         {
-            DrawString(_mono, new Vector2(left, top + size.Y * 0.11f), "lasers.cs is open in the editor.", HorizontalAlignment.Left, -1, px, Pale);
+            DrawString(_mono, new Vector2(left, top + size.Y * 0.11f), LaserScript.FileName + " is open in the editor.", HorizontalAlignment.Left, -1, px, Pale);
         }
         else
         {

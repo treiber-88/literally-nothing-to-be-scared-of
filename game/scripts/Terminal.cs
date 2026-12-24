@@ -901,8 +901,8 @@ public partial class TerminalView : Control
         _edit.SetCaretLine(0);
         _edit.SetCaretColumn(0);
         if (mode == CrucFile) Say("> The box is closed. " + Lines(), Dim);
-        else if (mode == StaffFile) Say((World.I.Emp & (1 << Door)) != 0 ? $"> Door {Door + 1} is not checking. It is standing open." : $"> Door {Door + 1} is checking. It is shut.", Dim);
-        else if (lasers) Say($"> Service running. Both barriers travel at {World.I.LaserSpeed} cm/s.", Dim);
+        else if (mode == StaffFile) Say((World.I.Emp & (1 << Door)) != 0 ? $"> Door {Door + 1} is not checking. It opens for anyone, and for anything." : $"> Door {Door + 1} is checking. It is shut.", Dim);
+        else if (lasers) Say($"> Service running. StopAtEnd is {(World.I.LaserStops ? "true: a barrier that is sent stops at the far end" : "false: a barrier that is sent comes back")}.", Dim);
         else Say(World.I.CodesOpen[Code.Script] ? "> The door is open. The file can still be read." : "> Ready. The door is waiting to be asked.", Dim);
         Visible = true;
         _edit.GrabFocus();
@@ -966,7 +966,8 @@ public partial class TerminalView : Control
             }
             Game.Main.SetLaserCode(_edit.Text);
             string held = a.Speed != a.Answer ? $" The motors will not do that: they are held to {a.Speed}." : "";
-            Say($"> Saved. Service restarted.\n> Speed() answers {a.Answer}.{held} Both barriers now travel at {a.Speed} cm/s.", new Color(0.8f, 1f, 0.85f));
+            string end = a.Stops ? "StopAtEnd is true. A barrier that is sent now stops at the far end of its hall, and stands there." : "StopAtEnd is false. A barrier that is sent turns at the far end and comes back.";
+            Say($"> Saved. Service restarted.\n> {end}\n> Speed() answers {a.Answer}.{held} Both barriers travel at {a.Speed} cm/s.", new Color(0.8f, 1f, 0.85f));
             Sfx.Flat("key_beep", -8f, 1.5f);
             return;
         }

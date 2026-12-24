@@ -152,6 +152,10 @@ public partial class World : Node3D
     /// <summary>The file on the laser backend in the computer room of -17, and the speed it gives, in centimetres a second.</summary>
     public string LaserCode = LaserScript.Original;
     public int LaserSpeed = LaserScript.Default;
+    /// <summary>What that file says a barrier does at the far end of its hall: stands there (true), or turns and comes back.</summary>
+    public bool LaserStops;
+    /// <summary>Is this barrier standing at the far end, held there by the file?</summary>
+    public bool Stopped(int i) => LaserStops && Sweeps[i] >= Sweep.Length(i) && Sweeps[i] <= Sweep.Length(i) + 0.001f;
     /// <summary>The workstations of -17 that somebody has given the right password to: one bit each.</summary>
     public int Signed;
 
@@ -160,6 +164,7 @@ public partial class World : Node3D
         LaserCode = code ?? LaserScript.Original;
         var v = LaserScript.Ask(LaserCode);
         LaserSpeed = v.Ran ? v.Speed : LaserScript.Default;
+        LaserStops = v.Ran && v.Stops;
     }
 
     public void SetDrain(bool open, bool effects)
@@ -527,7 +532,15 @@ public partial class World : Node3D
         for (int i = 0; i < Sweep.Count; i++)
         {
             if (Sweeps[i] < 0) continue;
+            float was = Sweeps[i], end = Sweep.Length(i);
             Sweeps[i] += LaserSpeed * 0.01f * Sweep.Gear[i] * (float)delta;
+            // told to stop at the end, it stands there for as long as the file goes on saying so
+            if (LaserStops && was <= end && Sweeps[i] >= end)
+            {
+                if (was < end) LaserRun.Home(i);
+                Sweeps[i] = end;
+                continue;
+            }
             if (Sweeps[i] >= 2 * Sweep.Length(i))
             {
                 Sweeps[i] = -1;

@@ -244,6 +244,7 @@ public partial class Main : Node3D
             if (data.LaserCode != null) _world.SetLaserCode(data.LaserCode);
             if (data.CrucCode != null) _world.SetCruc(data.CrucCode);
             _world.Emp = data.Emp;
+            _world.Pushed = data.Pushed & data.Emp;
             for (int i = 0; i < Staff.Count; i++) _world.EmpCode[i] = data.EmpCode[i];
             _world.LaptopAt = data.LaptopAt;
             _world.Linked = Mathf.Clamp(data.Linked, 0, Staff.Count - 1);
@@ -406,6 +407,7 @@ public partial class Main : Node3D
         d.LaserCode = _world.LaserCode == LaserScript.Original ? null : _world.LaserCode;
         d.CrucCode = _world.CrucCode == Cruc.Original ? null : _world.CrucCode;
         d.Emp = _world.Emp;
+        d.Pushed = _world.Pushed;
         for (int i = 0; i < Staff.Count; i++) d.EmpCode[i] = _world.EmpCode[i];
         d.LaptopAt = _world.LaptopAt;
         d.Linked = _world.Linked;
@@ -984,6 +986,14 @@ public partial class Main : Node3D
         _world.SetStaff(door, open, code);
         Net.SendStaff(door, open, code);
         if (!sounding && _world.Wave > 0) _hud.Flash("Every horn on the level goes off at once.");
+    }
+
+    /// <summary>A door on -22 that is not checking: pushed shut by hand, or opened again (by a hand, or for a walker).</summary>
+    public void PushStaff(int door, bool shut)
+    {
+        if (!_world.Unchecked(door)) return;
+        _world.PushStaff(door, shut);
+        Net.SendStaffPush(door, shut);
     }
 
     /// <summary>The hand wheel in the plant room of -19.</summary>
@@ -2044,6 +2054,16 @@ public partial class Main : Node3D
         }
         int outside = Walker.All.Where(w => w.Hunter).Count(w => Map.CellOf(w.GlobalPosition).X >= 23 && Map.CellOf(w.GlobalPosition).Y < 10);
         GD.Print($"WAVE TEST: {(outside == 12 ? "all twelve are stood outside the shut door" : "FAILED")}  outside={outside}");
+        // the door told not to check, and pushed shut by hand: it is not locked, and it opens for them
+        _world.SetStaff(0, true, Staff.Original(0).Replace("MustBeEmployee=true;", "MustBeEmployee=false;"));
+        bool swung = _world.DoorOpen(Staff.Doors[0]);
+        PushStaff(0, true);
+        bool pushed = !_world.DoorOpen(Staff.Doors[0]);
+        await Until(() => _world.DoorOpen(Staff.Doors[0]), 5);
+        bool reopened = _world.DoorOpen(Staff.Doors[0]);
+        await Until(() => Walker.All.Any(w => w.Hunter && Map.CellOf(w.GlobalPosition).Y > 10), 20);
+        int inside = Walker.All.Count(w => w.Hunter && Map.CellOf(w.GlobalPosition).Y > 10);
+        GD.Print($"WAVE TEST: {(swung && pushed && reopened && inside > 0 ? "a door that is not checking can be pushed shut, and opens again for the walkers, who come through" : "FAILED")}  swung={swung} pushed={pushed} reopened={reopened} inside={inside}");
     }
 
     /// <summary>Levels -21 to -23: CRUC and what it feeds, the laptop and its three doors, and the twelve that come if the first is left open.</summary>
@@ -2223,6 +2243,18 @@ public partial class Main : Node3D
         var fast = LaserScript.Ask(o.Replace("speed = 110", "speed = 900"));
         bool file = asFound.Ran && asFound.Speed == 110 && speedOnly.Ran && speedOnly.Speed == 100 && both.Ran && both.Speed == 60 && !nought.Ran && !broken.Ran && broken.Line > 0 && fast.Speed == 400;
         GD.Print($"BELOW TEST: {(file ? "lasers.cs answers 110 as found, holds a slower speed to its floor, and gives way when the floor is moved too" : "FAILED")}  found={asFound.Speed} speedOnly={speedOnly.Speed} both={both.Speed} nought={nought.Ran} broken={broken.Ran}@{broken.Line} fast={fast.Speed}");
+        // StopAtEnd: true, and a barrier that is sent stands at the far end; false again, and it comes home
+        var stopFile = LaserScript.Ask(o.Replace("StopAtEnd=false", "StopAtEnd=true"));
+        _world.SetLaserCode(o.Replace("StopAtEnd=false", "StopAtEnd=true"));
+        _world.StartSweep(0, false);
+        _world.Sweeps[0] = Sweep.Length(0) - 1f;
+        await Until(() => false, 3);
+        bool stood = _world.Stopped(0) && Mathf.Abs(Sweep.X(0, _world.Sweeps[0]) - Sweep.FarX(0)) < 0.01f;
+        _world.SetLaserCode(o);
+        await Until(() => false, 1.5);
+        bool cameBack = !_world.Stopped(0) && _world.Sweeps[0] > Sweep.Length(0) + 0.5f;
+        _world.Sweeps[0] = -1;
+        GD.Print($"BELOW TEST: {(!asFound.Stops && stopFile.Ran && stopFile.Stops && stood && cameBack ? "StopAtEnd=true stops a sent barrier at the far end of its hall, and false brings it home" : "FAILED")}  found={asFound.Stops} file={stopFile.Stops} stood={stood} cameBack={cameBack}");
 
         // ---- the desks
         Go(12 * C, 17 * C + 0.35f, 0, -18, Seventeen.Level, false);

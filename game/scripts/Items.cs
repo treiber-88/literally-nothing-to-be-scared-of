@@ -74,7 +74,7 @@ public static class Items
         Add(new ItemDef
         {
             Id = "laptop", Name = "Laptop computer", Mesh = "laptop", Metal = true,
-            Description = "A black Acer, the kind that folds and goes under an arm, running Windows 11. It has one program open and has never been asked to open another. It talks to a door.",
+            Description = "A black laptop, the kind that folds and goes under an arm. It has one program open and has never been asked to open another. It talks to a door.",
             RestLift = 0.002f, HeldRot = new Vector3(18, 200, 0), HeldScale = 0.9f,
         });
         Add(new ItemDef
@@ -220,12 +220,12 @@ public static class Items
                 new BookSpread
                 {
                     Left = "WHAT THEY ARE FOR, AND THE WORD EACH WANTS.\n\n02   LASER CONTROL\n       left signed in. Nobody will sign it out now.\n\n03   CAMERAS\n       watching\n\n06   DEFENCE STATUS\n       ceiling\n\n10   PUMPS AND DRAINS\n       wetfeet\n\n12   LASER BACKEND\n       ramesh\n\n14   LIFT\n       updown\n\nThe other eleven were people's own, and people took their words with them.",
-                    Right = "THE TRAVELLING BARRIERS.\n\nThere are two: one across the way down from \u221218, one across the way down from \u221220. Both are sent from desk 02, and from nowhere else. Press 1 for the upper, 2 for the lower.\n\nA barrier that is sent runs the whole length of its hall, turns, and runs back. It does not wait at the far end. The door behind it can be reached only while it is away.\n\nFrom desk 02 to the door on \u221218 is a hard run and can just be done. From desk 02 to the door on \u221220 cannot be done at all, by anybody, at the speed they are set to. That was the idea of whoever set it.",
+                    Right = "THE TRAVELLING BARRIERS.\n\nThere are two: one across the way down from \u221218, one across the way down from \u221220. Both are sent from desk 02, and from nowhere else. Press 1 for the upper, 2 for the lower.\n\nA barrier that is sent runs the whole length of its hall, turns, and runs back. As it is set, it does not wait at the far end. The door behind it can be reached only while it is away.\n\nFrom desk 02 to the door on \u221218 is a hard run and can just be done. From desk 02 to the door on \u221220 cannot be done at all, by anybody, while they come straight back. That was the idea of whoever set it.",
                 },
                 new BookSpread
                 {
-                    Left = "DESK 12.\n\nControl only sends them. How FAST they go is not decided at desk 02. It is decided by a file on desk 12, the backend, and the file is called lasers.cs.\n\nThe carriages ask that file one question, Speed(), and travel at whatever number it answers: centimetres in a second. A smaller number is a slower barrier, and a slower barrier is a longer time away from its door.\n\nThe number is written near the top. But read Speed() before you change it, because the file will not simply take your word. It has a floor under it that it will not go below, and the floor is a number too.",
-                    Right = "When you have changed it, F5 saves the file and starts the service again, and it tells you what the barriers will now do. If it tells you the same speed as before, the file has overruled you. Read it again.\n\nBoth barriers go by the one file.\n\nSomewhere near ninety, or under it, is slow enough for \u221220. Much slower does no harm but the waiting. Nought it will not have.\n\nThen go back to desk 02, send it, and go. You will still have to run.\n\n[i]I changed it once, to see. Then I changed it back, and I have thought about that every day since.[/i]",
+                    Left = "DESK 12.\n\nControl only sends them. What they DO when they get to the far end is not decided at desk 02. It is decided by a file on desk 12, the backend, and the file is called lasers.cruc.\n\nIt is not written in what the door upstairs was written in. It is CRUC, the plant's own: contemplative, recognisable, usable. It reads much the same.\n\nNear the top is one line:\n\n       StopAtEnd=false\n\nFalse, and a barrier turns at the end of its hall and comes back to its door. True, and it stops at the end and stands there.",
+                    Right = "When you have changed it, F5 saves the file and starts the service again, and it tells you what the barriers will now do.\n\nBoth barriers go by the one file.\n\nThen go back to desk 02 and send it. It will go to the far end of its hall and stay there, and the door is yours for as long as the file says true. There is no need to run.\n\nPut it back to false and whatever is standing at the end comes home.\n\n[i]I changed it once, to see. Then I changed it back, and I have thought about that every day since.[/i]",
                 },
                 new BookSpread
                 {
