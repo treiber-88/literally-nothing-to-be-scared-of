@@ -8,10 +8,14 @@ public partial class TurretBody : StaticBody3D
     public Turret Turret;
     /// <summary>Or it is part of one of the ones that walk.</summary>
     public Walker Walker;
+    /// <summary>Or of the assistant on -23. Its head is worth twice the rest of it.</summary>
+    public Robot Robot;
+    public bool Head;
 
     public void Damage(int amount, bool mine, string with = null)
     {
-        if (Walker != null) Walker.Damage(amount, mine, with);
+        if (Robot != null) Robot.Damage(Head ? amount * 2 : amount, mine);
+        else if (Walker != null) Walker.Damage(amount, mine, with);
         else Turret.Damage(amount, mine, with);
     }
 }

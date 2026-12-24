@@ -1409,8 +1409,72 @@ def make_below():
     write("alarm_loop", lp(horn + second, 5200) * 0.6 + lp(buzz, 2400), 0.9)
 
 
+def make_robot():
+    """-23: the laboratory's assistant. Its feet, its gun, the moment it wakes, and the moment it stops."""
+    r = np.random.default_rng(2323)
+    # a foot: a narrow steel sole put down fast, with a rubber pad that has mostly worn away. Light, quick, and hard.
+    for i, f0 in enumerate((1.0, 0.93, 1.08)):
+        n = int(0.30 * SR)
+        tm = np.arange(n) / SR
+        tap = hp(r.standard_normal(n), 900) * np.exp(-tm / 0.006) * 1.6
+        ring = sum(a * np.sin(2 * np.pi * f * f0 * tm + r.uniform(0, 6.28)) * np.exp(-tm / d)
+                   for f, d, a in ((610, 0.030, 1.0), (1340, 0.022, 0.7), (2270, 0.016, 0.5), (3900, 0.010, 0.3)))
+        thud = np.sin(2 * np.pi * (70 + 60 * np.exp(-tm / 0.012)) * f0 * tm) * np.exp(-tm / 0.045) * 1.3
+        servo = np.sin(2 * np.pi * np.cumsum(900 + 500 * np.exp(-tm / 0.05)) / SR) * np.exp(-tm / 0.06) * np.minimum(tm / 0.01, 1) * 0.10
+        write(f"robot_step_{i + 1}", wet((tap + ring * 0.5 + thud + servo) * np.minimum(tm / 0.0005, 1), IR_HALL, 0.22, 0.6), 0.85)
+    # its gun: shorter and harder than a pistol, with the action heard closing after it
+    for i in range(2):
+        n = int(0.7 * SR)
+        tt = np.arange(n) / SR
+        crack = bp(r.standard_normal(n), 900, 7500) * env(n, 0.0002, 0.008) * 1.5
+        body = bp(r.standard_normal(n), 250, 1800) * env(n, 0.0003, 0.030) * 1.8
+        boom = np.sin(2 * np.pi * (r.uniform(88, 100) + 90 * np.exp(-tt / 0.008)) * tt) * np.exp(-tt / 0.05) * 0.2
+        action = np.zeros(n)
+        place(action, bp(r.standard_normal(1200), 2200, 7000) * env(1200, 0.0003, 0.004) * 0.3, 0.035)
+        x = lp(np.tanh((crack + body + boom + action) * 2.2), 8000, 1)
+        write(f"robot_shot_{i + 1}", wet(x, IR_HALL, 0.28, 2.6), 0.95)
+    # waking: something inside it spins up, and every joint is tried once
+    n = int(1.9 * SR)
+    tt = np.arange(n) / SR
+    f = 60 + 520 * (1 - np.exp(-tt / 0.55))
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    spin = sum(np.sin(k * ph) / k for k in range(1, 9)) * np.minimum(tt / 0.15, 1) * np.exp(-np.maximum(tt - 1.3, 0) / 0.25)
+    whine = np.sin(2 * np.pi * np.cumsum(1800 + 2600 * (1 - np.exp(-tt / 0.5))) / SR) * 0.10 * np.minimum(tt / 0.3, 1) * np.exp(-np.maximum(tt - 1.3, 0) / 0.2)
+    x = lp(spin, 2600) * 0.5 + whine
+    for at, fz in ((0.35, 900), (0.62, 1250), (0.86, 760), (1.08, 1500), (1.30, 1050)):
+        m = int(0.09 * SR)
+        tk = np.arange(m) / SR
+        place(x, np.sin(2 * np.pi * np.cumsum(fz * (1 + 0.5 * tk / 0.09)) / SR) * np.sin(np.pi * tk / 0.09) ** 2 * 0.35, at)
+        place(x, bp(r.standard_normal(600), 1500, 6000) * env(600, 0.0003, 0.004) * 0.5, at + 0.09)
+    write("robot_wake", wet(x, IR_HALL, 0.30, 1.6), 0.8)
+    # stopping: the same thing running down, and then all of it meeting the floor
+    n = int(2.4 * SR)
+    tt = np.arange(n) / SR
+    f = 30 + 560 * np.exp(-tt / 0.45)
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    down = sum(np.sin(k * ph) / k for k in range(1, 9)) * np.exp(-tt / 0.7) * (1 + 0.5 * np.sign(np.sin(2 * np.pi * 23 * tt)) * np.exp(-tt / 0.3))
+    x = lp(down, 2400) * 0.5
+    def crash(at, gain, pitch):
+        m = int(0.6 * SR)
+        tk = np.arange(m) / SR
+        c = sum(a * np.sin(2 * np.pi * fz * pitch * tk + r.uniform(0, 6.28)) * np.exp(-tk / d)
+                for fz, d, a in ((240, 0.10, 1.0), (530, 0.12, 0.8), (1120, 0.09, 0.7), (1900, 0.07, 0.5), (3300, 0.05, 0.35), (5200, 0.03, 0.2)))
+        c += hp(r.standard_normal(m), 1200) * np.exp(-tk / 0.006) * 2.0
+        c += np.sin(2 * np.pi * (48 + 50 * np.exp(-tk / 0.02)) * tk) * np.exp(-tk / 0.10) * 1.6
+        place(x, c * gain, at)
+    crash(0.95, 0.9, 1.0)       # the knees
+    crash(1.28, 1.2, 0.8)       # the rest of it
+    crash(1.46, 0.5, 1.4)       # the gun, a moment later
+    crash(1.70, 0.25, 1.7)
+    write("robot_die", wet(x, IR_HALL, 0.30, 2.4), 0.95)
+
+
 if __name__ == "__main__":
     import sys
+    if "robot" in sys.argv[1:]:
+        make_robot()
+        print("robot done")
+        sys.exit()
     if "below" in sys.argv[1:]:
         make_below()
         print("below done")

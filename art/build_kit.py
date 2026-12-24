@@ -105,6 +105,8 @@ flat_mat("plastic_grey", (0.42, 0.43, 0.42), 0.0, 0.55)
 flat_mat("glass_dark", (0.004, 0.005, 0.007), 0.0, 0.06)
 flat_mat("led_green", (0.1, 0.9, 0.3), 0.0, 0.3, emission=((0.15, 1.0, 0.35), 4.0))
 flat_mat("led_amber", (0.9, 0.55, 0.1), 0.0, 0.3, emission=((1.0, 0.55, 0.10), 4.0))
+flat_mat("shell", (0.009, 0.009, 0.011), 0.0, 0.46)
+flat_mat("visor", (0.55, 0.70, 0.80), 0.0, 0.2, emission=((0.70, 0.88, 1.0), 4.0))
 flat_mat("led_blue", (0.2, 0.45, 1.0), 0.0, 0.3, emission=((0.25, 0.5, 1.0), 4.0))
 WIRES = [("brown", (0.20, 0.09, 0.035)), ("orange", (0.85, 0.30, 0.02)), ("yellow", (0.85, 0.68, 0.03)), ("grey", (0.36, 0.36, 0.36)), ("green", (0.02, 0.36, 0.07))]
 for wname, wcol in WIRES:
@@ -879,16 +881,56 @@ def person():
 
     # torso: origin between the hips
     mb = MB()
-    tube(mb, [(-0.105, 0.105, 0.082, 0.000), (-0.050, 0.150, 0.102, 0.000), (0.020, 0.158, 0.108, 0.004), (0.100, 0.150, 0.104, 0.008),
-              (0.200, 0.158, 0.110, 0.012), (0.300, 0.172, 0.120, 0.016), (0.380, 0.190, 0.118, 0.010), (0.440, 0.212, 0.104, 0.002),
-              (0.482, 0.196, 0.090, -0.004), (0.522, 0.112, 0.076, -0.006), (0.550, 0.070, 0.064, -0.006), (0.578, 0.060, 0.060, -0.004)], J, n=24)
+    body = [(-0.105, 0.105, 0.082, 0.000), (-0.050, 0.150, 0.102, 0.000), (0.020, 0.158, 0.108, 0.004), (0.100, 0.150, 0.104, 0.008),
+            (0.200, 0.158, 0.110, 0.012), (0.300, 0.172, 0.120, 0.016), (0.380, 0.190, 0.118, 0.010), (0.440, 0.212, 0.104, 0.002),
+            (0.482, 0.196, 0.090, -0.004), (0.522, 0.112, 0.076, -0.006), (0.550, 0.070, 0.064, -0.006), (0.578, 0.060, 0.060, -0.004)]
+    tube(mb, body, J, n=24)
+
+    # how far forward the cloth is down the middle of the chest, at any height: what the zip has to lie on
+    profile = []
+    for k in range((len(body) - 1) * 8 + 1):
+        z, _, hd, yo = (spline(c, k / 8) for c in zip(*body))
+        profile.append((z, yo + hd))
+
+    def front(z):
+        for (z0, y0), (z1, y1) in zip(profile, profile[1:]):
+            if z0 <= z <= z1:
+                return y0 + (y1 - y0) * (z - z0) / max(z1 - z0, 1e-6)
+        return profile[-1][1]
+
+    def lie(z):
+        """Where a thing on the zip sits, and which way it leans to lie flat on the chest there."""
+        y = front(z)
+        slope = math.degrees(math.atan2(front(z + 0.006) - front(z - 0.006), 0.012))
+        return y, R(-slope, 0, 0)
     for s in (-1, 1):
         mb.box((0.085, 0.006, 0.075), (s * 0.085, 0.130, 0.335), J, rot=R(-4, 0, 0))          # breast pockets
         mb.box((0.090, 0.008, 0.016), (s * 0.085, 0.133, 0.366), J, rot=R(-4, 0, 0))
         mb.seg((s * 0.058, 0.046, 0.572), (s * 0.022, 0.076, 0.528), 0.015, 0.011, J, n=8)    # collar points
     mb.seg((-0.060, -0.006, 0.578), (0.060, -0.006, 0.578), 0.015, 0.015, J, n=8)
-    mb.box((0.012, 0.006, 0.540), (0.0, 0.127, 0.262), "black", rot=R(-2.5, 0, 0))            # zip
-    mb.box((0.012, 0.010, 0.022), (0.0, 0.126, 0.515), "steel")
+    # the zip: two tapes sewn into the cloth, a row of teeth meshed down the middle of them, and the slider at the throat with its tab hanging
+    ZIP0, ZIP1 = 0.128, 0.500
+    n_tape = 40
+    for k in range(n_tape):
+        z = ZIP0 + (ZIP1 - ZIP0) * (k + 0.5) / n_tape
+        y, tilt = lie(z)
+        for sx in (-1, 1):
+            mb.box((0.0085, 0.0022, (ZIP1 - ZIP0) / n_tape * 1.08), (sx * 0.0062, y + 0.0002, z), "black", rot=tilt)
+            mb.box((0.0030, 0.0030, (ZIP1 - ZIP0) / n_tape * 1.08), (sx * 0.0118, y + 0.0003, z), J, rot=tilt)       # the fold of cloth along each side
+    n_teeth = 124
+    for k in range(n_teeth):
+        z = ZIP0 + 0.004 + (ZIP1 - ZIP0 - 0.008) * k / (n_teeth - 1)
+        y, tilt = lie(z)
+        sx = -1 if k % 2 else 1
+        mb.box((0.0040, 0.0020, 0.0019), (sx * 0.0011, y + 0.0019, z), "brass", rot=tilt)
+    y, tilt = lie(ZIP1)
+    mb.box((0.0105, 0.0052, 0.0135), (0, y + 0.0030, ZIP1), "brass", rot=tilt)                 # slider
+    mb.box((0.0050, 0.0030, 0.0050), (0, y + 0.0062, ZIP1 - 0.0030), "brass", rot=tilt)
+    y, tilt = lie(ZIP1 - 0.016)
+    mb.box((0.0058, 0.0014, 0.0230), (0, y + 0.0050, ZIP1 - 0.0165), "steel", rot=tilt @ R(7, 0, 0))   # pull tab
+    mb.box((0.0030, 0.0016, 0.0060), (0, y + 0.0050, ZIP1 - 0.0200), "black", rot=tilt @ R(7, 0, 0))   # the hole in it
+    y, tilt = lie(ZIP0)
+    mb.box((0.0090, 0.0030, 0.0050), (0, y + 0.0016, ZIP0), "brass", rot=tilt)                 # bottom stop
     mb.box((0.075, 0.004, 0.034), (0.085, 0.134, 0.395), "paper", rot=R(-4, 0, 0))            # number patch
     tube(mb, [(0.080, 0.156, 0.109, 0.007), (0.100, 0.156, 0.110, 0.008), (0.120, 0.156, 0.109, 0.009)], J, n=24, sub=1)   # waistband
     finish("mate_torso", mb, smooth=80, default_scale=2.4, fix_normals=True, uv=cloth(3))
@@ -977,21 +1019,24 @@ def person():
         mb = MB()
         tube(mb, [(0.015, 0.045, 0.047, 0), (-0.050, 0.047, 0.048, 0), (-0.160, 0.041, 0.042, 0), (-0.235, 0.037, 0.038, 0), (-0.252, 0.039, 0.040, 0)], J, n=16, power=1.0)
         tube(mb, [(-0.236, 0.040, 0.041, 0), (-0.250, 0.0405, 0.0415, 0), (-0.264, 0.040, 0.041, 0)], J, n=16, power=1.0, sub=1)   # cuff
-        mb.seg((0, 0, -0.245), (0, 0, -0.285), 0.027, 0.025, SK, n=12)                            # wrist
-        tube(mb, [(-0.275, 0.016, 0.030, 0.000), (-0.300, 0.019, 0.042, 0.004), (-0.335, 0.018, 0.045, 0.008), (-0.362, 0.014, 0.042, 0.012)], SK, n=14)   # palm
+        GL = "glove"
+        mb.seg((0, 0, -0.245), (0, 0, -0.285), 0.029, 0.027, GL, n=12)                            # wrist
+        tube(mb, [(-0.232, 0.0425, 0.0435, 0), (-0.262, 0.0400, 0.0410, 0), (-0.284, 0.0330, 0.0350, 0.001)], GL, n=16, power=1.0, sub=2)   # the cuff of the glove, over the sleeve
+        tube(mb, [(-0.230, 0.0440, 0.0450, 0), (-0.236, 0.0445, 0.0455, 0), (-0.242, 0.0440, 0.0450, 0)], GL, n=16, power=1.0, sub=1)       # and its hem
+        tube(mb, [(-0.275, 0.0175, 0.0315, 0.000), (-0.300, 0.0205, 0.0435, 0.004), (-0.335, 0.0195, 0.0465, 0.008), (-0.364, 0.0155, 0.0435, 0.012)], GL, n=14)   # palm
         for i in range(4):
             y = -0.024 + i * 0.0205
             k = (0.82, 1.0, 1.05, 0.95)[i]      # little finger at the back, index next to the thumb
             p0 = Vector((0.000, y + 0.010, -0.360))
             p1 = p0 + Vector((-0.010 * sx, 0.002, -0.036 * k))
             p2 = p1 + Vector((-0.016 * sx, 0.001, -0.024 * k))
-            mb.seg(p0, p1, 0.0095, 0.0088, SK, n=8)
-            mb.ball((0.0092,) * 3, p1, SK, n=8, rings=5)
-            mb.seg(p1, p2, 0.0086, 0.0072, SK, n=8)
-            mb.ball((0.0074,) * 3, p2, SK, n=8, rings=5)
-        mb.seg((-0.004 * sx, 0.036, -0.300), (-0.016 * sx, 0.060, -0.332), 0.0125, 0.0105, SK, n=8)        # thumb
-        mb.seg((-0.016 * sx, 0.060, -0.332), (-0.022 * sx, 0.066, -0.360), 0.0100, 0.0080, SK, n=8)
-        mb.ball((0.0102,) * 3, (-0.016 * sx, 0.060, -0.332), SK, n=8, rings=5)
+            mb.seg(p0, p1, 0.0108, 0.0100, GL, n=8)
+            mb.ball((0.0104,) * 3, p1, GL, n=8, rings=5)
+            mb.seg(p1, p2, 0.0098, 0.0086, GL, n=8)
+            mb.ball((0.0088,) * 3, p2, GL, n=8, rings=5)
+        mb.seg((-0.004 * sx, 0.036, -0.300), (-0.016 * sx, 0.060, -0.332), 0.0138, 0.0118, GL, n=8)        # thumb
+        mb.seg((-0.016 * sx, 0.060, -0.332), (-0.022 * sx, 0.066, -0.360), 0.0114, 0.0094, GL, n=8)
+        mb.ball((0.0116,) * 3, (-0.016 * sx, 0.060, -0.332), GL, n=8, rings=5)
         finish("mate_forearm" + side, mb, smooth=85, default_scale=2.4, fix_normals=True, uv=cloth(1))
 
     # thigh: origin at the hip joint
@@ -2115,6 +2160,157 @@ def under():
     finish("cruc_box", mb, bevel=0.004, smooth=40, default_scale=1.2)
 
 
+# The laboratory's assistant, on -23. game/scripts/Robot.cs hinges it together and has to agree with these.
+BOT_THIGH, BOT_SHIN, BOT_UPPER, BOT_FORE = 0.50, 0.56, 0.44, 0.42
+BOT_SHOULDER = (0.25, 0.62)      # out from the middle, and up from the hips
+BOT_NECK = 0.76
+BOT_MUZZLE = (0.0, 0.075, -0.76)
+
+
+def robot():
+    S, G, ST = "shell", "gunmetal", "steel"
+
+    def ellipse(z, hw, hd, y=0.0, n=18, power=0.8):
+        ring = []
+        for j in range(n):
+            a = 2 * math.pi * j / n
+            ca, sa = math.cos(a), math.sin(a)
+            ring.append((hw * math.copysign(abs(ca) ** power, ca), y + hd * math.copysign(abs(sa) ** power, sa), z))
+        return ring
+
+    # ---- torso. Origin at the middle of the hips; it faces +Y. A narrow waist of bare spine, and a chest too small for the arms.
+    mb = MB()
+    mb.loft([ellipse(-0.07, 0.10, 0.075), ellipse(-0.03, 0.150, 0.095), ellipse(0.04, 0.155, 0.095), ellipse(0.085, 0.10, 0.07)], S)
+    mb.cyl(0.040, 0.30, (0, 0, 0), G, axis="x", n=12)                              # the hip axle
+    for sx in (-1, 1):
+        mb.ball((0.066, 0.066, 0.066), (sx * 0.115, 0, 0), ST, n=12, rings=8)
+    for k in range(6):                                                              # the spine, and what runs up either side of it
+        mb.cyl(0.046 if k % 2 == 0 else 0.034, 0.036, (0, -0.01, 0.105 + k * 0.038), G if k % 2 == 0 else ST, n=12)
+    for sx in (-1, 1):
+        mb.seg((sx * 0.07, 0.03, 0.07), (sx * 0.085, 0.035, 0.34), 0.011, 0.011, "black", n=6)
+        mb.seg((sx * 0.06, -0.06, 0.07), (sx * 0.10, -0.07, 0.36), 0.014, 0.014, ST, n=8)   # two rams that bend it
+        mb.seg((sx * 0.06, -0.06, 0.07), (sx * 0.085, -0.066, 0.24), 0.021, 0.021, "brass", n=10)
+    mb.loft([ellipse(0.30, 0.10, 0.075), ellipse(0.36, 0.165, 0.110), ellipse(0.50, 0.215, 0.128, 0.008), ellipse(0.61, 0.205, 0.112), ellipse(0.675, 0.13, 0.085, -0.005), ellipse(0.70, 0.07, 0.06, -0.01)], S)
+    mb.box((0.012, 0.012, 0.28), (0, 0.128, 0.48), ST)                              # the seam the chest opens on
+    for sx in (-1, 1):
+        for sz in (0.40, 0.56):
+            mb.cyl(0.010, 0.012, (sx * 0.10, 0.118, sz), ST, axis="y", n=6)
+    mb.box((0.085, 0.004, 0.05), (-0.105, 0.124, 0.555), "paper", rot=R(0, 0, 9))  # what it is, typed on a label
+    mb.cyl(0.012, 0.010, (0.11, 0.122, 0.59), "led_amber", axis="y", n=8)
+    mb.cyl(0.048, 0.50, (0, -0.005, BOT_SHOULDER[1]), G, axis="x", n=12)           # the yoke the arms hang from
+    for sx in (-1, 1):
+        mb.ball((0.072, 0.072, 0.072), (sx * BOT_SHOULDER[0], -0.005, BOT_SHOULDER[1]), ST, n=12, rings=8)
+        mb.box((0.11, 0.15, 0.022), (sx * 0.225, -0.005, BOT_SHOULDER[1] + 0.078), S, rot=R(0, sx * 14, 0))
+    mb.box((0.25, 0.085, 0.27), (0, -0.155, 0.47), "locker")                        # whatever it runs on
+    mb.box((0.26, 0.012, 0.02), (0, -0.20, 0.585), ST)
+    mb.box((0.26, 0.012, 0.02), (0, -0.20, 0.355), ST)
+    for k in range(5):
+        mb.box((0.17, 0.006, 0.012), (0, -0.20, 0.40 + k * 0.032), "black")
+    mb.seg((0.09, -0.17, 0.60), (0.03, -0.05, 0.73), 0.012, 0.012, "black", n=6)
+    mb.seg((-0.09, -0.17, 0.60), (-0.03, -0.05, 0.73), 0.012, 0.012, "black", n=6)
+    mb.cyl(0.036, 0.09, (0, -0.01, 0.725), G, n=12)                                 # neck
+    mb.cyl(0.046, 0.016, (0, -0.01, 0.765), ST, n=12)
+    finish("robot_torso", mb, bevel=0.003, smooth=50, default_scale=1.2, fix_normals=True)
+
+    # ---- head. Origin at the top of the neck. No face: a dark plate where one would be, and one strip of light across it.
+    mb = MB()
+    mb.ball((0.094, 0.118, 0.128), (0, -0.005, 0.125), S, n=18, rings=12)
+    mb.ball((0.078, 0.052, 0.100), (0, 0.078, 0.112), "glass_dark", n=16, rings=10)
+    mb.box((0.118, 0.010, 0.012), (0, 0.1255, 0.128), "visor")
+    mb.cyl(0.030, 0.205, (0, -0.005, 0.105), ST, axis="x", n=12)                    # where ears would be
+    mb.cyl(0.018, 0.215, (0, -0.005, 0.105), "black", axis="x", n=8)
+    mb.cyl(0.040, 0.03, (0, -0.005, 0.012), G, n=12)
+    mb.seg((0.03, -0.09, 0.02), (0.045, -0.085, 0.10), 0.008, 0.008, "black", n=6)
+    finish("robot_head", mb, bevel=0.0, smooth=60, default_scale=1.2, fix_normals=True)
+
+    # ---- upper arm. Origin at the shoulder; it hangs straight down, and the elbow is BOT_UPPER below.
+    mb = MB()
+    mb.seg((0, 0, 0), (0, 0, -BOT_UPPER), 0.040, 0.034, G, n=10)
+    mb.loft([ellipse(-0.07, 0.036, 0.040, n=12), ellipse(-0.11, 0.050, 0.055, n=12), ellipse(-0.30, 0.044, 0.048, n=12), ellipse(-0.34, 0.032, 0.036, n=12)], S)
+    mb.ball((0.047, 0.047, 0.047), (0, 0, -BOT_UPPER), ST, n=12, rings=8)
+    mb.seg((0.0, -0.05, -0.08), (0.0, -0.045, -BOT_UPPER + 0.05), 0.008, 0.008, "black", n=6)
+    finish("robot_upper_arm", mb, bevel=0.002, smooth=55, default_scale=1.2, fix_normals=True)
+
+    # ---- forearm and hand. Origin at the elbow; the wrist is BOT_FORE below. Three fingers and a thumb.
+    def forearm(name, gun):
+        mb = MB()
+        mb.seg((0, 0, 0), (0, 0, -BOT_FORE), 0.034, 0.027, G, n=10)
+        mb.loft([ellipse(-0.05, 0.030, 0.034, n=12), ellipse(-0.09, 0.044, 0.046, n=12), ellipse(-0.27, 0.036, 0.038, n=12), ellipse(-0.31, 0.027, 0.030, n=12)], S)
+        mb.seg((0, -0.042, -0.06), (0, -0.036, -0.36), 0.009, 0.009, ST, n=8)
+        mb.seg((0, -0.042, -0.08), (0, -0.038, -0.24), 0.015, 0.015, "brass", n=8)
+        mb.ball((0.032, 0.032, 0.032), (0, 0, -BOT_FORE), ST, n=10, rings=7)
+        mb.box((0.070, 0.030, 0.085), (0, -0.004, -BOT_FORE - 0.060), S)           # the palm
+        if gun:
+            # the fingers are shut round a grip. The gun lies along the arm, over the hand: it points where the arm points.
+            for k in range(3):
+                mb.seg((-0.026 + k * 0.026, 0.012, -BOT_FORE - 0.100), (-0.026 + k * 0.026, 0.048, -BOT_FORE - 0.085), 0.010, 0.009, G, n=6)
+                mb.seg((-0.026 + k * 0.026, 0.048, -BOT_FORE - 0.085), (-0.026 + k * 0.026, 0.050, -BOT_FORE - 0.045), 0.009, 0.008, G, n=6)
+            mb.seg((0.036, 0.0, -BOT_FORE - 0.035), (0.030, 0.045, -BOT_FORE - 0.050), 0.010, 0.009, G, n=6)
+            z0 = -BOT_FORE - 0.065
+            mb.box((0.030, 0.105, 0.042), (0, 0.030, z0), "plastic_dark", rot=R(-8, 0, 0))     # grip
+            mb.box((0.034, 0.050, 0.290), (0, BOT_MUZZLE[1], z0 - 0.085), G)                    # the body of it
+            mb.box((0.036, 0.012, 0.130), (0, BOT_MUZZLE[1] + 0.027, z0 - 0.02), ST)
+            mb.cyl(0.011, 0.07, (0, BOT_MUZZLE[1], BOT_MUZZLE[2] + 0.035), G, n=10)             # barrel
+            mb.cyl(0.0065, 0.004, (0, BOT_MUZZLE[1], BOT_MUZZLE[2] - 0.001), "black", n=8)
+            mb.box((0.026, 0.150, 0.034), (0, -0.045, z0 - 0.075), "plastic_dark", rot=R(-6, 0, 0))   # a long magazine
+            mb.box((0.006, 0.014, 0.010), (0, BOT_MUZZLE[1] + 0.032, z0 - 0.215), ST)           # sights
+            mb.box((0.014, 0.012, 0.010), (0, BOT_MUZZLE[1] + 0.032, z0 + 0.05), ST)
+        else:
+            for k in range(3):
+                x = -0.026 + k * 0.026
+                mb.seg((x, 0.0, -BOT_FORE - 0.100), (x, 0.012, -BOT_FORE - 0.150), 0.010, 0.009, G, n=6)
+                mb.seg((x, 0.012, -BOT_FORE - 0.150), (x, 0.034, -BOT_FORE - 0.190), 0.009, 0.007, G, n=6)
+                mb.ball((0.011, 0.011, 0.011), (x, 0.012, -BOT_FORE - 0.150), ST, n=8, rings=5)
+            mb.seg((-0.036, 0.0, -BOT_FORE - 0.035), (-0.052, 0.03, -BOT_FORE - 0.085), 0.010, 0.008, G, n=6)
+        finish(name, mb, bevel=0.002, smooth=55, default_scale=1.2, fix_normals=True)
+
+    forearm("robot_forearm_gun", True)
+    forearm("robot_forearm", False)
+
+    # ---- thigh. Origin at the hip; the knee is BOT_THIGH below.
+    mb = MB()
+    mb.seg((0, 0, 0), (0, 0, -BOT_THIGH), 0.052, 0.042, G, n=10)
+    mb.loft([ellipse(-0.06, 0.048, 0.050, n=14), ellipse(-0.11, 0.066, 0.070, 0.006, n=14), ellipse(-0.33, 0.056, 0.060, 0.004, n=14), ellipse(-0.39, 0.040, 0.044, n=14)], S)
+    mb.ball((0.056, 0.056, 0.056), (0, 0, -BOT_THIGH), ST, n=12, rings=8)
+    mb.box((0.075, 0.020, 0.07), (0, 0.052, -BOT_THIGH + 0.005), S)                # a cap over the knee
+    mb.seg((0.03, -0.05, -0.08), (0.03, -0.048, -BOT_THIGH + 0.06), 0.009, 0.009, "black", n=6)
+    finish("robot_thigh", mb, bevel=0.002, smooth=55, default_scale=1.2, fix_normals=True)
+
+    # ---- shin and foot. Origin at the knee; the sole is BOT_SHIN below.
+    mb = MB()
+    az = -BOT_SHIN + 0.065
+    mb.seg((0, 0, 0), (0, 0, az), 0.042, 0.030, G, n=10)
+    mb.loft([ellipse(-0.07, 0.040, 0.044, 0.004, n=14), ellipse(-0.12, 0.054, 0.058, 0.004, n=14), ellipse(-0.34, 0.040, 0.044, n=14), ellipse(-0.40, 0.030, 0.034, n=14)], S)
+    mb.seg((0, -0.050, -0.08), (0, -0.040, -0.42), 0.009, 0.009, ST, n=8)
+    mb.seg((0, -0.050, -0.10), (0, -0.044, -0.27), 0.016, 0.016, "brass", n=8)
+    mb.ball((0.036, 0.036, 0.036), (0, 0, az), ST, n=10, rings=7)
+    mb.box((0.085, 0.215, 0.040), (0, 0.045, -BOT_SHIN + 0.022), S)
+    mb.box((0.088, 0.050, 0.012), (0, 0.130, -BOT_SHIN + 0.006), ST)
+    mb.box((0.088, 0.050, 0.012), (0, -0.04, -BOT_SHIN + 0.006), ST)
+    finish("robot_shin", mb, bevel=0.002, smooth=55, default_scale=1.2, fix_normals=True)
+
+    # ---- where it is kept. Origin on the floor at the wall face; the wall is on +Y. A frame to stand in, and what charges it.
+    mb = MB()
+    mb.box((0.96, 0.60, 0.035), (0, -0.30, 0.0175), ST)
+    for sx in (-1, 1):
+        mb.box((0.06, 0.09, 2.16), (sx * 0.44, -0.05, 1.08), G)
+        mb.box((0.06, 0.42, 0.05), (sx * 0.44, -0.26, 2.13), G)
+        mb.box((0.035, 0.30, 0.035), (sx * 0.44, -0.20, 1.02), ST, rot=R(0, 0, 0))   # two arms that close on it
+        mb.cyl(0.02, 0.07, (sx * 0.44, -0.36, 1.02), "brass", axis="x", n=10)
+    mb.box((0.94, 0.06, 0.06), (0, -0.05, 2.16), G)
+    mb.box((0.80, 0.02, 1.70), (0, -0.012, 1.10), "locker")
+    mb.box((0.30, 0.10, 0.46), (0.68, -0.05, 1.32), "locker")                      # the box beside it
+    mb.box((0.24, 0.006, 0.16), (0.68, -0.103, 1.43), "plastic_dark")
+    mb.box((0.20, 0.006, 0.09), (0.68, -0.103, 1.22), "paper")
+    for k, m in enumerate(("led_amber", "led_green", "led_amber")):
+        mb.cyl(0.010, 0.008, (0.61 + k * 0.07, -0.107, 1.44), m if k != 1 else "black", axis="y", n=8)
+    mb.seg((0.54, -0.05, 1.20), (0.30, -0.10, 1.62), 0.016, 0.016, "black", n=8)   # the lead that goes into its back
+    mb.seg((0.30, -0.10, 1.62), (0.06, -0.16, 1.50), 0.016, 0.016, "black", n=8)
+    mb.cyl(0.026, 0.05, (0.04, -0.17, 1.49), ST, axis="y", n=10)
+    mb.cyl(0.03, 0.90, (0.68, -0.05, 2.02), G, n=10)
+    finish("robot_dock", mb, bevel=0.003, smooth=40, default_scale=1.2)
+
+
 arch()
 props()
 pickups()
@@ -2129,6 +2325,7 @@ slide()
 seventeen()
 walker()
 under()
+robot()
 
 names = sorted(o.name for o in bpy.context.scene.objects)
 tris = sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in bpy.context.scene.objects)

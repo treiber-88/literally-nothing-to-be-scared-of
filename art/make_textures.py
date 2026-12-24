@@ -1630,6 +1630,25 @@ def skull_mask(size):
     return np.asarray(im.resize((size, size), Image.LANCZOS)).astype(np.float32) / 255.0
 
 
+def make_skull_door():
+    """What is stencilled on the fourth door, on -23: the usual face, larger, and the same two words as the other three."""
+    Wd, Hd = 512, 1024
+    im = Image.new("L", (Wd, Hd), 0)
+    d = ImageDraw.Draw(im)
+    f = font(STENCIL, 78)
+    for i, ln in enumerate(("EMPLOYEES", "ONLY")):
+        box = d.textbbox((0, 0), ln, font=f)
+        d.text((Wd / 2 - (box[2] - box[0]) / 2 - box[0], 560 + i * 92), ln, fill=255, font=f)
+    paint = np.asarray(im).astype(np.float32) / 255.0
+    paint[40:500, 26:486] = np.maximum(paint[40:500, 26:486], skull_mask(460))
+    rng = np.random.default_rng(2304)
+    wear = np.clip(0.45 + 1.0 * fbm((Hd, Wd), rng, 40, 4), 0, 1) * (0.82 + 0.18 * rng.random((Hd, Wd)).astype(np.float32))
+    out = np.zeros((Hd, Wd, 4), np.float32)
+    out[..., :3] = np.array([0.92, 0.72, 0.10])
+    out[..., 3] = paint * wear
+    Image.fromarray((np.clip(out, 0, 1) * 255).astype(np.uint8), "RGBA").save(os.path.join(UI, "door_skull.png"))
+
+
 def make_can():
     rng = np.random.default_rng(21)
     W, H = 1024, 512
@@ -1917,6 +1936,8 @@ if __name__ == "__main__":
         make_fx()
     if want("fire"):
         make_fire()
+    if want("drawing") or want("skull"):
+        make_skull_door()
     if want("person"):
         make_person()
     print("done ->", OUT)

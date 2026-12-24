@@ -216,6 +216,7 @@ public partial class Main : Node3D
         if (data != null)
         {
             foreach (int id in data.Taken) _world.Taken.Add(id);
+            _world.SetCrowd(data.Crowd);
             foreach (var (key, open, sign) in data.Doors) _world.DoorStates[key] = (open, sign);
             foreach (var s in data.Dropped) _world.AddDropped(s);
             foreach (var kv in data.Turrets) _world.TurretHp[kv.Key] = kv.Value;
@@ -250,6 +251,7 @@ public partial class Main : Node3D
             _world.Linked = Mathf.Clamp(data.Linked, 0, Staff.Count - 1);
             _world.Wave = data.Wave;
             foreach (var w in Walker.All) w.Reload();
+            Robot.I?.Reload();
             if (!guest) Game.Health = Mathf.Clamp(data.Health, 1, 100);
             if (!guest)
                 for (int l = 0; l < data.Seen.Count && l < Map.LevelCount; l++)
@@ -406,6 +408,7 @@ public partial class Main : Node3D
         d.Signed = _world.Signed;
         d.LaserCode = _world.LaserCode == LaserScript.Original ? null : _world.LaserCode;
         d.CrucCode = _world.CrucCode == Cruc.Original ? null : _world.CrucCode;
+        d.Crowd = _world.Crowd;
         d.Emp = _world.Emp;
         d.Pushed = _world.Pushed;
         for (int i = 0; i < Staff.Count; i++) d.EmpCode[i] = _world.EmpCode[i];
@@ -679,7 +682,7 @@ public partial class Main : Node3D
         else if (Game.State == GameState.Inspecting) { _justFound = true; EndInspect(); }
         if (_player.Gun.Drawn) _player.Gun.SetDrawn(false);
         // whatever was let in on -22 has done what it came for: the doors are as they were found
-        if (_world.Wave >= 0 || _world.Emp != 0)
+        if (_world.Wave >= 0 || (_world.Emp & ((1 << Staff.Wing) - 1)) != 0)
         {
             _world.ResetStaff();
             Net.SendStaffReset();
@@ -964,7 +967,7 @@ public partial class Main : Node3D
         _world.LaptopAt = _world.Linked = ledge;
         Net.SendLaptop(_world.LaptopAt, _world.Linked);
         Sfx.Flat("pickup", -8f, 0.8f);
-        _hud.Flash($"It finds the door at once. Door {ledge + 1} of 3.");
+        _hud.Flash(ledge == Staff.Skull ? "It finds the door at once. Door 4. There were only meant to be three." : $"It finds the door at once. Door {ledge + 1} of 3.");
     }
 
     /// <summary>F9 in the laptop's editor, while it is on a ledge.</summary>
@@ -1299,6 +1302,12 @@ public partial class Main : Node3D
 
     async Task Shot(string dir, string name)
     {
+        // with no window there is nothing to take a picture of, and no frame is ever drawn to wait for
+        if (DisplayServer.GetName() == "headless")
+        {
+            await Frames(2);
+            return;
+        }
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         GetViewport().GetTexture().GetImage().SavePng($"{dir}/{name}.png");
         GD.Print($"SHOT {name}  fps={Engine.GetFramesPerSecond():0}");
@@ -1391,6 +1400,12 @@ public partial class Main : Node3D
             GetTree().Quit();
             return;
         }
+        if (dir.EndsWith("robot"))
+        {
+            await RunRobotTest(dir);
+            GetTree().Quit();
+            return;
+        }
         if (dir.EndsWith("wave"))
         {
             await RunWaveTest();
@@ -1462,6 +1477,25 @@ public partial class Main : Node3D
             mate.Target(at, 55 * deg, 0, true, true);
             await Frames(40);
             await Shot(dir, "b_armed");
+            mate.Target(at, 55 * deg, 0, true, true, true);
+            await Frames(40);
+            await Shot(dir, "b_rifle");
+            mate.Target(at, 0, 0, false, true, true);
+            await Frames(40);
+            await Shot(dir, "b_rifle_side");
+            // and what there is more of when there are more of them
+            int Rifles() => _world.Lying("rifle").Count(sp => sp.Cell.Z == 6);
+            int Ammo() => new[] { "ammobox", "magazine", "riflemag", "rounds" }.Sum(k => _world.Lying(k).Count(sp => Map.Room(Map.At(sp.Cell.X, sp.Cell.Y, sp.Cell.Z))));
+            int Halls() => new[] { "ammobox", "magazine", "riflemag", "rounds" }.Sum(k => _world.Lying(k).Count(sp => !Map.Room(Map.At(sp.Cell.X, sp.Cell.Y, sp.Cell.Z))));
+            int r1 = Rifles(), a1 = Ammo(), h1 = Halls();
+            _world.SetCrowd(2);
+            int r2 = Rifles(), a2 = Ammo();
+            _world.SetCrowd(4);
+            int r4 = Rifles(), a4 = Ammo(), h4 = Halls();
+            _world.SetCrowd(2);
+            bool kept = Rifles() == r4 && Snapshot().Crowd == 4;
+            bool ok = r1 == 1 && r2 == 2 && r4 == 4 && Mathf.Abs(a2 - a1 * 1.2f) <= 1 && Mathf.Abs(a4 - a1 * 1.6f) <= 2 && h4 == h1 && kept;
+            GD.Print($"CROWD TEST: {(ok ? "a rifle in the armoury for each player, and a fifth more ammunition in the rooms for each one after the first" : "FAILED")}  rifles={r1},{r2},{r4} ammo={a1},{a2},{a4} halls={h1},{h4} kept={kept}");
             mate.Target(at, 0, 0, false, false);
             await Frames(40);
             await Shot(dir, "c_side");
@@ -2038,6 +2072,109 @@ public partial class Main : Node3D
     }
 
     /// <summary>Level -17: the computer room, the box, the elevator, and a ride down to -18 and up to -9.</summary>
+    /// <summary>-23: the door with the skull on it, what is behind it, and the way down that it holds shut.</summary>
+    async Task RunRobotTest(string dir)
+    {
+        const float C = Map.Cell;
+        const int L = Under.Third;
+        bool Opens(string code) { var v = Staff.Ask(code); return v.Ran && v.Open; }
+        string found = Staff.Original(Staff.Skull);
+        string one = found.Replace("MustBeEmployee=true;", "MustBeEmployee=false;"), other = found.Replace("AssistantInside=true;", "AssistantInside=false;");
+        string both = one.Replace("AssistantInside=true;", "AssistantInside=false;");
+        bool file = Staff.Ask(found).Ran && !Opens(found) && !Opens(one) && !Opens(other) && Opens(both);
+        GD.Print($"ROBOT TEST: {(file ? "the fourth door's file wants two things changed, and opens on neither one alone" : "FAILED")}  found={Opens(found)} one={Opens(one)} other={Opens(other)} both={Opens(both)}");
+
+        var bot = Robot.I;
+        Turret.Blind = true;
+        Go(16 * C, 17 * C, 90, 0, L, true);
+        await Until(() => false, 1.5);
+        bool asleep = bot.State == Robot.Mode.Asleep && !_world.DoorOpen(Staff.Doors[Staff.Skull]) && !_world.GateOpen(Gates.Exit);
+        await Shot(dir, "01_skull_door");
+        Go(16 * C + 0.5f, 16 * C + 0.4f, 90, -12, L, true);
+        await Frames(4);
+        bool ledge = _player.Target is Ledge;
+        await Shot(dir, "02_ledge");
+        Game.Take(Items.All["laptop"]);
+        PlaceLaptop(Staff.Skull);
+        await Frames(3);
+        if (Game.State == GameState.Inspecting) { _justFound = true; EndInspect(); }
+        bool linked = _world.LaptopAt == Staff.Skull && _world.Linked == Staff.Skull;
+        Go(16 * C, 17 * C, 90, 0, L, true);
+        SetStaff(Staff.Skull, true, both);
+        await Until(() => false, 2.0);
+        bool open = _world.DoorOpen(Staff.Doors[Staff.Skull]) && _world.Wave < 0;
+        await Shot(dir, "03_door_open");
+        Turret.Blind = false;
+        await Until(() => bot.State != Robot.Mode.Asleep, 4);
+        bool woke = bot.State == Robot.Mode.Waking;
+        await Until(() => false, 1.0);
+        await Shot(dir, "04_it_wakes");
+        GD.Print($"ROBOT TEST: {(asleep && ledge && linked && open && woke ? "it stands switched off until the door is opened on it, and then it wakes" : "FAILED")}  asleep={asleep} ledge={ledge} linked={linked} open={open} woke={woke}");
+
+        // what it looks like, close to, with nobody being shot at
+        Turret.Blind = true;
+        await Until(() => bot.State == Robot.Mode.Watch || bot.State == Robot.Mode.Aim, 6);
+        Go(12 * C, 17 * C, 90, 4, L, true);
+        bot.Place(new Vector3(11 * C, Map.FloorY(L), 17 * C), -Mathf.Pi / 2);
+        bot.Held = true;
+        Go(11 * C + 2.3f, 17 * C, 90, 6, L, true);
+        await Until(() => false, 1.2);
+        await Shot(dir, "05_close");
+        Go(11 * C + 0.5f, 17 * C + 2.0f, 15, 4, L, true);
+        await Until(() => false, 0.4);
+        await Shot(dir, "06_side");
+        bot.Held = false;
+
+        // and with somebody being shot at
+        Turret.Blind = false;
+        Go(13 * C, 17 * C, 90, 0, L, true);
+        var from = bot.GlobalPosition;
+        float ran = 0, least = 100;
+        int modes = 0;
+        ulong end = Time.GetTicksMsec() + 9000;
+        bool pictured = false;
+        while (Time.GetTicksMsec() < end)
+        {
+            await Frames(1);
+            ran = Mathf.Max(ran, bot.GlobalPosition.DistanceTo(from));
+            modes |= 1 << (int)bot.State;
+            least = Mathf.Min(least, Game.Health);
+            if (Game.Health < 60) Game.Health = 100;
+            var c = Map.CellOf(bot.GlobalPosition);
+            if (c.X < Robot.X0 || c.X > Robot.X1 || c.Y < Robot.Y0 || c.Y > Robot.Y1) modes |= 1 << 20;
+            if (!pictured && bot.State == Robot.Mode.Fire && bot.ShotsFired > 3)
+            {
+                pictured = true;
+                var d = bot.GlobalPosition - _player.GlobalPosition;
+                _player.Teleport(_player.GlobalPosition, Mathf.RadToDeg(Mathf.Atan2(-d.X, -d.Z)), 2);
+                await Shot(dir, "07_firing");
+            }
+        }
+        bool fights = bot.ShotsFired >= 6 && ran > 4 && (modes & (1 << (int)Robot.Mode.Run)) != 0 && (modes & (1 << 20)) == 0 && least < 100;
+        GD.Print($"ROBOT TEST: {(fights ? "it runs, stops, shoots and runs again, and does not leave its room" : "FAILED")}  shots={bot.ShotsFired} ran={ran:0.0} modes={modes} least={least:0}");
+
+        // thirty will do it; the head counts double
+        Turret.Blind = true;
+        bot.Damage(1, true);
+        int afterOne = bot.Hp;
+        bot.Damage(Robot.RifleDamage * 7, true);
+        bool hurt = bot.Alive && bot.Hp == Robot.FullHp - 15 && !_world.GateOpen(Gates.Exit);
+        bot.Damage(Robot.FullHp, true);
+        bool dead = !bot.Alive && bot.State == Robot.Mode.Dead && _world.RobotDead && _world.GateOpen(Gates.Exit) && _world.DoorOpen(Robot.ExitDoor);
+        var lie = bot.GlobalPosition;
+        Go(lie.X + 2.6f, lie.Z + 1.8f, 55, -22, L, true);
+        await Until(() => false, 2.4);
+        await Shot(dir, "08_down");
+        Go(6 * C, 19 * C, 180, 0, L, true);
+        await Until(() => false, 1.5);
+        await Shot(dir, "09_way_out");
+        var saved = Snapshot();
+        var (w24, _) = LevelStart(L + 1);
+        int walkers = Walker.Posts.Count(p => p.level == L), mags = _world.Lying("riflemag").Count(s => s.Cell.Z == L);
+        bool rest = saved.Turrets.TryGetValue(Robot.Id, out int kept) && kept == 0 && walkers == 8 && mags >= 20 && Map.CellOf(w24) == new Vector2I(8, 24);
+        GD.Print($"ROBOT TEST: {(afterOne == Robot.FullHp - 1 && hurt && dead && rest ? "thirty rounds put it down, the lock lets go, and the save knows" : "FAILED")}  afterOne={afterOne} hurt={hurt} dead={dead} kept={kept} walkers={walkers} mags={mags} wake24={Map.CellOf(w24)}");
+    }
+
     /// <summary>The twelve on -22, and nothing else: how long they take to get to a shut door, and where each one is.</summary>
     async Task RunWaveTest()
     {

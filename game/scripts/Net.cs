@@ -101,10 +101,16 @@ public partial class Net : Node
         RpcId(id, nameof(Welcome), new Godot.Collections.Array<int>(World.I.Taken), doors, SaveGame.SpawnsTo(World.I.Dropped.Values),
             new Godot.Collections.Array<int>(World.I.TurretHp.SelectMany(kv => new[] { kv.Key, kv.Value })), World.I.BreakerMask, World.I.Valve, World.I.Water,
             (World.I.CodesOpen[0] ? 1 : 0) | (World.I.CodesOpen[1] ? 2 : 0) | (World.I.Sealed ? 4 : 0) | (World.I.CodesOpen[2] ? 8 : 0) | (World.I.Punched ? 16 : 0) | (World.I.GuardDead ? 32 : 0) | (World.I.CodesOpen[Code.Script] ? 64 : 0) | (World.I.CodesOpen[Code.Slide] ? 128 : 0) | (Wiring.Code << 8), World.I.Lines, World.I.Fire, World.I.Pool, 1 + _seats++ % MostGuests);
-        RpcId(id, nameof(Deeper), World.I.CrucCode, World.I.Emp | (World.I.Pushed << 8), World.I.EmpCode[0] ?? "", World.I.EmpCode[1] ?? "", World.I.EmpCode[2] ?? "", World.I.LaptopAt, World.I.Linked, World.I.Wave);
+        RpcId(id, nameof(Deeper), World.I.CrucCode, World.I.Emp | (World.I.Pushed << 8), World.I.EmpCode[0] ?? "", World.I.EmpCode[1] ?? "", World.I.EmpCode[2] ?? "", World.I.EmpCode[3] ?? "", World.I.LaptopAt, World.I.Linked, World.I.Wave);
         RpcId(id, nameof(Below), World.I.Drain2, World.I.Water2, World.I.Sweeps[0], World.I.Sweeps[1], World.I.LaserCode, World.I.Signed);
+        // one more of them: one more rifle in the armoury, and a fifth more of what lies in the rooms. Everybody is told.
+        World.I.SetCrowd(1 + PeerCount);
+        Rpc(nameof(CrowdIs), World.I.Crowd);
         Game.Hud?.Flash("Someone else is in the building now.");
     }
+
+    [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void CrowdIs(int players) => World.I?.SetCrowd(players);
 
     // ------------------------------------------------------------------ -18 to -20
     /// <summary>What a newcomer has to be told about the levels below the elevator.</summary>
@@ -123,15 +129,17 @@ public partial class Net : Node
 
     /// <summary>And about -21 and -22.</summary>
     [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
-    void Deeper(string cruc, int emp, string emp0, string emp1, string emp2, int laptopAt, int linked, float wave)
+    void Deeper(string cruc, int emp, string emp0, string emp1, string emp2, string emp3, int laptopAt, int linked, float wave)
     {
         if (World.I == null) return;
         World.I.SetCruc(cruc);
-        World.I.Emp = emp & 7;
-        World.I.Pushed = (emp >> 8) & emp & 7;
+        World.I.Emp = emp & 15;
+        World.I.Pushed = (emp >> 8) & emp & 15;
         World.I.EmpCode[0] = emp0.Length > 0 ? emp0 : null;
         World.I.EmpCode[1] = emp1.Length > 0 ? emp1 : null;
         World.I.EmpCode[2] = emp2.Length > 0 ? emp2 : null;
+        World.I.EmpCode[3] = emp3.Length > 0 ? emp3 : null;
+        Robot.I?.Reload();
         World.I.LaptopAt = laptopAt;
         World.I.Linked = Mathf.Clamp(linked, 0, Staff.Count - 1);
         World.I.Wave = wave;
@@ -263,6 +271,29 @@ public partial class Net : Node
         if (World.I != null && index >= 0 && index < Walker.All.Count && IsInstanceValid(Walker.All[index])) Walker.All[index].Shot(left, dir);
     }
 
+    /// <summary>And where the assistant on -23 is, and what it is doing.</summary>
+    public void SendRobot(Vector3 pos, float yaw, float elev, int state)
+    {
+        if (Hosting && PeerCount > 0) Rpc(nameof(RobotPose), pos, yaw, elev, state);
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.UnreliableOrdered)]
+    void RobotPose(Vector3 pos, float yaw, float elev, int state)
+    {
+        if (World.I != null && Robot.I != null && IsInstanceValid(Robot.I)) Robot.I.Told(pos, yaw, elev, state);
+    }
+
+    public void SendRobotShot(Vector3 dir)
+    {
+        if (Hosting && PeerCount > 0) Rpc(nameof(RobotShot), dir);
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void RobotShot(Vector3 dir)
+    {
+        if (World.I != null && Robot.I != null && IsInstanceValid(Robot.I)) Robot.I.Shot(dir);
+    }
+
     /// <summary>A guest made a noise: it is the host's walkers that hear it.</summary>
     public void SendNoise(Vector3 at, float reach)
     {
@@ -318,7 +349,7 @@ public partial class Net : Node
         _sendIn -= (float)delta;
         if (_sendIn > 0) return;
         _sendIn = 0.05f;
-        int flags = (player.TorchOn ? 1 : 0) | (player.Gun.Drawn ? 2 : 0);
+        int flags = (player.TorchOn ? 1 : 0) | (player.Gun.Drawn ? 2 : 0) | (player.Gun.Rifle ? 4 : 0);
         Rpc(nameof(Pose), player.GlobalPosition, player.Rotation.Y, player.Pitch, flags);
     }
 
@@ -421,7 +452,7 @@ public partial class Net : Node
             Game.Main.Session.AddChild(mate);
             mate.Snap(pos, yaw);
         }
-        mate.Target(pos, yaw, pitch, (flags & 1) != 0, (flags & 2) != 0);
+        mate.Target(pos, yaw, pitch, (flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0);
     }
 
     [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
@@ -520,7 +551,12 @@ public partial class Net : Node
     {
         if (World.I == null) return;
         TurretEvents++;
-        if (id >= Walker.IdBase)
+        if (id == Robot.Id)
+        {
+            if (Robot.I != null && IsInstanceValid(Robot.I)) Robot.I.SetHp(hp);
+            else World.I.TurretHp[id] = hp;
+        }
+        else if (id >= Walker.IdBase)
         {
             int k = id - Walker.IdBase;
             if (k < Walker.All.Count && IsInstanceValid(Walker.All[k])) Walker.All[k].SetHp(hp);
@@ -578,11 +614,11 @@ public partial class Mate : Node3D
 
     Vector3 _to;
     float _yawTo, _pitchTo, _phase, _speed, _flash;
-    bool _torchOn, _drawn;
+    bool _torchOn, _drawn, _rifle;
     Node3D _torso, _head, _hipL, _hipR, _kneeL, _kneeR, _armL, _armR, _elbowL, _elbowR, _aim;
     SpotLight3D _torch;
     OmniLight3D _muzzle;
-    MeshInstance3D _pistol, _torchBody;
+    MeshInstance3D _pistol, _long, _torchBody;
     Vector3 _last;
 
     /// <summary>A joint: a pivot with a kit piece hanging from it.</summary>
@@ -633,6 +669,12 @@ public partial class Mate : Node3D
         _pistol.Transform = new Transform3D(along * new Basis(Vector3.Up, Mathf.Pi / 2), new Vector3(-0.012f, -0.330f, -0.045f));
         _pistol.Visible = false;
         _elbowR.AddChild(_pistol);
+        // or the rifle, held the same way
+        _long = Kit.Make("rifle", false);
+        _long.Layers = World.BothLayers;
+        _long.Transform = _pistol.Transform;
+        _long.Visible = false;
+        _elbowR.AddChild(_long);
         _muzzle = new OmniLight3D
         {
             Position = new Vector3(0.21f, -0.12f, -0.76f), LightColor = new Color(1.0f, 0.78f, 0.45f), LightEnergy = 6f,
@@ -647,8 +689,9 @@ public partial class Mate : Node3D
         Rotation = new Vector3(0, yaw, 0);
     }
 
-    public void Target(Vector3 pos, float yaw, float pitch, bool torch, bool drawn)
+    public void Target(Vector3 pos, float yaw, float pitch, bool torch, bool drawn, bool rifle = false)
     {
+        _rifle = rifle;
         _to = pos;
         _yawTo = yaw;
         _pitchTo = pitch;
@@ -667,7 +710,8 @@ public partial class Mate : Node3D
         Rotation = new Vector3(0, Mathf.LerpAngle(Rotation.Y, _yawTo, k), 0);
         _aim.Rotation = new Vector3(Mathf.Lerp(_aim.Rotation.X, _pitchTo, k), 0, 0);
         _torch.Visible = _torchOn;
-        _pistol.Visible = _drawn;
+        _pistol.Visible = _drawn && !_rifle;
+        _long.Visible = _drawn && _rifle;
         if (_flash > 0)
         {
             _flash -= dt;

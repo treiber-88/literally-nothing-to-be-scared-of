@@ -22,7 +22,9 @@ public partial class Walker : CharacterBody3D
         (Under.Second, new(6, 3), new(16, 3)), (Under.Second, new(4, 5), new(4, 20)), (Under.Second, new(6, 10), new(16, 10)), (Under.Second, new(6, 22), new(16, 22)),
         (Under.Second, new(22, 5), new(22, 11)), (Under.Second, new(23, 4), new(28, 4)), (Under.Second, new(29, 5), new(29, 8)),
         // -23
-        (Under.Third, new(6, 3), new(27, 3)), (Under.Third, new(6, 12), new(14, 12)), (Under.Third, new(16, 14), new(16, 21)), (Under.Third, new(6, 22), new(20, 22)),
+        (Under.Third, new(6, 3), new(27, 3)), (Under.Third, new(6, 12), new(14, 12)), (Under.Third, new(16, 14), new(16, 21)), (Under.Third, new(8, 22), new(20, 22)),
+        // and four more of them on -23
+        (Under.Third, new(29, 5), new(29, 20)), (Under.Third, new(4, 5), new(4, 20)), (Under.Third, new(18, 12), new(28, 12)), (Under.Third, new(16, 4), new(16, 11)),
     };
     /// <summary>The one that stands in the cistern of -19, under the water, until the water is let out.</summary>
     public const int Sunk = 3;

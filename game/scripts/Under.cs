@@ -9,7 +9,9 @@ public static class Under
 {
     public const int First = 14, Second = 15, Third = 16;
     public static readonly Vector3I[] Tripods = { new(15, 8, First), new(15, 6, Second), new(26, 8, Third) };
-    public static readonly Vector3I[] Columns = { new(12, 7, First), new(13, 9, First), new(11, 6, Second), new(12, 7, Second), new(22, 7, Third), new(23, 9, Third) };
+    public static readonly Vector3I[] Columns = { new(12, 7, First), new(13, 9, First), new(11, 6, Second), new(12, 7, Second), new(22, 7, Third), new(23, 9, Third),
+        // and four in the room the assistant is kept in
+        new(9, 15, Third), new(12, 16, Third), new(8, 19, Third), new(11, 19, Third) };
 
     /// <summary>Which of the three tripods has this place in its room (or in one of that room's doorways), or -1.</summary>
     public static int RoomOf(Vector3 pos)
@@ -124,12 +126,16 @@ class Cruc
 /// <summary>
 /// The three doors on -22 that are for employees only, and the laptop that tells each of them whether to check.
 /// A door that is told not to check swings open for anyone, and for anything, and stays open.
+/// And a fourth, on -23, with a skull on it: the same door, told one thing more.
 /// </summary>
 public static class Staff
 {
-    public const int Level = Under.Second, Count = 3;
+    /// <summary>Wing: the three on -22, which are put back as they were found when whoever opened them dies. Skull: the fourth.</summary>
+    public const int Level = Under.Second, Count = 4, Wing = 3, Skull = 3;
     public const float Minute = 60f;
-    public static readonly Vector3I[] Doors = { new(29, 10, Level), new(29, 14, Level), new(29, 18, Level) };
+    public static readonly Vector3I[] Doors = { new(29, 10, Level), new(29, 14, Level), new(29, 18, Level), new(15, 17, Under.Third) };
+    /// <summary>Where the laptop goes to talk to the fourth: a ledge in the hall beside it.</summary>
+    public static readonly Vector3I SkullLedge = new(16, 16, Under.Third);
     /// <summary>Where the twelve come from, and where they stand if the first door is shut when they get to it.</summary>
     public static readonly Vector2I[] From =
     {
@@ -142,7 +148,36 @@ public static class Staff
 
     public static string FileName(int door) => $"EmployeesOnly_{door + 1}.cs";
 
-    public static string Original(int door) =>
+    const string SkullFile =
+@"// EmployeesOnly_4.cs
+// Door 4.                  EMPLOYEES ONLY
+//
+// The assistant is kept behind this door. It was
+// built to fetch and carry for the laboratory, and
+// it was given a gun on the day the halls stopped
+// being safe to fetch and carry in.
+//
+// It is not an employee. It does not know that.
+// So this door has been told one thing more than
+// the other three were, and it opens for nobody.
+
+class Door
+{
+    bool MustBeEmployee=true;
+    bool AssistantInside=true;
+
+    bool OpensForAnyone()
+    {
+        if (AssistantInside)
+        {
+            return false;       // not for anyone. Not for employees.
+        }
+        return MustBeEmployee == false;
+    }
+}
+";
+
+    public static string Original(int door) => door == Skull ? SkullFile :
 $@"// {FileName(door)}
 // Door {door + 1} of 3.     EMPLOYEES ONLY (NO EXCEPTIONS)
 //
@@ -179,8 +214,9 @@ class Door
 /// <summary>The doors that something other than a hand opens: three on -21 held by current, three on -22 that ask a file.</summary>
 public static class Gates
 {
-    public static readonly Vector3I[] Cells = { Cruc.StairDoor, Cruc.DoorA, Cruc.DoorB, Staff.Doors[0], Staff.Doors[1], Staff.Doors[2] };
-    public const int FirstStaff = 3;
+    public static readonly Vector3I[] Cells = { Cruc.StairDoor, Cruc.DoorA, Cruc.DoorB, Staff.Doors[0], Staff.Doors[1], Staff.Doors[2], Staff.Doors[3], Robot.ExitDoor };
+    /// <summary>Exit: the way out of the assistant's room on -23, which is held for as long as the assistant is working.</summary>
+    public const int FirstStaff = 3, Exit = 7;
     static readonly int[] Line = { Cruc.Stair, Cruc.StoreA, Cruc.StoreB };
 
     public static int IndexOf(Vector3I key) => Array.IndexOf(Cells, key);
@@ -198,7 +234,8 @@ public partial class PowerDoor : Node3D, IInteractable
     readonly List<(MeshInstance3D lamp, OmniLight3D light)> _lamps = new();
     StandardMaterial3D _red, _dark;
 
-    bool StaffDoor => Index >= Gates.FirstStaff;
+    bool StaffDoor => Index >= Gates.FirstStaff && Index < Gates.Exit;
+    bool Skull => Index == Gates.FirstStaff + Staff.Skull;
     bool Open => World.I.GateOpen(Index);
     /// <summary>Is the lock holding it? (A door on -22 that is not checking can be shut, but it is not locked.)</summary>
     bool Held => StaffDoor ? !World.I.Unchecked(Index - Gates.FirstStaff) : !Open;
@@ -215,7 +252,9 @@ public partial class PowerDoor : Node3D, IInteractable
         _pivot.AddChild(leaf);
         _red = new StandardMaterial3D { AlbedoColor = new Color(0.5f, 0.03f, 0.02f), EmissionEnabled = true, Emission = new Color(1, 0.08f, 0.04f), EmissionEnergyMultiplier = 3f };
         _dark = new StandardMaterial3D { AlbedoColor = new Color(0.06f, 0.02f, 0.02f), Roughness = 0.3f };
-        string words = StaffDoor ? "EMPLOYEES  ONLY\n(NO  EXCEPTIONS)" : Index == 0 ? "STAIR\n\nHELD  BY  CURRENT" : Index == 1 ? "STORE  A" : "STORE  B";
+        string words = Skull ? "" : StaffDoor ? "EMPLOYEES  ONLY\n(NO  EXCEPTIONS)" : Index == Gates.Exit ? "STAIR\n\nTO  \u221224" : Index == 0 ? "STAIR\n\nHELD  BY  CURRENT" : Index == 1 ? "STORE  A" : "STORE  B";
+        // the fourth has no words on it that the others have not: it has a face
+        var face = !Skull ? null : new StandardMaterial3D { AlbedoTexture = GD.Load<Texture2D>("res://assets/ui/door_skull.png"), Transparency = BaseMaterial3D.TransparencyEnum.Alpha, Roughness = 0.9f };
         foreach (float side in new[] { -1f, 1f })
         {
             _pivot.AddChild(new Label3D
@@ -223,6 +262,12 @@ public partial class PowerDoor : Node3D, IInteractable
                 Text = words, FontSize = 56, PixelSize = StaffDoor ? 0.0019f : 0.0015f, LineSpacing = -6, Modulate = StaffDoor ? new Color(1.0f, 0.82f, 0.18f) : new Color(0.80f, 0.76f, 0.60f),
                 OutlineSize = 0, Layers = Layer, Font = Hud.Serif, Position = new Vector3(0.5f, 1.55f, side * 0.046f), Rotation = new Vector3(0, side > 0 ? 0 : Mathf.Pi, 0),
             });
+            if (Skull)
+                _pivot.AddChild(new MeshInstance3D
+                {
+                    Mesh = new QuadMesh { Size = new Vector2(0.78f, 1.56f) }, MaterialOverride = face, Layers = Layer, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                    Position = new Vector3(0.5f, 1.20f, side * 0.043f), Rotation = new Vector3(0, side > 0 ? 0 : Mathf.Pi, 0),
+                });
             // the lock: a steel block where a handle would be, and a lamp on it that is lit while it holds
             _pivot.AddChild(new MeshInstance3D
             {
@@ -280,7 +325,8 @@ public partial class PowerDoor : Node3D, IInteractable
             return;
         }
         Sfx.At(GlobalPosition + Vector3.Up * 1.1f, "latch", -6f, 0.8f);
-        Game.Hud.Flash(StaffDoor ? "It does not move. EMPLOYEES ONLY (NO EXCEPTIONS)." : "It does not move. The lock hums: something is feeding it.");
+        Game.Hud.Flash(Skull ? "It does not move. EMPLOYEES ONLY. Something behind it is humming." : StaffDoor ? "It does not move. EMPLOYEES ONLY (NO EXCEPTIONS)."
+            : Index == Gates.Exit ? "It does not move. The lock is held by something in this room, and it is still working." : "It does not move. The lock hums: something is feeding it.");
     }
 }
 
@@ -496,7 +542,10 @@ public partial class World
     readonly List<Walker> _wave = new();
     AudioStreamPlayer _alarm;
 
-    public bool GateOpen(int gate) => gate < Gates.FirstStaff ? Feeds[Gates.LineOf(gate)] < Cruc.Hold : (Emp & ~Pushed & (1 << (gate - Gates.FirstStaff))) != 0;
+    public bool GateOpen(int gate) => gate == Gates.Exit ? RobotDead : gate < Gates.FirstStaff ? Feeds[Gates.LineOf(gate)] < Cruc.Hold : (Emp & ~Pushed & (1 << (gate - Gates.FirstStaff))) != 0;
+
+    /// <summary>The assistant on -23 has been shot to pieces, and what it was holding shut has let go.</summary>
+    public bool RobotDead => TurretHp.TryGetValue(Robot.Id, out int hp) && hp <= 0;
 
     /// <summary>Has this door on -22 been told not to check? Open or pushed shut, it is not locked.</summary>
     public bool Unchecked(int door) => (Emp & (1 << door)) != 0;
@@ -559,8 +608,10 @@ public partial class World
             }
         _wave.Clear();
         Wave = -1;
-        Emp = Pushed = 0;
-        for (int i = 0; i < Staff.Count; i++) EmpCode[i] = null;
+        // (the fourth door, on -23, is nothing to do with them: it stays as it was left)
+        Emp &= 1 << Staff.Skull;
+        Pushed &= 1 << Staff.Skull;
+        for (int i = 0; i < Staff.Wing; i++) EmpCode[i] = null;
     }
 
     /// <summary>Twelve of them. `arriving`: at the far end of the level, a minute after the door; otherwise already stood outside it.</summary>
@@ -623,8 +674,25 @@ public partial class World
         if (key == new Vector3I(8, 17, Cruc.Level)) Paint("STAIR  TO  \u221222\nLOCK  HELD  BY  CURRENT\nSEE  CRUC,  CONTROL  ROOM", 0, 1.75f, 0.0017f, amber);
         if (key == new Vector3I(25, 12, Cruc.Level)) Paint("CONTROL  ROOM\n\u2190", 0, 1.8f, 0.0018f, amber);
 
+        // -23: the ledge beside the door with the skull on it, what somebody chalked opposite, and what the assistant stands in
+        if (key == Staff.SkullLedge)
+            node.AddChild(new Ledge { Index = Staff.Skull, Layer = layer, Position = new Vector3(-Half + 0.12f, 0, 0.55f), Rotation = new Vector3(0, Mathf.Pi / 2, 0) });
+        if (key == Staff.Doors[Staff.Skull] + new Vector3I(1, 0, 0)) Paint("the assistant is in there\nit does not sleep.  it CHARGES\n\nit is not Petrov.  it never was\nLEAVE  THE  DOOR  ALONE", 1, 1.6f, 0.0019f, chalk);
+        if (key == Robot.DockCell)
+        {
+            var dock = Kit.Make("robot_dock");
+            dock.Layers = layer;
+            dock.Position = new Vector3(-Half + 0.12f, 0, 0);
+            dock.Rotation = new Vector3(0, Mathf.Pi / 2, 0);
+            node.AddChild(dock);
+            AddBox(body, new Vector3(0.10f, 2.2f, 0.96f), new Vector3(-Half + 0.17f, 1.1f, 0));
+            AddBox(body, new Vector3(0.14f, 0.5f, 0.32f), new Vector3(-Half + 0.19f, 1.32f, -0.68f));
+        }
+        if (key == Robot.DockCell + new Vector3I(0, -2, 0)) Paint("ASSISTANT  3\nKEEP  CLEAR  WHILE  CHARGING", 3, 1.9f, 0.0018f, amber);
+        if (key == Robot.ExitDoor + new Vector3I(0, -1, 0)) Paint("\u2193\nSTAIR  TO  \u221224", 3, 1.8f, 0.0017f, amber);
+
         if (key.Z != Staff.Level) return;
-        for (int i = 0; i < Staff.Count; i++)
+        for (int i = 0; i < Staff.Wing; i++)
         {
             var door = Staff.Doors[i];
             if (key == door + new Vector3I(0, -1, 0))

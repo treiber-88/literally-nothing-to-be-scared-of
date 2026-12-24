@@ -311,6 +311,8 @@ public partial class Haunt : Node
         }
 
         _figureCheck -= dt;
+        // the one that runs across the hall is kept on -23. From there down it is not out in the halls, and once it is scrap it is not anywhere.
+        if (cell.Z >= Under.Third || World.I.RobotDead) return;
         if (_figureRest <= 0 && _figureCheck <= 0)
         {
             _figureCheck = 0.4f;

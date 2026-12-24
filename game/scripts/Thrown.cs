@@ -173,6 +173,7 @@ public static class Boom
         if (!mine) return;
         foreach (var w in Walker.All.ToArray())
             if (GodotObject.IsInstanceValid(w) && w.Alive && (w.GlobalPosition + Vector3.Up * 1.0f).DistanceTo(pos) < TurretReach + 0.4f) w.Damage(6, true, Achievements.Clapped);
+        if (Robot.I != null && GodotObject.IsInstanceValid(Robot.I) && Robot.I.Alive && (Robot.I.GlobalPosition + Vector3.Up * 1.0f).DistanceTo(pos) < TurretReach + 0.4f) Robot.I.Damage(Robot.BombDamage, true);
         Walker.Noise(pos, 45f);
         foreach (var t in world.Turrets.Values.ToArray())
         {

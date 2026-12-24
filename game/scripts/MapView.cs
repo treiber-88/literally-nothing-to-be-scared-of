@@ -49,7 +49,7 @@ public partial class MapView : Control
         new() { ['q'] = "The first gun", ['b'] = "The second gun", ['A'] = "Armoury", ['I'] = "Infirmary", ['S'] = "Stores" },
         new() { ['q'] = "The gun", ['C'] = "Control room", ['M'] = "Mess", ['X'] = "Store A", ['Y'] = "Store B", ['A'] = "Armoury" },
         new() { ['q'] = "The gun", ['W'] = "Barracks", ['S'] = "Stores" },
-        new() { ['q'] = "The gun", ['A'] = "Armoury", ['W'] = "Barracks", ['M'] = "Mess" },
+        new() { ['q'] = "The gun", ['A'] = "Armoury", ['r'] = "The assistant", ['M'] = "Mess" },
         new(),
     };
 

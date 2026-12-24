@@ -952,7 +952,7 @@ public partial class TerminalView : Control
                 return;
             }
             Game.Main.SetStaff(Door, d.Open, _edit.Text);
-            Say(d.Open ? $"> Saved. Door {Door + 1} no longer checks.\n> It opens for anyone. And for anything." : $"> Saved. Door {Door + 1} checks again.\n> It is shut, and it stays shut.", d.Open ? Red : new Color(0.8f, 1f, 0.85f));
+            Say(d.Open ? $"> Saved. Door {Door + 1} no longer checks.\n> It opens for anyone. And for anything." : Door == Staff.Skull ? "> Saved. Door 4 is shut, and it stays shut.\n> It says that it opens for nobody." : $"> Saved. Door {Door + 1} checks again.\n> It is shut, and it stays shut.", d.Open ? Red : new Color(0.8f, 1f, 0.85f));
             Sfx.Flat("key_beep", -8f, d.Open ? 0.7f : 1.5f);
             return;
         }

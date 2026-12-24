@@ -336,6 +336,54 @@ public partial class World : Node3D
         return new Vector3I(c.X, c.Y, Map.LevelOf(pos.Y));
     }
 
+    /// <summary>The most people there have been in this game at once. Each one after the first has a rifle of their own
+    /// in the armoury of -14, and a fifth again of the ammunition that lies in rooms.</summary>
+    public int Crowd { get; private set; } = 1;
+    public const int MostCrowd = 8;
+    Spawn _firstRifle;
+    List<Spawn> _roomAmmo = new();
+
+    /// <summary>Somebody else has come in (or a game is being loaded that somebody else was once in). It never goes down.</summary>
+    public void SetCrowd(int players)
+    {
+        players = Math.Clamp(players, 1, MostCrowd);
+        while (Crowd < players) AddFor(++Crowd);
+    }
+
+    /// <summary>What there is more of for the player with this number (2 and up). The same things, in the same places, on every machine.</summary>
+    void AddFor(int player)
+    {
+        int k = 0;
+        if (_firstRifle != null)
+        {
+            // laid beside the first, the same way round: one each side, then the next pair further out
+            int n = player - 1;
+            float off = 0.10f * ((n + 1) / 2) * (n % 2 == 1 ? 1 : -1);
+            Extra(_firstRifle, player, k, _firstRifle.Pos + new Basis(Vector3.Up, _firstRifle.Yaw) * new Vector3(off, 0.004f * n, 0), _firstRifle.Yaw);
+        }
+        k++;
+        // every fifth thing, and a different fifth for each of them
+        for (int i = 0; i < _roomAmmo.Count; i++)
+        {
+            if (i % 5 != (player - 2) % 5) continue;
+            var of = _roomAmmo[i];
+            float a = player * 2.4f + i * 1.3f, r = of.Pos.Y > 0.1f ? 0.16f : 0.30f;   // closer in on a table than on a floor
+            var pos = of.Pos + new Vector3(Mathf.Cos(a) * r, 0, Mathf.Sin(a) * r);
+            pos = new Vector3(Mathf.Clamp(pos.X, -1.25f, 1.25f), pos.Y, Mathf.Clamp(pos.Z, -1.25f, 1.25f));
+            Extra(of, player, k++, pos, a * 1.7f);
+        }
+    }
+
+    void Extra(Spawn of, int player, int k, Vector3 pos, float yaw)
+    {
+        // (numbered below nought, so that nothing that was already lying anywhere changes its number)
+        var s = new Spawn { Id = -(player * 1000 + k) - 1, Cell = of.Cell, Pos = pos, Yaw = yaw, Item = of.Item };
+        if (!_spawns.TryGetValue(s.Cell, out var list)) _spawns[s.Cell] = list = new List<Spawn>();
+        list.Add(s);
+        if (!Taken.Contains(s.Id) && _cells.TryGetValue(s.Cell, out var node) && IsInstanceValid(node))
+            node.AddChild(new Pickup { Spawn = s, Layer = MaskOr(StairMask(s.Cell.X, s.Cell.Y, s.Cell.Z), s.Cell.Z) });
+    }
+
     public void AddDropped(Spawn s)
     {
         Dropped[s.Id] = s;
@@ -441,12 +489,16 @@ public partial class World : Node3D
     {
         I = this;
         BuildSpawns();
+        var found = _spawns.Values.SelectMany(list => list).OrderBy(s => s.Id).ToList();
+        _firstRifle = found.FirstOrDefault(s => s.Item == "rifle" && s.Cell.Z == 6);
+        _roomAmmo = found.Where(s => s.Item is "ammobox" or "magazine" or "riflemag" or "rounds" && Map.Room(Map.At(s.Cell.X, s.Cell.Y, s.Cell.Z))).ToList();
         RouteCables();
         AddChild(new Slide());
         AddChild(new LiftControl());
         for (int i = 0; i < Sweep.Count; i++) AddChild(new LaserRun { Index = i });
         Walker.All.Clear();
         for (int i = 0; i < Walker.Posts.Length; i++) AddChild(new Walker { Index = i });
+        AddChild(new Robot());
     }
 
     // ------------------------------------------------------------------ streaming
@@ -929,7 +981,7 @@ public partial class World : Node3D
             {
                 float r = Map.Rand(cx, cy, l, 3);
                 int state = l == 0 ? (r < 0.42f ? 0 : r < 0.60f ? 1 : 2) : (r < 0.22f ? 0 : r < 0.42f ? 1 : 2);
-                if (c == 'q' || c == 'a' || c == 'b' || c == 'k' || c == 'C' || (l == Cistern.Top2 && c == 'P')) state = r < 0.45f ? 0 : r < 0.75f ? 1 : 2;   // the long room is lit well enough to be shot in
+                if (c == 'q' || c == 'a' || c == 'b' || c == 'k' || c == 'C' || c == 'r' || (l == Cistern.Top2 && c == 'P')) state = r < 0.45f ? 0 : r < 0.75f ? 1 : 2;   // the long room is lit well enough to be shot in
                 if (study || c == 'g' || c == 'w' || c == 'z') state = 0;
                 if (interview) state = Math.Min(state, 1);   // the one lamp over the table always works, more or less
                 if (gallery) state = (cx + cy) % 4 != 0 ? 2 : c == 'J' ? 0 : 1;   // a few lamps still work in the cistern. Something wants to see.
@@ -1581,6 +1633,11 @@ public partial class World : Node3D
             ("ammobox", 28, 22, 0.4f, 0.8f), ("riflemag", 29, 21, 0.8f, 0.2f), ("bomb", 29, 20, -0.8f, 0.4f), ("riflemag", 8, 6, 0.4f, 0.3f), ("riflemag", 12, 9, -0.5f, 0.5f),
             ("ammobox", 7, 9, 0.5f, -0.4f), ("bomb", 13, 6, 0.3f, 0.6f), ("magazine", 9, 16, -0.4f, 0.4f), ("riflemag", 12, 19, 0.6f, 0.2f), ("ammobox", 22, 17, -0.3f, 0.5f),
             ("riflemag", 25, 15, 0.5f, -0.5f), ("bomb", 20, 18, 0.2f, 0.2f), ("rounds", 16, 12, 0.8f, 0.8f), ("riflemag", 20, 6, -0.6f, 0.6f),
+            // more for the rifle than any level has had: in the armoury, along the halls, outside the door with the skull on it, and behind it
+            ("riflemag", 10, 7, 0.3f, -0.6f), ("riflemag", 13, 9, 0.6f, 0.5f), ("riflemag", 6, 5, -0.5f, -0.5f), ("riflemag", 14, 10, 0.4f, 0.6f), ("riflemag", 4, 18, -0.8f, 0.3f),
+            ("riflemag", 29, 14, 0.8f, -0.4f), ("riflemag", 22, 22, 0.3f, 0.8f), ("riflemag", 12, 3, -0.2f, -0.8f), ("riflemag", 19, 16, 0.5f, 0.6f), ("riflemag", 26, 18, -0.4f, 0.4f),
+            ("riflemag", 16, 15, 0.8f, 0.2f), ("riflemag", 16, 19, 0.8f, -0.3f), ("ammobox", 16, 18, 0.85f, 0.5f), ("bomb", 16, 20, 0.7f, 0.6f), ("bomb", 16, 14, -0.8f, 0.5f),
+            ("riflemag", 14, 14, 0.7f, -0.7f), ("riflemag", 7, 20, -0.4f, 0.6f), ("ammobox", 13, 20, 0.6f, 0.7f),
         })
             Fixed(item, new Vector3I(x, y, 16), new Vector3(px, 0, pz));
         // -20: the book, on a table behind the first tripod; and the most there has been of everything

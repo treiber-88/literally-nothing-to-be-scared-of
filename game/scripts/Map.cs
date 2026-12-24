@@ -531,17 +531,17 @@ public static class Map
         "####.#####D#####.##D#########.##", // 11
         "####..........................##", // 12
         "####.###########.############.##", // 13
-        "####.#WWWWWWWWW#.#MMMMMMMMMM#.##", // 14
-        "####.#WWWWWWWWW#.#MMMMMMMMMM#.##", // 15
-        "####.#WWWWWWWWW#.DMMMMMMMMMM#.##", // 16
-        "####.#WWWWWWWWWD.#MMMMMMMMMM#.##", // 17
-        "####.#WWWWWWWWW#.#MMMMMMMMMM#.##", // 18
-        "####.#WWWWWWWWW#.#MMMMMMMMMM#.##", // 19
-        "####.#WWWWWWWWW#.############.##", // 20
-        "####.###########.############.##", // 21
-        "####.....................#^^..##", // 22
-        "####.###########################", // 23
-        "####..vv########################", // 24
+        "####.#rrrrrrrrr#.#MMMMMMMMMM#.##", // 14  where the assistant is kept
+        "####.#rrrrrrrrr#.#MMMMMMMMMM#.##", // 15
+        "####.#rrrrrrrrr#.DMMMMMMMMMM#.##", // 16
+        "####.#rrrrrrrrrD.#MMMMMMMMMM#.##", // 17  the door with the skull on it
+        "####.#rrrrrrrrr#.#MMMMMMMMMM#.##", // 18
+        "####.#rrrrrrrrr#.#MMMMMMMMMM#.##", // 19
+        "####.#rrrrrrrrr#.############.##", // 20
+        "####.#D#########.############.##", // 21  and the only way on is out of the far side of its room
+        "#####..#.................#^^..##", // 22
+        "#####.##########################", // 23
+        "#####.vv########################", // 24
         "################################", // 25
     };
 

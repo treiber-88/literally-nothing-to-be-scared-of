@@ -223,7 +223,7 @@ public partial class Gun : Node3D
             Sfx.At(from + dir * nearest, Sfx.Pick("hurt", 2), -2f, 1f, 8f);
             return;
         }
-        if (hit.Count > 0 && hit["collider"].AsGodotObject() is TurretBody tb) tb.Damage(Rifle ? (tb.Walker != null ? Walker.RifleDamage : RifleDamage) : 1, true);
+        if (hit.Count > 0 && hit["collider"].AsGodotObject() is TurretBody tb) tb.Damage(Rifle ? (tb.Walker != null ? Walker.RifleDamage : tb.Robot != null ? Robot.RifleDamage : RifleDamage) : 1, true);
         if (hit.Count > 0) Strike(hit["position"].AsVector3(), hit["normal"].AsVector3(), hit["collider"].AsGodotObject() as Node3D);
     }
 
