@@ -180,7 +180,6 @@ public partial class Main : Node3D
         Session = null;
         _ride = null;
         _maw = null;
-        Briefing.Played = false;
         SetSurface(0);
         _player = null;
         _hud = null;
@@ -254,6 +253,7 @@ public partial class Main : Node3D
             _world.GridH = Mathf.Clamp(data.GridH, Tall.Lowest, Tall.Parked);
             _world.Emp = data.Emp;
             _world.Pushed = data.Pushed & data.Emp;
+            GD.Print($"[-22] a saved game is loaded: unlocked={System.Convert.ToString(data.Emp & 7, 2).PadLeft(3, '0')} pushed={System.Convert.ToString(data.Pushed & 7, 2).PadLeft(3, '0')} horns={data.Wave:0}");
             for (int i = 0; i < Staff.Count; i++) _world.EmpCode[i] = data.EmpCode[i];
             _world.LaptopAt = data.LaptopAt;
             _world.Linked = Mathf.Clamp(data.Linked, 0, Staff.Count - 1);
@@ -1043,7 +1043,8 @@ public partial class Main : Node3D
         if (!Game.Counts.ContainsKey(def.Id)) return;
         Game.Remove(def);
         if (_player.InHand == def) _player.SetInHand(null);
-        _world.LaptopAt = _world.Linked = ledge;
+        _world.LaptopAt = ledge;
+        ledge = _world.Linked = ledge % Staff.FarLedge;      // (the ledge past a door talks to the same door)
         Net.SendLaptop(_world.LaptopAt, _world.Linked);
         Sfx.Flat("pickup", -8f, 0.8f);
         _hud.Flash(ledge == Staff.Skull ? "It finds the door at once. Door 4. There were only meant to be three." : $"It finds the door at once. Door {ledge + 1} of 3.");
@@ -1496,6 +1497,78 @@ public partial class Main : Node3D
         if (dir.EndsWith("deep"))
         {
             await RunDeepTest(dir);
+            GetTree().Quit();
+            return;
+        }
+        if (dir.EndsWith("relock"))
+        {
+            // as it is played, with their eyes working: open the first door from the ledge, carry the laptop through, lock the door by radio, and stand there
+            Go(29 * Map.Cell - 0.4f, 9 * Map.Cell + 0.35f, -90, -22, Under.Second, true);
+            await Frames(5);
+            // (the three that walk this end of the level have been dealt with, as they have to be before anybody can stand here)
+            foreach (var w in Walker.All.Where(w => !w.Hunter && w.Level == Under.Second && Map.CellOf(w.GlobalPosition).X >= 20).ToList()) w.QueueFree();
+            await Frames(40);
+            _world.LaptopAt = _world.Linked = 0;
+            OpenLaptop();
+            _hud.Computer.Source = Staff.Original(0).Replace("MustBeEmployee=true;", "MustBeEmployee=false;");
+            _hud.Computer.Run();
+            await Frames(10);
+            GD.Print($"RELOCK TEST: opened  emp={_world.Emp} wave={_world.Wave:0.0} state={Game.State} mode={_hud.Computer.Mode}");
+            TakeLaptop();
+            if (Game.State == GameState.Inspecting) EndInspect();
+            GD.Print($"RELOCK TEST: taken  emp={_world.Emp} wave={_world.Wave:0.0} state={Game.State} laptop={Game.Counts.ContainsKey("laptop")}");
+            await Until(() => false, 4);
+            GD.Print($"RELOCK TEST: waited  emp={_world.Emp} wave={_world.Wave:0.0} state={Game.State}");
+            Go(29 * Map.Cell, 12 * Map.Cell, 0, 0, Under.Second, true);
+            BeginInspect(Items.All["laptop"], false);
+            await Frames(20);
+            OpenLaptop();
+            _hud.Computer.Source = Staff.Original(0);
+            _hud.Computer.Run();
+            await Frames(10);
+            CloseComputer();
+            if (Game.State == GameState.Inspecting) EndInspect();
+            GD.Print($"RELOCK TEST: locked  emp={_world.Emp} pushed={_world.Pushed} door={_world.DoorOpen(Staff.Doors[0])} state={Game.State} wave={_world.Wave:0.0}");
+            ulong t0 = Time.GetTicksMsec();
+            int emp = _world.Emp, lastIn = -1;
+            bool everIn = false, everOpen = false;
+            while (Time.GetTicksMsec() - t0 < 150000)
+            {
+                await Frames(1);
+                int inside = Walker.All.Count(w => w.Alive && w.Level == Under.Second && Map.CellOf(w.GlobalPosition).X >= 24 && Map.CellOf(w.GlobalPosition).Y > 10);
+                bool open = _world.DoorOpen(Staff.Doors[0]);
+                if (_world.Emp != emp || inside != lastIn || open != everOpen && open)
+                {
+                    GD.Print($"RELOCK TEST: t={(Time.GetTicksMsec() - t0) / 1000f:0.0}s emp={_world.Emp} pushed={_world.Pushed} door={open} inside={inside} wave={_world.Wave:0.0} state={Game.State} at={Map.CellOf(_player.GlobalPosition)}");
+                    emp = _world.Emp; lastIn = inside;
+                }
+                everIn |= inside > 0; everOpen |= open;
+            }
+            GD.Print($"RELOCK TEST: {(!everIn && !everOpen ? "a door locked by radio stays shut for two and a half minutes and nothing gets past it" : "FAILED")}  wave={_world.Wave} hunters={Walker.All.Count(w => w.Hunter)}");
+            GetTree().Quit();
+            return;
+        }
+        if (dir.EndsWith("horns"))
+        {
+            // the whole of it in real time, as it is played: open the first door, go through, lock it again, and wait
+            Turret.Blind = true;
+            Go(29 * Map.Cell, 9 * Map.Cell, 180, 0, Under.Second, true);
+            SetStaff(0, true, Staff.Original(0).Replace("MustBeEmployee=true;", "MustBeEmployee=false;"));
+            await Until(() => false, 3);
+            Go(29 * Map.Cell, 12 * Map.Cell, 0, 0, Under.Second, true);
+            SetStaff(0, false, Staff.Original(0));
+            ulong t0 = Time.GetTicksMsec();
+            bool everIn = false;
+            for (int k = 0; k < 20; k++)
+            {
+                await Until(() => false, 10);
+                var h = Walker.All.Where(w => w.Hunter).ToList();
+                int inside = h.Count(w => Map.CellOf(w.GlobalPosition).Y > 10 && Map.CellOf(w.GlobalPosition).X == 29);
+                everIn |= inside > 0;
+                GD.Print($"HORNS TEST: t={(Time.GetTicksMsec() - t0) / 1000f:0}s wave={_world.Wave:0.0} twelve={h.Count} leaving={h.Count(w => w.Leaving)} inside={inside} door={_world.DoorOpen(Staff.Doors[0])}");
+            }
+            bool done = _world.Wave < -1.5f && !Walker.All.Any(w => w.Hunter) && !everIn && !_world.DoorOpen(Staff.Doors[0]);
+            GD.Print($"HORNS TEST: {(done ? "two minutes of horns, the twelve out for the second of them and kept out by a locked door, and then they are gone" : "FAILED")}");
             GetTree().Quit();
             return;
         }
@@ -2391,7 +2464,7 @@ public partial class Main : Node3D
         Turret.Blind = true;
         bot.Damage(1, true);
         int afterOne = bot.Hp;
-        bot.Damage(Robot.RifleDamage * 7, true);
+        bot.Damage(14, true);
         bool hurt = bot.Alive && bot.Hp == Robot.FullHp - 15 && !_world.GateOpen(Gates.Exit);
         bot.Damage(Robot.FullHp, true);
         bool dead = !bot.Alive && bot.State == Robot.Mode.Dead && _world.RobotDead && _world.GateOpen(Gates.Exit) && _world.DoorOpen(Robot.ExitDoor);
@@ -2414,7 +2487,7 @@ public partial class Main : Node3D
     {
         Turret.Blind = true;
         Go(29 * Map.Cell, 12 * Map.Cell, 0, 0, Under.Second, true);
-        _world.Wave = 0.2f;
+        _world.Wave = Staff.Stay + 0.2f;
         await Until(() => Walker.All.Count(w => w.Hunter) == 12, 3);
         ulong t0 = Time.GetTicksMsec();
         for (int k = 0; k < 7; k++)
@@ -2434,6 +2507,22 @@ public partial class Main : Node3D
         bool reopened = _world.DoorOpen(Staff.Doors[0]);
         await Until(() => Walker.All.Any(w => w.Hunter && Map.CellOf(w.GlobalPosition).Y > 10), 20);
         int inside = Walker.All.Count(w => w.Hunter && Map.CellOf(w.GlobalPosition).Y > 10);
+        // the horns stop: every one of them goes back, and they are not sent for again
+        Go(4 * Map.Cell, 4 * Map.Cell, 0, 0, Under.Second, true);
+        _world.Wave = 0.1f;
+        await Until(() => _world.Wave < 0, 2);
+        bool called = Walker.All.Where(w => w.Hunter).All(w => w.Leaving) && Walker.All.Count(w => w.Hunter) == 12;
+        await Until(() => false, 12);
+        int nearer = Walker.All.Count(w => w.Hunter && Map.CellOf(w.GlobalPosition).X < 23);
+        await Until(() => !Walker.All.Any(w => w.Hunter), 110);
+        int left = Walker.All.Count(w => w.Hunter);
+        _world.SetStaff(0, false, Staff.Original(0));
+        _world.SetStaff(0, true, Staff.Original(0).Replace("MustBeEmployee=true;", "MustBeEmployee=false;"));
+        await Until(() => false, 1);
+        bool never = _world.Wave < -1.5f && !Walker.All.Any(w => w.Hunter);
+        _world.ResetStaff();
+        never &= _world.Wave < -1.5f;
+        GD.Print($"WAVE TEST: {(called && left == 0 && never ? "when the horns stop all twelve turn back, are gone when they get there, and do not come again" : "FAILED")}  called={called} nearer={nearer} left={left} never={never}");
         GD.Print($"WAVE TEST: {(swung && pushed && reopened && inside > 0 ? "a door that is not checking can be pushed shut, and opens again for the walkers, who come through" : "FAILED")}  swung={swung} pushed={pushed} reopened={reopened} inside={inside}");
     }
 
@@ -2546,14 +2635,14 @@ public partial class Main : Node3D
 
         // ---- the twelve: with the door shut they stand outside it
         Go(29 * C, 12 * C, 0, 0, Under.Second, true);
-        _world.Wave = 0.2f;
+        _world.Wave = Staff.Stay + 0.2f;
         await Until(() => Walker.All.Count(w => w.Hunter) == 12, 3);
         int came = Walker.All.Count(w => w.Hunter);
         Go(16 * C, 17 * C, -90, -6, Under.Second, true);
         await Frames(30);
         await Shot(dir, "u_wave_arrives");
         Go(29 * C, 12 * C, 0, 0, Under.Second, true);
-        await Until(() => Walker.All.Where(w => w.Hunter).Count(w => Map.CellOf(w.GlobalPosition).X >= 22) >= 10, 40);
+        await Until(() => Walker.All.Where(w => w.Hunter).Count(w => Map.CellOf(w.GlobalPosition).X >= 22 && Map.CellOf(w.GlobalPosition).Y < 10) >= 10, 40);
         int outside = Walker.All.Where(w => w.Hunter).Count(w => Map.CellOf(w.GlobalPosition).X >= 22 && Map.CellOf(w.GlobalPosition).Y < 10);
         int inside = Walker.All.Where(w => w.Hunter).Count(w => Map.CellOf(w.GlobalPosition).Y > 10 && Map.CellOf(w.GlobalPosition).X == 29);
         Go(24 * C, 4 * C, -90, -6, Under.Second, true);

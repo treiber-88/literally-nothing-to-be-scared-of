@@ -27,7 +27,7 @@ public static class Last
     public static readonly Vector3I RoomDoor = new(27, 5, Level), CageCell = new(4, 23, Level), CageDoorway = new(5, 23, Level);
     /// <summary>Where the cage stands, and which way: its gate is toward the room.</summary>
     public static Transform3D CageFrame => new(new Basis(Vector3.Up, Mathf.Pi / 2), Map.Center(CageCell.X, CageCell.Y, Level));
-    public static readonly Vector3I RameshCell = new(28, 4, Level), ScreenCell = new(27, 4, Level), LiftDeskCell = new(8, 22, Level);
+    public static readonly Vector3I RameshCell = new(28, 4, Level), BookCell = new(27, 4, Level), LiftDeskCell = new(8, 22, Level);
     /// <summary>Seconds: until it gets here, to get through a door that has been told no, through a dead one that is shut, and what there is past the eighth.</summary>
     public const float Arrive = 120f, CodedHold = 40f, DeadHold = 60f, Final = 300f, Stride = 2.5f;
     public const float Reach = 2.7f;
@@ -505,7 +505,12 @@ public partial class World
             }
         }
 
-        if (key == Last.ScreenCell) node.AddChild(new Briefing { Layer = layer, Position = new Vector3(0, 0, -0.35f), Rotation = new Vector3(0, Mathf.Pi, 0) });
+        if (key == Last.BookCell)
+        {
+            // a table in front of the door, and on it the one thing anybody left for whoever came next
+            Place(node, "table", new Vector3(0, 0, -0.35f), 0);
+            AddBox(body, PropBox["table"], new Vector3(0, PropBox["table"].Y / 2, -0.35f), 0);
+        }
         if (key == Last.RoomDoor + new Vector3I(0, 1, 0)) Paint("EIGHT  DOORS\n\u2193", 3, 1.8f, 0.0018f, amber);
         if (key == Last.Doors[7] + new Vector3I(-1, 0, 0)) Paint("\u2190  ELEVATOR", 0, 1.9f, 0.0018f, amber);
 
@@ -1016,92 +1021,6 @@ public class Remark : IInteractable
     public string Prompt { get; set; }
     public string Says;
     public void Interact(Player player) => Game.Hud.Say(Says);
-}
-
-/// <summary>
-/// The screen on a stand in front of the door out of the computer room. When somebody comes near it for the first
-/// time it plays what it was left to play: assets/video/briefing.ogv, if there is one.
-/// </summary>
-public partial class Briefing : Node3D
-{
-    public uint Layer = 524288;
-    public const string File = "res://assets/video/briefing.ogv";
-    /// <summary>It has been played in this game already (it plays once; using it plays it again).</summary>
-    public static bool Played;
-    SubViewport _view;
-    VideoStreamPlayer _video;
-    Label _card;
-    OmniLight3D _glow;
-    float _age;
-
-    public bool Playing => _video != null && _video.IsPlaying();
-
-    public override void _Ready()
-    {
-        var stand = Kit.Make("tv_stand");
-        stand.Layers = Layer;
-        AddChild(stand);
-        var solid = new StaticBody3D { CollisionLayer = 1, CollisionMask = 0 };
-        solid.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(0.9f, 1.9f, 0.5f) }, Position = new Vector3(0, 0.95f, 0) });
-        AddChild(solid);
-
-        _view = new SubViewport { Size = new Vector2I(960, 540), RenderTargetUpdateMode = SubViewport.UpdateMode.Always, TransparentBg = false, Disable3D = true };
-        AddChild(_view);
-        _view.AddChild(new ColorRect { Color = new Color(0.01f, 0.012f, 0.02f), AnchorRight = 1, AnchorBottom = 1 });
-        _card = new Label
-        {
-            Text = "LEVEL  \u221225\n\nORIENTATION\n\nplease stand in front of the screen", HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-            AnchorRight = 1, AnchorBottom = 1,
-        };
-        _card.AddThemeFontOverride("font", Hud.Serif);
-        _card.AddThemeFontSizeOverride("font_size", 44);
-        _card.AddThemeColorOverride("font_color", new Color(0.75f, 0.80f, 0.9f));
-        _view.AddChild(_card);
-        if (ResourceLoader.Exists(File))
-        {
-            _video = new VideoStreamPlayer { Stream = GD.Load<VideoStream>(File), Expand = true, AnchorRight = 1, AnchorBottom = 1, Visible = false, VolumeDb = 0f };
-            _video.Finished += () => { _video.Visible = false; _card.Text = "LEVEL  \u221225\n\nEND  OF  ORIENTATION"; };
-            _view.AddChild(_video);
-        }
-        var mat = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoTexture = _view.GetTexture(), DisableFog = true };
-        AddChild(new MeshInstance3D { Mesh = new QuadMesh { Size = new Vector2(1.06f, 0.596f), Material = mat }, Layers = Layer, Position = new Vector3(0, 1.50f, 0.047f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-        _glow = new OmniLight3D { Position = new Vector3(0, 1.5f, 0.7f), LightColor = new Color(0.6f, 0.7f, 1f), LightEnergy = 0.9f, OmniRange = 5f, OmniAttenuation = 1.3f, LightCullMask = Layer | World.HandLayer };
-        AddChild(_glow);
-        var use = new InteractBody { CollisionLayer = 2, CollisionMask = 0, Target = new Replay { Screen = this } };
-        use.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(1.1f, 0.64f, 0.12f) }, Position = new Vector3(0, 1.50f, 0.03f) });
-        AddChild(use);
-    }
-
-    public void Play()
-    {
-        Played = true;
-        if (_video == null)
-        {
-            _card.Text = "LEVEL  \u221225\n\nORIENTATION\n\n(the tape is not in the machine yet)";
-            return;
-        }
-        _video.Visible = true;
-        _video.Stop();
-        _video.Play();
-    }
-
-    public override void _Process(double delta)
-    {
-        _age += (float)delta;
-        _glow.LightEnergy = 0.9f + 0.12f * Mathf.Sin(_age * 31f) * Mathf.Sin(_age * 4.1f);
-        if (_video != null) _video.Paused = Game.State == GameState.Paused && Game.Main.Net.PeerCount == 0;
-        var p = Player.I;
-        if (Played || p == null || Game.State != GameState.Playing) return;
-        var local = ToLocal(p.GlobalPosition);
-        if (local.Z > 0.2f && local.Z < 4.2f && Mathf.Abs(local.X) < 3f && Mathf.Abs(local.Y) < 1.5f) Play();
-    }
-
-    class Replay : IInteractable
-    {
-        public Briefing Screen;
-        public string Prompt => "Play it again";
-        public void Interact(Player player) => Screen.Play();
-    }
 }
 
 /// <summary>The machine in the last room: lift.cs, and the box under it.</summary>

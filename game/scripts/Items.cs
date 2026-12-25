@@ -206,6 +206,35 @@ public static class Items
             },
         };
 
+        BookItem("eight", "\u201cEight Doors\u201d", "A thin red book, left on a table where nobody going out of that door could miss it. The hand is Petrov\u2019s, and it is in a hurry.");
+        Books["eight"] = new Book
+        {
+            Title = "Eight Doors",
+            Spreads = new[]
+            {
+                new BookSpread
+                {
+                    Left = "THIS IS THE BOTTOM.\n\nThere is nothing under this floor. There is one way out of it, and it is up: an elevator, at the far end of the hall that begins behind this table.\n\nBetween here and the elevator there are eight doors.\n\nRead all of this before you open the first one. You will not have the time afterwards. In this room nothing is counting. In the hall, something is.",
+                    Sketch = "doorway",
+                },
+                new BookSpread
+                {
+                    Left = "WHAT IS COMING.\n\nYou have heard it howl, on the way down. It has always been a long way off.\n\nThe moment you step into the hall it knows where you are, and it starts down. You will hear it, over and over, nearer each time.\n\nIt takes two minutes to get to this floor.\n\nAfter that it comes along the hall behind you, one door at a time. If it gets into the same stretch of hall as you, the lamps go out, and that is all.",
+                    Right = "THE DOORS.\n\nEvery one of the eight opens by itself, when it is working, for anything that comes near it.\n\nFor you. For the machines that walk the halls. For it.\n\nSo a door that works does not slow it down at all. It walks through.\n\nA door only costs it time if it is SHUT and NOT WORKING when it gets there. Then it has to break it.\n\nGetting a door open is half of the job. The other half is leaving it shut and useless behind you.",
+                },
+                new BookSpread
+                {
+                    Left = "DOORS 1, 3, 5 AND 7 ASK A FILE.\n\nA machine beside each, and another on the far side.\n\nThe file says whether the door opens. As found, they all say no. Change the file until it says yes, F5, and go through.\n\nThen, at the machine on the far side, put the file back: F8, and F5. The door locks behind you.\n\nA locked door takes it forty seconds.\n\n[i]They are not all the same file.[/i]",
+                    Right = "DOORS 2, 4, 6 AND 8 WANT CURRENT.\n\nNo file. Beside each is a box of four wires and four screws. Where each wire goes is written on the wall across from the box.\n\nPut the wires right and the door opens.\n\nThen SHOOT THE BOX. The door stops as it stands, open. Go through, and push it shut by hand.\n\nA dead door that is shut takes it a whole minute.\n\nShoot the box first and that door never opens again.",
+                },
+                new BookSpread
+                {
+                    Left = "PAST THE EIGHTH.\n\nA room, a desk, and the cage.\n\nThe cage wants current too, and the file on that desk decides who gets it.\n\nOnce you are through the eighth door you have five minutes, whatever you did behind you. Give the cage what it wants, get in, press UP.\n\nMachines walk this floor: three in this room, one in each stretch of hall. The doors open for them too. Keep four rounds for the four boxes.",
+                    Right = "IF YOU HAVE MADE A MESS OF IT.\n\nA box shot too soon. A door locked with you on the wrong side of it.\n\nThen begin again: Esc, and R, and R again. The whole floor goes back to how you found it, and so do you.\n\nIf it catches you, the same.\n\nI do not know what is at the top. I know what is down here.\n\n[i]I got as far as the seventh.\n\n\u2014 J. P.[/i]",
+                },
+            },
+        };
+
         BookItem("stations", "\u201cWho Sits Where\u201d", "A grey book with a plan of a room on the front. Somebody kept it for a room full of people, and went on keeping it after there was nobody to keep it for.");
         Books["stations"] = new Book
         {

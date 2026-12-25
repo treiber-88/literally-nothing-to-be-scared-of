@@ -1707,6 +1707,7 @@ public partial class World : Node3D
         Fixed("can", new Vector3I(4, 15, 13), new Vector3(0.8f, 0, -0.3f));
         Fixed("rounds", new Vector3I(20, 17, 13), new Vector3(0.4f, 0, 0.8f));
         Fixed("rounds", new Vector3I(29, 22, 14), new Vector3(0.5f, 0, 0.7f));
+        Fixed("book_eight", Last.BookCell, new Vector3(0.05f, 0.762f, -0.35f));
         // -25: what the seventeen left in their drawers. Enough to put a bullet through four boxes, and to argue with what walks the halls.
         Fixed("ammobox", new Vector3I(24, 3, 18), new Vector3(-0.8f, 0, 0.2f));
         Fixed("magazine", new Vector3I(26, 2, 18), new Vector3(0.3f, 0, 0.9f));

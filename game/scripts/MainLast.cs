@@ -271,10 +271,16 @@ public partial class Main
         await Until(() => false, 0.8);
         bool picture = _player.Target is InteractBody || _player.Target != null;
         await Shot(dir, "02_ramesh");
-        Go(81f, 8.6f, 180, -2, L, false);
+        Go(81f, 9.2f, 180, -30, L, false);
         await Until(() => false, 1.2);
-        bool played = Briefing.Played;
-        await Shot(dir, "03_screen");
+        bool played = _world.Pickups.Values.Any(p => p.Spawn.Item == "book_eight" && p.Spawn.Cell == Last.BookCell) && Items.Books["eight"].Spreads.Length == 4;
+        await Shot(dir, "03_book");
+        _hud.ShowBook(Items.Books["eight"], 1);
+        await Frames(10);
+        await Shot(dir, "03_book_open");
+        for (int k = 2; k < 4; k++) { _hud.ShowBook(Items.Books["eight"], k); await Frames(10); await Shot(dir, $"03_book_{k + 1}"); }
+        _hud.HideBook();
+        if (dir.EndsWith("booklast")) return;
         Go(76f, 6.5f, -70, -6, L, false);
         await Until(() => false, 0.6);
         await Shot(dir, "04_room");
@@ -286,7 +292,7 @@ public partial class Main
         await Until(() => false, 0.6);
         await Shot(dir, "05_door_one");
         bool shut = !_world.LastOpen(0);
-        GD.Print($"LAST TEST: {(desks == 17 && walkers == 11 && played && began && shut ? "seventeen desks, eleven walkers, the screen plays to whoever stands at it, the howling starts in the hall, and the first door stays shut" : "FAILED")}  desks={desks} walkers={walkers} played={played} began={began} shut={shut} picture={picture}");
+        GD.Print($"LAST TEST: {(desks == 17 && walkers == 11 && played && began && shut ? "seventeen desks, eleven walkers, the book is on its table by the door, the howling starts in the hall, and the first door stays shut" : "FAILED")}  desks={desks} walkers={walkers} played={played} began={began} shut={shut} picture={picture}");
 
         // ---- a door that asks a file
         _world.LastEditing = 0;

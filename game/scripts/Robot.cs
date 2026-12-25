@@ -12,8 +12,8 @@ namespace Nothing;
 /// </summary>
 public partial class Robot : CharacterBody3D
 {
-    /// <summary>Its damage is kept with the turrets'. Thirty pistol rounds, or fifteen from the rifle; its head counts double.</summary>
-    public const int Id = 2000, FullHp = 30, RifleDamage = 2, BombDamage = 8, Level = Under.Third;
+    /// <summary>Its damage is kept with the turrets'. Thirty pistol rounds, or four from the rifle; its head counts double.</summary>
+    public const int Id = 2000, FullHp = 30, RifleDamage = 8, BombDamage = 8, Level = Under.Third;
     public static Robot I;
     public static readonly Vector3I DockCell = new(6, 17, Level), ExitDoor = new(6, 21, Level);
     /// <summary>The room it keeps to.</summary>

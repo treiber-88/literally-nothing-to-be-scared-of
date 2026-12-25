@@ -266,7 +266,7 @@ public partial class Net : Node
     void LaptopMoved(int at, int linked)
     {
         if (World.I == null) return;
-        World.I.LaptopAt = Mathf.Clamp(at, -1, Staff.Count - 1);
+        World.I.LaptopAt = Mathf.Clamp(at, -1, Staff.FarLedge + Staff.Wing - 1);
         World.I.Linked = Mathf.Clamp(linked, 0, Staff.Count - 1);
     }
 

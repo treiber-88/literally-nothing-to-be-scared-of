@@ -132,7 +132,11 @@ public static class Staff
 {
     /// <summary>Wing: the three on -22, which are put back as they were found when whoever opened them dies. Skull: the fourth.</summary>
     public const int Level = Under.Second, Count = 4, Wing = 3, Skull = 3;
+    /// <summary>Added to a door's number in World.LaptopAt when the laptop is on the ledge on the far side of it.</summary>
+    public const int FarLedge = 8;
     public const float Minute = 60f;
+    /// <summary>How long the twelve are out, with the horns still going, before they are called back for good.</summary>
+    public const float Stay = 60f;
     public static readonly Vector3I[] Doors = { new(29, 10, Level), new(29, 14, Level), new(29, 18, Level), new(15, 17, Under.Third) };
     /// <summary>Where the laptop goes to talk to the fourth: a ledge in the hall beside it.</summary>
     public static readonly Vector3I SkullLedge = new(16, 16, Under.Third);
@@ -478,11 +482,15 @@ public partial class CrucDesk : Node3D, IInteractable
 public partial class Ledge : Node3D, IInteractable
 {
     public int Index;
+    /// <summary>There is one each side of a door on -22, and both talk to that door. This is the one past it.</summary>
+    public bool FarSide;
+    /// <summary>What World.LaptopAt says while the laptop is on this one.</summary>
+    public int Slot => Index + (FarSide ? Staff.FarLedge : 0);
     public uint Layer = 65536;
     MeshInstance3D _laptop;
     OmniLight3D _glow;
 
-    bool Here => World.I != null && World.I.LaptopAt == Index;
+    bool Here => World.I != null && World.I.LaptopAt == Slot;
     static bool Carried => Game.Counts.ContainsKey("laptop");
 
     public string Prompt => Here ? "Use the computer" : Carried ? "Put the computer on the ledge" : "";
@@ -521,7 +529,7 @@ public partial class Ledge : Node3D, IInteractable
     public void Interact(Player player)
     {
         if (Here) Game.Main.OpenLaptop();
-        else if (Carried) Game.Main.PlaceLaptop(Index);
+        else if (Carried) Game.Main.PlaceLaptop(Slot);
     }
 }
 
@@ -537,8 +545,13 @@ public partial class World
     public readonly string[] EmpCode = new string[Staff.Count];
     /// <summary>Which ledge the laptop is on (-1: somebody has it, or it is lying about), and which door it last talked to.</summary>
     public int LaptopAt, Linked;
-    /// <summary>Below nought: nothing is coming. Above: seconds until the twelve arrive. Nought: they are here.</summary>
+    /// <summary>
+    /// -1: nothing is coming. Above nought: the horns are sounding, and this is how many seconds they have left. For the first
+    /// minute of it nothing else happens; for the rest (Staff.Stay) the twelve are out. -2: it is over, and they do not come again.
+    /// </summary>
     public float Wave = -1;
+    public const float WaveOver = -2f;
+    float _leaving = -1;
     readonly List<Walker> _wave = new();
     AudioStreamPlayer _alarm;
 
@@ -558,19 +571,25 @@ public partial class World
     {
         if (!Unchecked(door)) return;
         Pushed = shut ? Pushed | (1 << door) : Pushed & ~(1 << door);
+        Note($"door {door + 1} {(shut ? "pushed shut by hand (not locked)" : "opened again")}");
     }
+
+    /// <summary>A line in the game's log about the doors of -22, so that what happened to them can be read afterwards.</summary>
+    void Note(string what) => GD.Print($"[-22 {Time.GetTimeStringFromSystem()}] {what}   (unlocked={Convert.ToString(Emp & 7, 2).PadLeft(3, '0')} pushed={Convert.ToString(Pushed & 7, 2).PadLeft(3, '0')} horns={Wave:0} laptop talks to door {Linked + 1})");
 
     /// <summary>A door that is not checking swings open for anything on legs that comes up to it.</summary>
     void OpenForWalkers()
     {
-        if (Pushed == 0) return;
+        // once the horns have stopped nothing that walks opens one of these again: a door pushed shut stays shut
+        if (Pushed == 0 || Wave < -1.5f) return;
         for (int d = 0; d < Staff.Count; d++)
         {
             if ((Pushed & (1 << d)) == 0) continue;
             var at = Map.Center(Staff.Doors[d].X, Staff.Doors[d].Y, Staff.Doors[d].Z);
             foreach (var w in Walker.All)
-                if (w.Alive && Mathf.Abs(w.GlobalPosition.Y - at.Y) < 2.5f && new Vector2(w.GlobalPosition.X - at.X, w.GlobalPosition.Z - at.Z).Length() < 3.4f)
+                if (w.Alive && !w.Leaving && Mathf.Abs(w.GlobalPosition.Y - at.Y) < 2.5f && new Vector2(w.GlobalPosition.X - at.X, w.GlobalPosition.Z - at.Z).Length() < 3.4f)
                 {
+                    Note($"a walker (#{w.Index}{(w.Hunter ? ", one of the twelve" : ", one that patrols here")}) has come up to door {d + 1}, which was only pushed shut");
                     Game.Main.PushStaff(d, false);
                     break;
                 }
@@ -594,7 +613,8 @@ public partial class World
         EmpCode[door] = code == Staff.Original(door) ? null : code;
         Emp = open ? Emp | (1 << door) : Emp & ~(1 << door);
         Pushed &= ~(1 << door);
-        if (door == 0 && open && !was && Wave < 0) Wave = Staff.Minute;
+        if (door == 0 && open && !was && Wave < 0 && Wave > -1.5f) Wave = Staff.Minute + Staff.Stay;
+        Note($"door {door + 1} told by its file: {(open ? "DO NOT CHECK (it opens for anything)" : "check (locked)")}");
     }
 
     /// <summary>Whoever let them in is dead, or the game is starting again: the doors are as they were found and nothing is coming.</summary>
@@ -607,7 +627,9 @@ public partial class World
                 w.QueueFree();
             }
         _wave.Clear();
-        Wave = -1;
+        _leaving = -1;
+        Note("reset: somebody died or the game began again; the three doors are locked as found");
+        Wave = Wave < -1.5f ? WaveOver : -1;      // once they have been called back they stay away, whoever dies
         // (the fourth door, on -23, is nothing to do with them: it stays as it was left)
         Emp &= 1 << Staff.Skull;
         Pushed &= 1 << Staff.Skull;
@@ -618,6 +640,7 @@ public partial class World
     public void SpawnWave(bool arriving)
     {
         if (_wave.Count > 0) return;
+        Note(arriving ? "the twelve set out from the far end" : "the twelve are put outside the first door (a loaded game)");
         for (int k = 0; k < Staff.From.Length; k++)
         {
             var w = new Walker { Index = Walker.Posts.Length + k, Hunter = true, Level = Staff.Level, Home = arriving ? Staff.From[k] : Staff.Outside[k], Far = Staff.Outside[k] };
@@ -642,12 +665,40 @@ public partial class World
             _alarm.QueueFree();
             _alarm = null;
         }
-        if (Wave == 0 && _wave.Count == 0) SpawnWave(false);   // a game that was saved with them at the door
+        if (_leaving >= 0)
+        {
+            // they are on their way back. Each is gone when it gets there; any that cannot get there is gone soon enough anyway
+            _leaving += dt;
+            bool any = false;
+            foreach (var w in _wave)
+            {
+                if (!IsInstanceValid(w) || w.IsQueuedForDeletion() || !w.Alive) continue;
+                if (w.Left || _leaving > 60f)
+                {
+                    TurretHp.Remove(w.Id);
+                    w.QueueFree();
+                }
+                else any = true;
+            }
+            if (!any) _leaving = -1;
+        }
+        if (Wave == 0) Wave = WaveOver;                          // a game saved, before there was any calling back, with them at the door
         if (Wave <= 0) return;
+        float was = Wave;
         Wave -= dt;
+        if (Wave <= Staff.Stay && _wave.Count == 0) SpawnWave(was > Staff.Stay);   // (a saved game finds them already at the door)
         if (Wave > 0) return;
-        Wave = 0;
-        SpawnWave(true);
+        Wave = WaveOver;
+        Note("the horns stop; the twelve are called back");
+        foreach (var w in _wave)
+        {
+            if (!IsInstanceValid(w) || !w.Alive) continue;
+            w.Home = Staff.From[(w.Index - Walker.Posts.Length) % Staff.From.Length];
+            w.Leaving = true;
+            w.State = Walker.Mode.Hunt;
+        }
+        _leaving = 0;
+        if (Player.I != null && Map.LevelOf(Player.I.GlobalPosition.Y) == Staff.Level) Game.Hud?.Flash("The horns stop. Whatever they called turns round and goes back.");
     }
 
     /// <summary>What -21 and -22 have that is not a wall: CRUC and its box, the beams, the ledges, and what is written up.</summary>
@@ -701,8 +752,18 @@ public partial class World
                 Paint("MustBeEmployee=true=safe", 3, 1.55f, 0.0021f, chalk).Font = Terminal.Mono;
             }
             // and again on the far side, where it is read by whoever has just come through
+            if (key == door + new Vector3I(0, 1, 0)) node.AddChild(new Ledge { Index = i, FarSide = true, Layer = layer, Position = new Vector3(Half - 0.12f, 0, -0.35f), Rotation = new Vector3(0, -Mathf.Pi / 2, 0) });
             if (key == door + new Vector3I(0, 1, 0)) Paint("MustBeEmployee=true=safe\n\nSHUT  IT  BEHIND  YOU", 3, 1.6f, 0.0021f, chalk).Font = Terminal.Mono;
         }
         if (key == new Vector3I(22, 8, Staff.Level)) Paint("EMPLOYEES  ONLY  BEYOND  THIS  POINT", 3, 1.8f, 0.0017f, amber);
+        // scrawled by somebody who lived through it once: on the way up to the first door, and again past it
+        var hand = new SystemFont { FontNames = new[] { "Ink Free", "Segoe Script", "Lucida Handwriting", "Comic Sans MS", "serif" } };
+        foreach (var at in new[] { Staff.Doors[0] + new Vector3I(0, -3, 0), Staff.Doors[0] + new Vector3I(0, 2, 0) })
+            if (key == at)
+            {
+                var scrawl = Paint("they only come while\nthe horns are going.\n\nwhen the horns STOP\nthey all go back\n& they don't come again.\n\nwait it out", 1, 1.5f, 0.0019f, chalk);
+                scrawl.Font = hand;
+                scrawl.RotationDegrees += new Vector3(0, 0, -2.5f);
+            }
     }
 }

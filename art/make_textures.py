@@ -1472,6 +1472,7 @@ BOOKS = [
     ("csharp", ["C# CODE"], (0.07, 0.20, 0.10), "braces"),
     ("electricity", ["ON", "ELECTRICITY"], (0.42, 0.30, 0.04), "bolt"),
     ("stations", ["WHO SITS", "WHERE"], (0.26, 0.27, 0.29), "stations"),
+    ("eight", ["J. PETROV", "", "EIGHT", "DOORS"], (0.36, 0.05, 0.04), "doorway"),
 ]
 
 

@@ -51,6 +51,9 @@ public partial class Walker : CharacterBody3D
     public Vector2I Home, Far;
     /// <summary>One of the twelve on -22. It has no beat: it goes to wherever anybody is, for as long as there is a way.</summary>
     public bool Hunter;
+    /// <summary>The horns have stopped: it is going back to where it came from (Home), and when it gets there it has Left.</summary>
+    public bool Leaving, Left;
+    float _lost;
     public int Id => IdBase + Index;
     public int Hp = FullHp;
     public Mode State = Mode.Patrol;
@@ -329,7 +332,7 @@ public partial class Walker : CharacterBody3D
     void Look()
     {
         _sees = false;
-        if (Turret.Blind) return;
+        if (Turret.Blind || Leaving) return;
         float best = float.MaxValue;
         var player = Player.I;
         if (player != null && Game.State != GameState.Menu)
@@ -421,6 +424,19 @@ public partial class Walker : CharacterBody3D
                 }
                 break;
             case Mode.Hunt:
+                if (Leaving)
+                {
+                    // called off: back the way it came, looking at nobody
+                    if (Cell == Home) { Left = true; break; }
+                    if ((_hunt -= dt) < 0)
+                    {
+                        _hunt = 1.5f;
+                        // no way back (a door has been shut on it): it does not stand about waiting for one
+                        if (!Route(Home) && (_lost += 1.5f) > 4f) { Left = true; break; }
+                    }
+                    Follow(Chase, dt);
+                    break;
+                }
                 if ((_hunt -= dt) < 0)
                 {
                     _hunt = 0.7f;

@@ -71,7 +71,7 @@ for v in "abcde":
     tex_mat(f"wall_{v}", f"wall_{v}_col.jpg", f"wall_{v}_nrm.jpg", f"wall_{v}_orm.jpg")
 for n in ("floor", "ceiling", "door", "bars", "steel", "locker", "plate", "mattress", "grip", "can"):
     tex_mat(n, f"{n}_col.jpg", f"{n}_nrm.jpg", f"{n}_orm.jpg")
-BOOK_TAGS = ["liar", "door", "catalogue", "zeno", "visitors", "kennel", "minutes", "stairs", "ship", "round", "pipes", "seventeen", "orientation", "containment", "incident", "petrov", "water", "dontread", "trial", "csharp", "electricity", "stations"]
+BOOK_TAGS = ["liar", "door", "catalogue", "zeno", "visitors", "kennel", "minutes", "stairs", "ship", "round", "pipes", "seventeen", "orientation", "containment", "incident", "petrov", "water", "dontread", "trial", "csharp", "electricity", "stations", "eight"]
 for b in BOOK_TAGS:
     tex_mat(f"cover_{b}", f"book_{b}_col.jpg", "book_nrm.jpg", "book_orm.jpg")
 tex_mat("pages", "pages_col.jpg")
@@ -2458,7 +2458,7 @@ def tall():
 
 
 def last():
-    """Level -25: the picture and the envelope, the screen on its stand, the cage, the jaws. And what is at the top:
+    """Level -25: the picture and the envelope, the cage, the jaws. And what is at the top:
     the car and the jacket of a suit."""
 
     def outward(mb, start, inward=False):
@@ -2507,29 +2507,6 @@ def last():
     mb.box((0.220, 0.050, 0.0010), (0, 0.055 + 0.022, 0.0125), "envelope", rot=R(28, 0, 0))
     mb.box((0.216, 0.106, 0.0006), (0, 0, 0.0035), "envelope")
     finish("envelope", mb, bevel=0.0004)
-
-    # ---- the screen: a large flat one on a stand with castors, the kind that is wheeled into a meeting. It faces -Y.
-    mb = MB()
-    mb.box((1.13, 0.060, 0.666), (0, -0.008, 1.50), "plastic_dark")
-    mb.box((1.066, 0.004, 0.602), (0, -0.040, 1.50), "glass_dark")
-    for sx in (-1, 1):
-        mb.box((0.030, 0.014, 0.666), (sx * 0.550, -0.043, 1.50), "plastic_dark")
-    for sz in (-1, 1):
-        mb.box((1.13, 0.014, 0.030), (0, -0.043, 1.50 + sz * 0.318), "plastic_dark")
-    mb.box((0.006, 0.004, 0.006), (0.50, -0.051, 1.186), "led_green")
-    mb.box((0.30, 0.050, 0.30), (0, 0.040, 1.46), "plastic_grey")                 # the bracket behind it
-    for sx in (-1, 1):
-        mb.box((0.050, 0.030, 1.55), (sx * 0.10, 0.075, 0.855), "steel")          # two uprights
-        mb.box((0.060, 0.78, 0.040), (sx * 0.36, 0.0, 0.085), "steel")            # feet, front to back
-        for sy in (-1, 1):
-            mb.cyl(0.030, 0.024, (sx * 0.36, sy * 0.35, 0.030), "tyre", axis="x", n=12)
-            mb.box((0.020, 0.036, 0.040), (sx * 0.36, sy * 0.35, 0.052), "steel")
-    mb.box((0.78, 0.060, 0.040), (0, 0.075, 0.085), "steel")
-    mb.box((0.62, 0.30, 0.016), (0, 0.02, 0.86), "plastic_grey")                  # a shelf, with the box that plays the thing
-    mb.box((0.30, 0.20, 0.045), (0.08, 0.02, 0.891), "plastic_dark")
-    mb.box((0.006, 0.003, 0.006), (0.19, -0.081, 0.891), "led_amber")
-    mb.seg((0.0, 0.085, 0.92), (0.02, 0.070, 1.35), 0.006, 0.006, "black", n=6)
-    finish("tv_stand", mb, bevel=0.003, smooth=40)
 
     # ---- the cage: a goods lift of the old kind. Sheet to the waist, lattice above it, a plate floor, and a gate that folds.
     # 2.5 m square inside and 2.5 m high; the way out is -Y, 1.26 m wide.
