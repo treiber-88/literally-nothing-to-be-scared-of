@@ -767,7 +767,8 @@ public partial class TerminalView : Control
     public bool Lasers => Mode == 1;
     /// <summary>Which file it has open: 0 the door of -15, 1 lasers.cs on -17, 2 CRUC on -21, 3 the laptop and one of the doors of -22.</summary>
     public int Mode;
-    public const int DoorFile = 0, LaserFile = 1, CrucFile = 2, StaffFile = 3, PowerFile = 4, GridFile = 5;
+    public const int DoorFile = 0, LaserFile = 1, CrucFile = 2, StaffFile = 3, PowerFile = 4, GridFile = 5, LastFile = 6, LiftFile = 7;
+    static int LastDoor => World.I.LastEditing;
     int Door => World.I.Linked;
     float _done = -1;
     int _marked = -1;
@@ -908,11 +909,25 @@ public partial class TerminalView : Control
             _keys.Text = "F5   save, and tell the grid      \u00b7      F8   put the file back as it was      \u00b7      Esc   step back";
             Source = World.I.GridCode;
         }
+        else if (mode == LastFile)
+        {
+            _name.Text = Last.FileName(LastDoor) + "      plugged in at the door";
+            _keys.Text = "F5   save, and tell the door      \u00b7      F8   put the file back as it was      \u00b7      Esc   step back";
+            Source = World.I.LastCode[LastDoor / 2] ?? Last.Original(LastDoor);
+        }
+        else if (mode == LiftFile)
+        {
+            _name.Text = Last.LiftFile + "      CRUC  \u00b7  plant control, level \u221225";
+            _keys.Text = "F5   save, and close the box on it      \u00b7      F8   put the file back as it was      \u00b7      Esc   step back";
+            Source = World.I.LiftCode;
+        }
         _edit.Editable = true;
         _edit.ClearUndoHistory();
         _edit.SetCaretLine(0);
         _edit.SetCaretColumn(0);
-        if (mode == PowerFile) Say("> The box is closed. " + TallLines(), Dim);
+        if (mode == LastFile) Say(World.I.LastWorks(LastDoor) ? $"> Door {LastDoor + 1} opens for anyone. And for anything." : $"> Door {LastDoor + 1} opens for nobody.", Dim);
+        else if (mode == LiftFile) Say("> The box is closed. " + LiftLines(), Dim);
+        else if (mode == PowerFile) Say("> The box is closed. " + TallLines(), Dim);
         else if (mode == GridFile) Say(GridLine(), Dim);
         else if (mode == CrucFile) Say("> The box is closed. " + Lines(), Dim);
         else if (mode == StaffFile) Say((World.I.Emp & (1 << Door)) != 0 ? $"> Door {Door + 1} is not checking. It opens for anyone, and for anything." : $"> Door {Door + 1} is checking. It is shut.", Dim);
@@ -934,7 +949,7 @@ public partial class TerminalView : Control
     public void Restore()
     {
         if (_done > 0) return;
-        Source = Mode == PowerFile ? Tall.PowerOriginal : Mode == GridFile ? Tall.GridOriginal : Mode == CrucFile ? Cruc.Original : Mode == StaffFile ? Staff.Original(Door) : Lasers ? LaserScript.Original : DoorScript.Original;
+        Source = Mode == LastFile ? Last.Original(LastDoor) : Mode == LiftFile ? Last.LiftOriginal : Mode == PowerFile ? Tall.PowerOriginal : Mode == GridFile ? Tall.GridOriginal : Mode == CrucFile ? Cruc.Original : Mode == StaffFile ? Staff.Original(Door) : Lasers ? LaserScript.Original : DoorScript.Original;
         Say(Mode != DoorFile ? "> The file is as it was. It has not been saved: F5." : "> The file is as he left it.", Dim);
         Sfx.Flat("key_beep", -12f, 0.8f);
     }
@@ -944,6 +959,32 @@ public partial class TerminalView : Control
     {
         if (_done > 0) return;
         Unmark();
+        if (Mode == LastFile)
+        {
+            var d = Staff.Ask(_edit.Text);
+            if (!d.Ran)
+            {
+                Wrong(Last.FileName(LastDoor), d.Line, d.Message + "\n> The door goes by the last file that made sense.");
+                return;
+            }
+            Game.Main.SetLast(LastDoor, d.Open, _edit.Text);
+            Say(d.Open ? $"> Saved. OpensForAnyone() answers true.\n> Door {LastDoor + 1} opens for anyone. And for anything." : $"> Saved. OpensForAnyone() answers false.\n> Door {LastDoor + 1} opens for nobody.", d.Open ? Red : new Color(0.8f, 1f, 0.85f));
+            Sfx.Flat("key_beep", -8f, d.Open ? 0.7f : 1.5f);
+            return;
+        }
+        if (Mode == LiftFile)
+        {
+            var c = Last.AskLift(_edit.Text);
+            if (!c.Ran)
+            {
+                Wrong(Last.LiftFile, c.Line, c.Message);
+                return;
+            }
+            Game.Main.SetLift(_edit.Text);
+            Say("> Saved. The box closes on it.\n> " + LiftLines(), new Color(0.8f, 1f, 0.85f));
+            Sfx.Flat("breaker", -6f);
+            return;
+        }
         if (Mode == PowerFile)
         {
             var c = Tall.AskPower(_edit.Text);
@@ -1037,6 +1078,13 @@ public partial class TerminalView : Control
         var f = World.I.TallFeeds;
         string Held(int i) => $"{Tall.Names[i]} {f[i]} A, {(f[i] >= Tall.Hold ? "HOLDING" : "let go")}";
         return Held(Tall.Lamps) + "      " + Held(Tall.Fans) + $"\n> {Tall.Names[Tall.Button]} {f[Tall.Button]} A, {(World.I.ButtonLive ? "LIVE" : $"DEAD: it wants {Tall.ButtonNeeds}")}";
+    }
+
+    static string LiftLines()
+    {
+        var f = World.I.LiftFeeds;
+        string Held(int i) => $"{Last.LineNames[i]} {f[i]} A, {(f[i] >= Last.Hold ? "HOLDING" : "let go")}";
+        return Held(Last.LineDoors) + "      " + Held(Last.LinePumps) + $"\n> {Last.LineNames[Last.LineCar]} {f[Last.LineCar]} A, {(World.I.CarLive ? "LIVE" : $"DEAD: it wants {Last.CarNeeds}")}";
     }
 
     static string GridLine()

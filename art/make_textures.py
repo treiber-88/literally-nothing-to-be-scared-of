@@ -1912,6 +1912,65 @@ def make_person():
     save(np.stack([np.ones_like(rough), rough, np.zeros_like(rough)], -1), "skin_orm.jpg")
 
 
+# ---------------------------------------------------------------- level -25 and what is above it
+def make_last():
+    """The picture on the seventeenth desk (the owner's own photograph, art/textures_cc0/ramesh.jpg), the ground
+    above the building, and the line of trees round it."""
+    im = Image.open(os.path.join(SRC, "ramesh.jpg")).convert("RGB").resize((384, 512), Image.LANCZOS)
+    a = np.asarray(im).astype(np.float32) / 255.0
+    rng = np.random.default_rng(2501)
+    # a print that has stood on a desk under a tube for years: a little faded, a little yellow
+    a = a * 0.90 + 0.06
+    a *= np.array([1.0, 0.97, 0.88], np.float32)
+    a *= (0.96 + 0.08 * fbm((512, 384), rng, 60, 3))[..., None]
+    save(a, "ramesh_col.jpg", 92)
+
+    # the lot: packed gravel and dirt, darker where the water stands
+    S = 1024
+    stones = noise((S, S), 1.6, rng)
+    small = noise((S, S), 0.7, rng)
+    patch = fbm((S, S), rng, 150, 4)
+    wet = np.clip((fbm((S, S), rng, 110, 3) - 0.55) * 4, 0, 1)
+    h = np.clip((stones - 0.42) * 3.0, 0, 1) * 0.8 + small * 0.2
+    col = np.array([0.30, 0.28, 0.25], np.float32) * (0.55 + 0.55 * h[..., None]) * (0.75 + 0.5 * patch[..., None])
+    col = col * (1 - 0.55 * wet[..., None])
+    Image.fromarray((np.clip(col, 0, 1) * 255).astype(np.uint8)).save(os.path.join(UI, "ground_col.jpg"), quality=90)
+    ax, ay = height_to_normal_xy(h * (1 - 0.8 * wet), 5.0)
+    flat = np.zeros((S, S, 3), np.float32) + np.array([0.5, 0.5, 1.0], np.float32)
+    Image.fromarray((np.clip(combine_normal(flat, ax, ay), 0, 1) * 255).astype(np.uint8)).save(os.path.join(UI, "ground_nrm.jpg"), quality=92)
+
+    # the trees: a strip that wraps round the horizon. Firs, mostly, of every height, three ranks deep.
+    Wd, Hd = 4096, 512
+    out = np.zeros((Hd, Wd, 4), np.float32)
+    r = random.Random(2502)
+    for rank, (shade, lo, hi) in enumerate(((0.050, 0.45, 0.80), (0.032, 0.35, 0.70), (0.016, 0.25, 0.62))):
+        layer = Image.new("L", (Wd, Hd), 0)
+        d = ImageDraw.Draw(layer)
+        x = -20.0
+        while x < Wd + 20:
+            ht = r.uniform(lo, hi) * Hd
+            wd = ht * r.uniform(0.16, 0.26)
+            tiers = r.randint(6, 10)
+            for k in range(tiers):
+                f0 = k / tiers
+                y0 = Hd - ht * (1 - f0)
+                y1 = y0 + ht / tiers * 1.9
+                half = wd * (0.18 + 0.82 * (f0 + 1 / tiers)) * r.uniform(0.85, 1.1)
+                lean = r.uniform(-3, 3)
+                for xx in (x, x - Wd, x + Wd):      # so that the strip meets itself
+                    d.polygon([(xx + lean, y0), (xx - half, y1), (xx + half, y1)], fill=255)
+            for xx in (x, x - Wd, x + Wd):
+                d.rectangle((xx - 3, Hd - ht * 0.5, xx + 3, Hd), fill=255)
+            x += wd * r.uniform(0.35, 0.9)
+        # under the tops it is one dark wall of them
+        d.rectangle((0, Hd - Hd * (0.30 - 0.06 * rank), Wd, Hd), fill=255)
+        m = np.asarray(layer.filter(ImageFilter.GaussianBlur(1.2 + rank * 0.3))).astype(np.float32) / 255.0
+        tint = np.array([shade * 0.9, shade * 1.1, shade], np.float32)
+        out[..., :3] = out[..., :3] * (1 - m[..., None]) + tint * m[..., None]
+        out[..., 3] = np.maximum(out[..., 3], m)
+    Image.fromarray((np.clip(out, 0, 1) * 255).astype(np.uint8), "RGBA").save(os.path.join(UI, "treeline.png"))
+
+
 if __name__ == "__main__":
     import sys
     only = set(sys.argv[1:])
@@ -1964,4 +2023,6 @@ if __name__ == "__main__":
         make_grid_scale()
     if want("person"):
         make_person()
+    if want("last"):
+        make_last()
     print("done ->", OUT)

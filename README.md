@@ -68,6 +68,10 @@ On -23 there is a fourth such door, with a skull and crossbones stencilled on it
 
 On -24 there are ten walkers, eleven ceiling guns, and more ammunition than on any level above it. The way on is at the far end of a test hall seven metres high, and three full-size tripods stand in the hall. They can be shot like any other tripod, but nobody lasts long enough in front of three of them to do it. Up a short stair at the west end of the hall is a small control room, a metre and a half above the hall's floor, whose windows look down its length at all three; neither the tripods nor anybody else can see or shoot through the glass. Under the hall's ceiling hangs a grid of beams on two rails. In the control room `power.cs` (CRUC, the same scheme as on -21: 60 amperes in, 60 out, nothing over its rating) gives the grid's button 5 amperes, and the button wants 15; `grid.cs` says how many centimetres above the floor the grid stops when the button sends it down. The heights are painted up the walls of the hall. Stopped anywhere across the heads of the tripods, the beams set them smoking, then burning, and after eight seconds they burst, one after another. The grid burns whoever it is brought down on, too, and its beams go out if its fans are starved. A third machine shows where the grid is and what the button is getting.
 
+Level -25 is the last. It begins in a room of seventeen desks with a screen on a stand in front of its door; the screen plays `game/assets/video/briefing.ogv` (Ogg Theora, the only kind Godot plays) to whoever walks up to it, and shows a card until that file exists. Beyond the door is a hall with eight doors. Doors 1, 3, 5 and 7 each ask a file, which is edited at the machine on the shelf beside the door (there is one on each side). Doors 2, 4, 6 and 8 work only while their box feeds them: four wires to four screws, as written on the wall opposite, and a bullet through the box stops the door as it stands. A door that works opens for anything near it. From the first step into the hall something is on its way: two minutes to arrive, forty seconds through a door whose file says no, a minute through a dead door that is shut, and no time at all through one that works. Past the eighth door there are five minutes to give the elevator its current at the desk in the last room. Eleven walkers patrol the level. Nothing on -25 is saved, and dying there begins the level again.
+
+The pause screen on -23 and -25 offers R (twice) to begin the level again.
+
 ## Achievements
 
 The list is in `game/scripts/Achievements.cs`, taken from `steam achievments.md`. Earning one shows a card at the top right, and "Achievements" on the title screen lists them all. They belong to the player and not to a saved game, and are kept in `achievements.json` in the game's user folder. Each has an id of the form `ACH_...`, to be used as its API name on Steam, and everything that earns one goes through `Achievements.Unlock()`, which is the one place Steam will have to be told.
@@ -80,5 +84,6 @@ Each player sees the other, their torch, their pistol, and what they do to doors
 
 ## Third-party material
 
+- `art/textures_cc0/ramesh.jpg` is the owner's own photograph (the framed picture on -25). The goggles in it carry a maker's logo: worth a look before the game is sold.
 - Godot Engine: MIT licence. A shipped game must include the Godot licence text.
 - Source texture scans in `art/textures_cc0/` are from Poly Haven, licensed CC0.

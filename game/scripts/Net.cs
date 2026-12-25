@@ -103,6 +103,7 @@ public partial class Net : Node
             (World.I.CodesOpen[0] ? 1 : 0) | (World.I.CodesOpen[1] ? 2 : 0) | (World.I.Sealed ? 4 : 0) | (World.I.CodesOpen[2] ? 8 : 0) | (World.I.Punched ? 16 : 0) | (World.I.GuardDead ? 32 : 0) | (World.I.CodesOpen[Code.Script] ? 64 : 0) | (World.I.CodesOpen[Code.Slide] ? 128 : 0) | (Wiring.Code << 8), World.I.Lines, World.I.Fire, World.I.Pool, 1 + _seats++ % MostGuests);
         RpcId(id, nameof(Deeper), World.I.CrucCode, World.I.Emp | (World.I.Pushed << 8), World.I.EmpCode[0] ?? "", World.I.EmpCode[1] ?? "", World.I.EmpCode[2] ?? "", World.I.EmpCode[3] ?? "", World.I.LaptopAt, World.I.Linked, World.I.Wave);
         RpcId(id, nameof(TallSet), World.I.PowerCode, World.I.GridCode, World.I.GridDown, World.I.GridH);
+        RpcId(id, nameof(LastSet), LastArgs());
         RpcId(id, nameof(Below), World.I.Drain2, World.I.Water2, World.I.Sweeps[0], World.I.Sweeps[1], World.I.LaserCode, World.I.Signed);
         // one more of them: one more rifle in the armoury, and a fifth more of what lies in the rooms. Everybody is told.
         World.I.SetCrowd(1 + PeerCount);
@@ -160,6 +161,56 @@ public partial class Net : Node
         World.I.SetGrid(grid);
         World.I.GridDown = down;
         World.I.GridH = Mathf.Clamp(h, Tall.Lowest, Tall.Parked);
+    }
+
+    // ------------------------------------------------------------------ -25
+    Variant[] LastArgs()
+    {
+        var w = World.I;
+        return new Variant[]
+        {
+            w.LastCode[0] ?? "", w.LastCode[1] ?? "", w.LastCode[2] ?? "", w.LastCode[3] ?? "", w.LiftCode, new Godot.Collections.Array<int>(w.Feed),
+            w.LastYes | (w.FeedShot << 8) | (w.Ajar << 12) | (w.Broken << 20), w.Chase, w.Beast, w.BeastT, w.FinalAt, w.Gone,
+        };
+    }
+
+    /// <summary>How -25 stands: the files, the wires, which doors are open or broken, and how far behind it is.</summary>
+    public void SendLast()
+    {
+        if (PeerCount > 0) Rpc(nameof(LastSet), LastArgs());
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void LastSet(string c0, string c1, string c2, string c3, string lift, Godot.Collections.Array<int> feed, int bits, float chase, int beast, float beastT, float finalAt, bool gone)
+    {
+        var w = World.I;
+        if (w == null || feed.Count != w.Feed.Length || lift.Length > 20000) return;
+        string[] codes = { c0, c1, c2, c3 };
+        for (int i = 0; i < 4; i++) w.LastCode[i] = codes[i].Length > 0 && codes[i].Length < 20000 ? codes[i] : null;
+        w.SetLift(lift);
+        for (int i = 0; i < feed.Count; i++) w.Feed[i] = Mathf.Clamp(feed[i], Last.Loose, Last.Wires - 1);
+        w.LastYes = bits & 255;
+        w.FeedShot = (bits >> 8) & 15;
+        w.Ajar = (bits >> 12) & 255;
+        w.Broken = (bits >> 20) & 255;
+        w.Chase = chase;
+        w.Beast = Mathf.Clamp(beast, -1, Last.Count);
+        w.BeastT = beastT;
+        w.FinalAt = finalAt;
+        bool went = gone && !w.Gone;
+        w.Gone = gone;
+        if (went) Game.Main.LastGone();
+    }
+
+    public void SendLastReset()
+    {
+        if (PeerCount > 0) Rpc(nameof(LastReset));
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void LastReset()
+    {
+        if (World.I != null) Game.Main.LastRestarted();
     }
 
     public void SendCruc(string code)

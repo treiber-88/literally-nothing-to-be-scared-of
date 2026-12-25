@@ -224,6 +224,7 @@ public partial class Gun : Node3D
             return;
         }
         if (hit.Count > 0 && hit["collider"].AsGodotObject() is TurretBody tb) tb.Damage(Rifle ? (tb.Walker != null ? Walker.RifleDamage : tb.Robot != null ? Robot.RifleDamage : RifleDamage) : 1, true);
+        if (hit.Count > 0 && hit["collider"].AsGodotObject() is InteractBody { Target: IShootable target }) target.Shot();
         if (hit.Count > 0) Strike(hit["position"].AsVector3(), hit["normal"].AsVector3(), hit["collider"].AsGodotObject() as Node3D);
     }
 

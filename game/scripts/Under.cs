@@ -551,7 +551,7 @@ public partial class World
     public bool Unchecked(int door) => (Emp & (1 << door)) != 0;
 
     /// <summary>Would the door in this doorway open for a walker that came up to it?</summary>
-    public bool OpensForAnything(Vector3I key) => Array.IndexOf(Staff.Doors, key) is int d and >= 0 && Unchecked(d);
+    public bool OpensForAnything(Vector3I key) => (Array.IndexOf(Staff.Doors, key) is int d and >= 0 && Unchecked(d)) || (Last.IndexOf(key) is int last and >= 0 && LastWorks(last));
 
     /// <summary>A hand on one of those doors: pushed shut, or pulled open again. Only a door that is not checking moves.</summary>
     public void PushStaff(int door, bool shut)

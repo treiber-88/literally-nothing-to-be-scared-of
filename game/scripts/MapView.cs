@@ -51,7 +51,7 @@ public partial class MapView : Control
         new() { ['q'] = "The gun", ['W'] = "Barracks", ['S'] = "Stores" },
         new() { ['q'] = "The gun", ['A'] = "Armoury", ['r'] = "The assistant", ['M'] = "Mess" },
         new() { ['t'] = "Test hall", ['n'] = "Control room", ['A'] = "Armoury", ['S'] = "Stores", ['M'] = "Mess", ['W'] = "Barracks" },
-        new(),
+        new() { ['p'] = "Computer room", ['f'] = "Elevator room", ['e'] = "Elevator" },
     };
 
     static readonly Color Ink = new(0.15f, 0.10f, 0.06f);

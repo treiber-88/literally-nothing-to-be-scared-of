@@ -5,7 +5,7 @@ using Godot;
 
 namespace Nothing;
 
-public enum GameState { Menu, Playing, Inspecting, Inventory, Reading, Paused, Map, Panel, Keypad, Computer, Wiring, Station }
+public enum GameState { Menu, Playing, Inspecting, Inventory, Reading, Paused, Map, Panel, Keypad, Computer, Wiring, Station, Feed, Caught, Ending }
 
 public static class Game
 {
@@ -178,6 +178,10 @@ public partial class Main : Node3D
     {
         if (Session != null) Session.QueueFree();
         Session = null;
+        _ride = null;
+        _maw = null;
+        Briefing.Played = false;
+        SetSurface(0);
         _player = null;
         _hud = null;
         _world = null;
@@ -446,6 +450,11 @@ public partial class Main : Node3D
             _hud.Flash("Only the host can save. This is their building.");
             return false;
         }
+        if (_world.Chase >= 0 || Away)
+        {
+            _hud.Flash("Not now.");
+            return false;
+        }
         if (!_player.IsOnFloor() || _player.Riding || Lift.Busy)
         {
             _hud.Flash("Not while falling.");
@@ -465,6 +474,7 @@ public partial class Main : Node3D
         string t = "Paused\n\nEsc   resume";
         if (_guest) t += "\n\n(Only the host can save.)";
         else t += $"\n\nS   save the game\nF5   save again to slot {_slot}";
+        if (CanRestart) t += _restartArmed ? "\n\nR   again, to begin this level again" : "\n\nR   begin this level again";
         t += "\n\nQ   leave to the main menu";
         int others = Net.PeerCount;
         if (Net.Hosting) t += $"\n\nHosting at {Net.LocalAddress()}, port {Net.Port}. " + (others == 0 ? "Nobody has joined yet." : others == 1 ? "One other player is here." : $"{others} other players are here.");
@@ -551,6 +561,7 @@ public partial class Main : Node3D
         _env.AmbientLightEnergy = Mathf.Lerp(0.085f, 0.055f, depth);
         _env.FogDensity = Mathf.Lerp(0.020f, 0.030f, depth);
         _env.VolumetricFogDensity = Mathf.Lerp(0.024f, 0.036f, depth);
+        if (_surface > 0) ApplySurface();
 
         int level = Map.LevelOf(_player.GlobalPosition.Y);
         if (level != _level && Mathf.Abs(_player.GlobalPosition.Y - Map.FloorY(level)) < 0.4f)
@@ -648,7 +659,7 @@ public partial class Main : Node3D
     // ------------------------------------------------------------------ being shot
     public void Hurt(float amount, Vector3 from)
     {
-        if (_player == null || Game.Health <= 0) return;
+        if (_player == null || Game.Health <= 0 || Game.State == GameState.Caught || Game.State == GameState.Ending) return;
         Game.Health -= amount;
         _sinceHurt = 0;
         _hud.Hurt();
@@ -685,6 +696,7 @@ public partial class Main : Node3D
         else if (Game.State == GameState.Keypad) CloseKeypad();
         else if (Game.State == GameState.Computer) CloseComputer();
         else if (Game.State == GameState.Wiring) CloseWiring();
+        else if (Game.State == GameState.Feed) CloseFeed();
         else if (Game.State == GameState.Station) CloseStation();
         else if (Game.State == GameState.Reading) { CloseBook(); _justFound = true; EndInspect(); }
         else if (Game.State == GameState.Inspecting) { _justFound = true; EndInspect(); }
@@ -694,6 +706,12 @@ public partial class Main : Node3D
         {
             _world.ResetStaff();
             Net.SendStaffReset();
+        }
+        // and -25 begins again, for whoever dies on it
+        if (Last.Here(_player.GlobalPosition) && !Away)
+        {
+            _world.ResetLast();
+            Net.SendLastReset();
         }
         Slide.I?.Stop();
         Lift.Abort();
@@ -1233,7 +1251,7 @@ public partial class Main : Node3D
         switch (Game.State)
         {
             case GameState.Playing:
-                if (key == Key.Escape) { Game.State = GameState.Paused; _hud.SetPauseText(PauseText()); Input.MouseMode = Input.MouseModeEnum.Visible; }
+                if (key == Key.Escape) { Game.State = GameState.Paused; _restartArmed = false; _hud.SetPauseText(PauseText()); Input.MouseMode = Input.MouseModeEnum.Visible; }
                 else if (key == Key.F5) Save(_slot);
                 else if (key == Key.E) _player.Target?.Interact(_player);
                 else if (key == Key.Tab || key == Key.I) OpenInventory();
@@ -1273,12 +1291,32 @@ public partial class Main : Node3D
                 {
                     if (Save(_slot)) _hud.SetPauseText(PauseText());
                 }
+                else if (key == Key.R && CanRestart)
+                {
+                    if (_restartArmed) RestartLevel();
+                    else
+                    {
+                        _restartArmed = true;
+                        _hud.SetPauseText(PauseText());
+                    }
+                }
                 else if (key == Key.Q)
                 {
                     Net.Close();
                     ToMenu("");
                 }
                 else handled = false;
+                break;
+            case GameState.Feed:
+                if (key == Key.E || key == Key.Escape || key == Key.Tab) CloseFeed();
+                else if (!_hud.Feed.Key(key)) handled = false;
+                break;
+            case GameState.Ending:
+                if (_hud.Ended && (key == Key.Escape || key == Key.Enter || key == Key.Space || key == Key.E))
+                {
+                    Net.Close();
+                    ToMenu("");
+                }
                 break;
             case GameState.Inspecting:
                 if (key == Key.E || key == Key.Escape || key == Key.Tab) EndInspect();
@@ -1458,6 +1496,12 @@ public partial class Main : Node3D
         if (dir.EndsWith("deep"))
         {
             await RunDeepTest(dir);
+            GetTree().Quit();
+            return;
+        }
+        if (dir.EndsWith("last"))
+        {
+            await RunLastTest(dir);
             GetTree().Quit();
             return;
         }

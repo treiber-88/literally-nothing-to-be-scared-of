@@ -20,6 +20,9 @@ public partial class Hud : CanvasLayer
     public KeypadView Keypad;
     public TerminalView Computer;
     public WiringView Wires;
+    public FeedView Feed;
+    Label _end;
+    float _over = -1;
     public StationView Station;
     float _flashTime, _age, _titleAge;
     PanelContainer _award;
@@ -158,6 +161,9 @@ void fragment() {
         Wires = Anchored(new WiringView { MouseFilter = Control.MouseFilterEnum.Stop }, 0, 0, 1, 1);
         Wires.Visible = false;
         AddChild(Wires);
+        Feed = Anchored(new FeedView { MouseFilter = Control.MouseFilterEnum.Stop }, 0, 0, 1, 1);
+        Feed.Visible = false;
+        AddChild(Feed);
         Station = Anchored(new StationView { MouseFilter = Control.MouseFilterEnum.Stop }, 0, 0, 1, 1);
         Station.Visible = false;
         AddChild(Station);
@@ -255,6 +261,13 @@ void fragment() {
         _hurtFlash = Mathf.Max(0, _hurtFlash - dt * 1.8f);
         _hurt.SetShaderParameter("amount", _hurtFlash * 0.9f + (1 - Mathf.Clamp(Game.Health / 100f, 0, 1)) * 0.75f);
         _fade.Color = new Color(0, 0, 0, Mathf.Clamp(1.6f - _age * 0.45f, 0, 1));
+        if (_over >= 0)
+        {
+            // the end: black, and it stays black, and after a while there are words on it
+            _over += dt;
+            _fade.Color = Colors.Black;
+            _end.Modulate = new Color(1, 1, 1, Mathf.Clamp((_over - 2.5f) * 0.4f, 0, 1));
+        }
         _fade.Visible = _fade.Color.A > 0.001f;
         _title.Modulate = new Color(1, 1, 1, Mathf.Clamp(Mathf.Min(_titleAge * 0.8f, 4.2f - _titleAge), 0, 1));
         _hint.Modulate = new Color(1, 1, 1, Mathf.Clamp(Mathf.Min((_hintAge - 4f) * 0.5f, 24f - _hintAge), 0, 1));
@@ -325,6 +338,27 @@ void fragment() {
         _flash.Text = text;
         _flashTime = 2.6f;
     }
+
+    /// <summary>The same, for something long enough to need reading.</summary>
+    public void Say(string text)
+    {
+        _flash.Text = text;
+        _flashTime = 6.5f;
+    }
+
+    /// <summary>The screen goes black at once and does not come back. After a moment, these words.</summary>
+    public void End(string text)
+    {
+        if (_over >= 0) return;
+        _over = 0;
+        MoveChild(_fade, -1);
+        _end = Text(0.1f, 0.2f, 0.9f, 0.8f, 26, new Color(0.80f, 0.78f, 0.70f), Serif);
+        _end.Text = text;
+        _end.Modulate = new Color(1, 1, 1, 0);
+    }
+
+    /// <summary>Has the last of it been on the screen long enough to have been read?</summary>
+    public bool Ended => _over > 6f;
 
     public void ShowInspect(ItemDef def, bool justFound)
     {

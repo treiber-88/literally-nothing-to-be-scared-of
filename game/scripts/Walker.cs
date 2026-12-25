@@ -29,6 +29,10 @@ public partial class Walker : CharacterBody3D
         (Tall.Level, new(17, 24), new(27, 24)), (Tall.Level, new(4, 6), new(4, 19)), (Tall.Level, new(15, 7), new(15, 18)), (Tall.Level, new(28, 6), new(28, 22)),
         (Tall.Level, new(6, 5), new(14, 5)), (Tall.Level, new(17, 5), new(27, 5)), (Tall.Level, new(6, 12), new(14, 12)), (Tall.Level, new(17, 12), new(27, 12)),
         (Tall.Level, new(6, 19), new(14, 19)), (Tall.Level, new(17, 19), new(27, 19)),
+        // -25: three among the desks, and one to each stretch of the hall
+        (Last.Level, new(29, 2), new(25, 2)), (Last.Level, new(29, 3), new(24, 3)), (Last.Level, new(30, 0), new(30, 4)),
+        (Last.Level, new(27, 6), new(27, 9)), (Last.Level, new(27, 11), new(27, 13)), (Last.Level, new(27, 15), new(27, 17)), (Last.Level, new(27, 19), new(27, 21)),
+        (Last.Level, new(27, 23), new(25, 24)), (Last.Level, new(23, 24), new(21, 24)), (Last.Level, new(19, 24), new(17, 24)), (Last.Level, new(15, 24), new(13, 24)),
     };
     /// <summary>The one that stands in the cistern of -19, under the water, until the water is let out.</summary>
     public const int Sunk = 3;

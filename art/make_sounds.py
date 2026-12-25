@@ -1469,8 +1469,256 @@ def make_robot():
     write("robot_die", wet(x, IR_HALL, 0.30, 2.4), 0.95)
 
 
+def make_run():
+    """Level -25, the eight doors: something is coming and there is a hall to get down. Fast drums, toms going all the
+    time under them, and two overdriven guitars. Sixteen bars that go round without a seam."""
+    from scipy.signal import lfilter
+    r = np.random.default_rng(2588)
+    bpm = 172.0
+    s16 = 60.0 / bpm / 4
+    bar = s16 * 16
+    bars = 16
+    n = int(round(bars * bar * SR))
+    L = {k: np.zeros(n) for k in ("drums", "gtr", "lead", "bass")}
+    Rr = {k: np.zeros(n) for k in L}
+
+    def put(bus, x, at, gain=1.0, pan=0.0):
+        """Round the end and back to the beginning: the loop has no edge."""
+        i = int(round(at * SR)) % n
+        idx = (i + np.arange(len(x))) % n
+        np.add.at(L[bus], idx, x * gain * np.sqrt(0.5 * (1 - pan)))
+        np.add.at(Rr[bus], idx, x * gain * np.sqrt(0.5 * (1 + pan)))
+
+    # ---- a string: a burst of noise going round a delay that loses a little each time (and more when the hand is on it)
+    def string(f, dur, muted, rr):
+        d = SR / f - 0.5
+        N = int(d)
+        fr = d - N
+        g = 0.965 if muted else 0.9965
+        a = np.zeros(N + 2)
+        a[0] = 1.0
+        a[N] = -g * (1 - fr) * 0.5 - (0 if N > 1 else 0)
+        a[N + 1] = -g * (fr * 0.5 + 0.5 * (1 - fr))
+        a = np.append(a, -g * fr * 0.5)
+        m = int(dur * SR)
+        x = np.zeros(m)
+        burst = rr.standard_normal(N)
+        burst = lp(burst, 1400 if muted else 3800) - burst.mean()
+        x[:N] = burst
+        y = lfilter([1.0], a, x)
+        tt = np.arange(m) / SR
+        return y * np.minimum((dur - tt) / 0.012, 1).clip(0, 1)
+
+    def amp(x, gain):
+        """The amplifier: far too much of it, and then a speaker that has no top and no bottom."""
+        x = hp(x, 110)
+        x = x / (np.abs(x).max() + 1e-9)
+        y = np.tanh(x * gain) + 0.25 * np.tanh(x * gain * 3 + 0.3)
+        y = lp(hp(y, 85), 4600, 4)
+        return y + 0.6 * bp(y, 1800, 3200, 1)
+
+    def chord(root, dur, muted, rr):
+        f = hz(root)
+        m = int(dur * SR)
+        x = np.zeros(m)
+        for mult, lag in ((1.0, 0.0), (1.4983, 0.004), (2.0, 0.008)):      # root, fifth, octave: the pick crosses them one at a time
+            y = string(f * mult, dur - lag, muted, rr)
+            x[int(lag * SR):int(lag * SR) + len(y)] += y[:m - int(lag * SR)]
+        return x
+
+    # the rhythm guitar is played twice, once for each ear; each take is driven on its own
+    ROOTS = ["E2", "E2", "G2", "A2", "E2", "E2", "C3", "B2", "E2", "E2", "G2", "A2", "C3", "C3", "D3", "B2"]
+    OPEN = {0, 3, 6, 10, 12}             # the sixteenths that ring; the rest are chugged with the hand on the bridge
+    for take, pan in ((0, -0.85), (1, 0.85)):
+        rr = np.random.default_rng(900 + take)
+        dry = np.zeros(n + SR)
+        for b in range(bars):
+            for i in range(16):
+                at = b * bar + i * s16 + rr.uniform(0, 0.004)
+                ring = i in OPEN
+                root = ROOTS[b] if (i < 12 or b % 4 != 3) else ROOTS[(b + 1) % bars]
+                x = chord(root, s16 * (2.6 if ring else 0.95), not ring, rr) * (1.0 if ring else 0.75)
+                j = int(at * SR)
+                dry[j:j + len(x)] += x
+        wet_ = amp(dry, 9.0)
+        wet_[:SR] += wet_[n:n + SR]
+        put("gtr", wet_[:n], 0, 1.0, pan)
+
+    # the other guitar, from the ninth bar: one string at a time, bent a little, and held where it can be
+    LEAD = [("E4", 0, 3), ("G4", 3, 3), ("A4", 6, 2), ("B4", 8, 6), ("A4", 14, 2),
+            ("G4", 16, 3), ("E4", 19, 3), ("D4", 22, 2), ("E4", 24, 8),
+            ("B4", 32, 3), ("D5", 35, 3), ("E5", 38, 2), ("G5", 40, 6), ("E5", 46, 2),
+            ("D5", 48, 2), ("B4", 50, 2), ("A4", 52, 2), ("G4", 54, 2), ("F#4", 56, 4), ("B4", 60, 4)]
+    rr = np.random.default_rng(950)
+    dry = np.zeros(n + SR)
+    for rep in range(1):
+        for note, at16, len16 in LEAD:
+            dur = len16 * s16 * 1.05
+            f = hz(note)
+            m = int(dur * SR)
+            tt = np.arange(m) / SR
+            y = string(f, dur, False, rr)
+            # the bend and the shake are put on afterwards, by reading the note back a little unevenly
+            warp = tt + 0.0009 * np.sin(2 * np.pi * 5.6 * tt) * np.clip((tt - 0.12) / 0.15, 0, 1) / (f / 330)
+            y = np.interp(warp, tt, y)
+            j = int((8 * bar + rep * 0 + at16 * s16) * SR) if rep == 0 else int((8 * bar + at16 * s16) * SR + 0.011 * SR)
+            dry[j:j + m] += y * (1.0 if rep == 0 else 0.0)
+    lead = amp(dry, 14.0)
+    lead[:SR] += lead[n:n + SR]
+    lead = lead[:n]
+    echo = np.roll(lead, int(s16 * 3 * SR)) * 0.28
+    put("lead", lead, 0, 1.0, 0.15)
+    put("lead", echo, 0, 1.0, -0.5)
+
+    # ---- the bass: the root in eighths, with some of the amplifier's dirt
+    for b in range(bars):
+        for i in range(8):
+            f = hz(ROOTS[b]) / 2
+            m = int(s16 * 1.9 * SR)
+            tt = np.arange(m) / SR
+            x = (np.sin(2 * np.pi * f * tt) + 0.5 * np.sin(4 * np.pi * f * tt) + 0.25 * np.sin(6 * np.pi * f * tt)) * env(m, 0.004, 0.16)
+            put("bass", np.tanh(x * 2.0), b * bar + i * 2 * s16, 0.9 if i % 2 == 0 else 0.7)
+
+    # ---- the drums
+    def kick():
+        tt = t(0.32)
+        return np.sin(2 * np.pi * np.cumsum(46 + 130 * np.exp(-tt / 0.018)) / SR) * np.exp(-tt / 0.11) + bp(r.standard_normal(len(tt)), 1500, 5000) * np.exp(-tt / 0.004) * 0.35
+
+    def snare():
+        tt = t(0.3)
+        body = (np.sin(2 * np.pi * 196 * tt) + 0.6 * np.sin(2 * np.pi * 331 * tt)) * np.exp(-tt / 0.05)
+        wires = bp(r.standard_normal(len(tt)), 1200, 9000) * np.exp(-tt / 0.075)
+        return body * 0.7 + wires * 0.9
+
+    def hat(open_=False):
+        m = int((0.22 if open_ else 0.05) * SR)
+        return hp(r.standard_normal(m), 7000) * env(m, 0.0005, 0.07 if open_ else 0.012)
+
+    def crash():
+        tt = t(1.6)
+        return hp(r.standard_normal(len(tt)), 3500) * np.exp(-tt / 0.45) * (1 + 0.3 * np.sin(2 * np.pi * 410 * tt))
+
+    toms = [skin_drum(f, 0.3, r, drop=0.5, snap=0.25, body=0.09) for f in (74, 92, 118, 150)]
+    floor = [skin_drum(f, 0.4, r, drop=0.6, snap=0.2, body=0.13) for f in (52, 58)]
+    KICK = {0, 3, 6, 8, 10, 11, 14}
+    for b in range(bars):
+        late = b >= 8
+        fill = b % 8 == 7
+        if b % 8 == 0:
+            put("drums", crash(), b * bar, 0.5, 0.3)
+        for i in range(16):
+            at = b * bar + i * s16 + r.uniform(0, 0.003)
+            if fill and i >= 8:
+                # down the toms and off the end of the bar
+                put("drums", toms[3 - (i - 8) // 2], at, 0.95, -0.6 + 0.4 * ((i - 8) // 2))
+                if i % 2 == 0:
+                    put("drums", kick(), at, 0.8)
+                if i >= 14:
+                    put("drums", snare(), at, 0.9)
+                continue
+            if i in KICK or (late and i % 2 == 0 and i not in (4, 12)):
+                put("drums", kick(), at, 1.0)
+            if i in (4, 12):
+                put("drums", snare(), at, 1.0, 0.1)
+            elif late and i in (7, 15):
+                put("drums", snare(), at, 0.35, 0.1)                      # the stroke that is hardly played
+            if i % 2 == 0:
+                put("drums", hat(i == 14 and b % 2 == 1), at, 0.30 if i % 4 == 0 else 0.20, 0.45)
+            elif late:
+                put("drums", hat(), at, 0.12, 0.45)
+            # the toms never stop: low ones leaning on the same beats as the guitars, the rest filling in between
+            if i in OPEN:
+                put("drums", floor[i % 2], at, 0.62, -0.5)
+            elif i not in (4, 12):
+                put("drums", toms[(i * 5 + b) % 3], at, 0.26 if not late else 0.36, 0.55 if i % 2 else -0.3)
+
+    out = []
+    for ch in (L, Rr):
+        d = ch["drums"]
+        d = np.tanh(d * 1.1)
+        d = d + 0.35 * hp(d, 5000)
+        x = d * 1.0 + ch["gtr"] * 0.42 + ch["lead"] * 0.36 + lp(ch["bass"], 700) * 0.55
+        out.append(np.tanh(hp(x, 30) / np.abs(x).max() * 1.9))
+    write_stereo("run_music", out[0], out[1], 0.9)
+
+
+def loopable(x, fade=0.5):
+    """Fold the end of a sound over its beginning, so that it runs round without a seam."""
+    k = int(fade * SR)
+    w = np.linspace(0, 1, k)
+    out = x[:-k].copy()
+    out[:k] = out[:k] * w + x[-k:] * (1 - w)
+    return out
+
+
+def make_last():
+    """Level -25 and above it: the cage going up, and a wind, a car and a blow on the head."""
+    r = np.random.default_rng(2525)
+    # the cage on its way up: a winding motor somewhere above, the guides rubbing, and the lattice ringing as it goes
+    n = int(8.0 * SR)
+    tt = np.arange(n) / SR
+    motor = sum(np.sin(2 * np.pi * 48.5 * k * tt + r.uniform(0, 6)) / k ** 1.3 for k in range(1, 9)) * (1 + 0.08 * np.sin(2 * np.pi * 3.1 * tt))
+    rub = bp(r.standard_normal(n), 180, 900) * (0.5 + 0.5 * lp(r.standard_normal(n), 2.5, 1) * 60).clip(0, 1.5) * 0.35
+    x = lp(motor, 500) * 0.5 + rub
+    at = 0.0
+    while at < 7.9:
+        m = int(0.25 * SR)
+        f0 = r.uniform(900, 2600)
+        c = modes([f0, f0 * 1.47, f0 * 2.3], [0.03, 0.02, 0.012], [1, 0.6, 0.4], 0.25) * r.uniform(0.05, 0.22)
+        c += bp(r.standard_normal(m), 600, 4000) * env(m, 0.001, 0.012) * 0.2
+        place(x, c, at)
+        at += r.uniform(0.11, 0.55)
+    write("cage_loop", loopable(wet(x, IR_ROOM, 0.2, 0.0)[:n]), 0.6)
+
+    # wind over open ground, the first in a long time
+    n = int(12.0 * SR)
+    gust = 0.45 + 0.55 * (lp(r.standard_normal(n), 0.35, 1) * 900).clip(-1, 1) * 0.5 + 0.25
+    lo = bp(r.standard_normal(n), 90, 480) * gust
+    hi = bp(r.standard_normal(n), 500, 1900) * gust ** 2 * 0.35
+    whistle = bp(r.standard_normal(n), 950, 1150, 1) * (lp(r.standard_normal(n), 0.5, 1) * 600).clip(0, 1) * 0.25
+    write("wind_loop", loopable(lo + hi + whistle, 1.5), 0.6)
+
+    # a big engine ticking over
+    n = int(4.0 * SR)
+    tt = np.arange(n) / SR
+    rate = 13.0 * (1 + 0.012 * np.sin(2 * np.pi * 0.5 * tt))          # firings a second, over two
+    phs = np.cumsum(rate) / SR
+    pulse = np.exp(-((phs % 1.0) / 0.10)) * (1 + 0.25 * np.sin(2 * np.pi * phs / 4))
+    x = lp(pulse * r.standard_normal(n), 420) * 1.2 + np.sin(2 * np.pi * np.cumsum(rate * 2) / SR) * 0.5 + np.sin(2 * np.pi * np.cumsum(rate * 4) / SR) * 0.25
+    x += bp(r.standard_normal(n), 1500, 5000) * 0.02
+    write("car_idle", loopable(bp(x, 28, 1800), 0.3), 0.6)
+
+    # a heavy door of that car: the latch, and then the door going shut on its rubber
+    n = int(0.7 * SR)
+    x = np.zeros(n)
+    place(x, bp(r.standard_normal(1500), 1200, 6000) * env(1500, 0.0005, 0.006), 0.0)
+    place(x, modes([240, 610, 1150], [0.04, 0.02, 0.012], [1, 0.5, 0.3], 0.3) * 0.6, 0.004)
+    m = int(0.4 * SR)
+    place(x, lp(r.standard_normal(m), 260) * env(m, 0.002, 0.05) * 3.0 + modes([78, 132, 205], [0.09, 0.06, 0.04], [1, 0.7, 0.4], 0.4) * 1.5, 0.25)
+    place(x, bp(r.standard_normal(900), 900, 4000) * env(900, 0.0005, 0.005) * 0.6, 0.25)
+    write("car_door", x, 0.8)
+
+    # something heavy, to the side of the head. Mostly it is heard from the inside.
+    n = int(2.4 * SR)
+    tt = np.arange(n) / SR
+    x = np.zeros(n)
+    m = int(0.3 * SR)
+    place(x, lp(r.standard_normal(m), 300) * env(m, 0.001, 0.035) * 3 + np.sin(2 * np.pi * np.cumsum(120 * np.exp(-np.arange(m) / SR / 0.05) + 42) / SR) * env(m, 0.001, 0.09) * 2.5, 0.0)
+    place(x, bp(r.standard_normal(700), 1500, 5000) * env(700, 0.0003, 0.004) * 0.8, 0.0)
+    ring = np.sin(2 * np.pi * 3150 * tt) * 0.10 * np.interp(tt, [0, 0.05, 0.4, 2.4], [0, 1, 0.8, 0]) + np.sin(2 * np.pi * 3163 * tt) * 0.06 * np.exp(-tt / 0.9)
+    write("knockout", x + ring, 0.95)
+
+
 if __name__ == "__main__":
     import sys
+    if "run" in sys.argv[1:]:
+        make_run()
+        print("run done")
+        sys.exit()
+    if "last" in sys.argv[1:]:
+        make_last()
+        print("last done")
+        sys.exit()
     if "robot" in sys.argv[1:]:
         make_robot()
         print("robot done")
@@ -1510,4 +1758,7 @@ if __name__ == "__main__":
     make_slide()
     make_lift()
     make_below()
+    make_robot()
+    make_last()
+    make_run()
     print("done ->", os.path.abspath(OUT), len(os.listdir(OUT)), "files")

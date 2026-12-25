@@ -189,7 +189,7 @@ public partial class World : Node3D
     }
 
     /// <summary>Is the door in this doorway standing open? (A door that nobody has touched is as the building left it.)</summary>
-    public bool DoorOpen(Vector3I key) => Gates.IndexOf(key) is int gate and >= 0 ? GateOpen(gate) : DoorStates.TryGetValue(key, out var st) ? st.open : Map.Rand(key.X, key.Y, key.Z, 21) < 0.74f;
+    public bool DoorOpen(Vector3I key) => Last.IndexOf(key) is int last and >= 0 ? LastOpen(last) : Gates.IndexOf(key) is int gate and >= 0 ? GateOpen(gate) : DoorStates.TryGetValue(key, out var st) ? st.open : Map.Rand(key.X, key.Y, key.Z, 21) < 0.74f;
 
     public void SetValve(int valve, bool effects)
     {
@@ -503,6 +503,7 @@ public partial class World : Node3D
         for (int i = 0; i < Walker.Posts.Length; i++) AddChild(new Walker { Index = i });
         AddChild(new Robot());
         AddChild(new Grid());
+        ResetLast(false);
     }
 
     // ------------------------------------------------------------------ streaming
@@ -605,6 +606,7 @@ public partial class World : Node3D
         }
         RunWave((float)delta);
         RunTall((float)delta);
+        RunLast((float)delta);
         // the hall on -14 goes out under the sprinklers, and takes light again without them
         Fire = Mathf.MoveToward(Fire, Spraying ? 0 : 1, (float)delta / (Spraying ? 12f : 30f));
         Pool = Mathf.MoveToward(Pool, Spraying ? 0 : 1, (float)delta / 35f);
@@ -904,6 +906,7 @@ public partial class World : Node3D
         if (l == Seventeen.Level && y < 22 && x < 19) return Map.Mod3(x + 2 * y) != 0 ? -1 : Map.Rand(x, y, l, 3) < 0.6f ? 0 : 1;
         // and so are the halls the beams travel: they are meant to be seen coming too
         if (Sweep.HallOf(x, y, l) >= 0) return Map.Mod3(x + 2 * y) != 0 ? -1 : Map.Rand(x, y, l, 3) < 0.55f ? 0 : 1;
+        if (l == Last.Level) return Map.Mod3(x + 2 * y) != 0 ? -1 : Map.Rand(x, y, l, 3) < 0.7f ? 0 : 1;   // every stretch of the last hall has a lamp that works, more or less
         if (Map.Mod3(x + 2 * y) != 0) return -1;
         if (l == Map.StartCell.Z && x == Map.StartCell.X && y == Map.StartCell.Y + 1) return 1;   // the lamp outside your cell stutters
         float r = Map.Rand(x, y, l, 3);
@@ -927,9 +930,10 @@ public partial class World : Node3D
             // and the wall over the door, or a gun on the ceiling near one sees over the top of it and shoots through
             AddBox(body, new Vector3(1.12f, 0.86f, 0.24f), new Vector3(0, 2.57f, 0), yaw);
             int coded = Array.IndexOf(Code.DoorCells, key);
-            if (Gates.IndexOf(key) >= 0) node.AddChild(new PowerDoor { Index = Gates.IndexOf(key), Layer = layer, Rotation = new Vector3(0, yaw, 0) });
+            if (Last.IndexOf(key) >= 0) node.AddChild(new LastDoor { Index = Last.IndexOf(key), Layer = layer, Rotation = new Vector3(0, yaw, 0) });
+            else if (Gates.IndexOf(key) >= 0) node.AddChild(new PowerDoor { Index = Gates.IndexOf(key), Layer = layer, Rotation = new Vector3(0, yaw, 0) });
             else if (coded >= 0) node.AddChild(new CodeDoor { Index = coded, Layer = layer, Rotation = new Vector3(0, yaw, 0) });
-            else if (key != Odd.Doorway) node.AddChild(new Door { Key = key, Layer = layer, Rotation = new Vector3(0, yaw, 0) });
+            else if (key != Odd.Doorway && key != Last.CageDoorway) node.AddChild(new Door { Key = key, Layer = layer, Rotation = new Vector3(0, yaw, 0) });
         }
         else if (Map.Hall(c))
         {
@@ -990,7 +994,7 @@ public partial class World : Node3D
             {
                 float r = Map.Rand(cx, cy, l, 3);
                 int state = l == 0 ? (r < 0.42f ? 0 : r < 0.60f ? 1 : 2) : (r < 0.22f ? 0 : r < 0.42f ? 1 : 2);
-                if (c == 'q' || c == 'a' || c == 'b' || c == 'k' || c == 'C' || c == 'r' || (l == Cistern.Top2 && c == 'P')) state = r < 0.45f ? 0 : r < 0.75f ? 1 : 2;   // the long room is lit well enough to be shot in
+                if (c == 'p' || c == 'f' || c == 'q' || c == 'a' || c == 'b' || c == 'k' || c == 'C' || c == 'r' || (l == Cistern.Top2 && c == 'P')) state = r < 0.45f ? 0 : r < 0.75f ? 1 : 2;   // the long room is lit well enough to be shot in
                 if (study || c == 'g' || c == 'w' || c == 'z') state = 0;
                 if (interview) state = Math.Min(state, 1);   // the one lamp over the table always works, more or less
                 if (gallery) state = (cx + cy) % 4 != 0 ? 2 : c == 'J' ? 0 : 1;   // a few lamps still work in the cistern. Something wants to see.
@@ -1026,6 +1030,7 @@ public partial class World : Node3D
         FurnishLasers(node, body, key, layer);
         FurnishUnder(node, body, key, layer);
         FurnishTall(node, body, key, layer);
+        FurnishLast(node, body, key, layer);
         if (key == Twenty.BookCell)
         {
             Place(node, "table", new Vector3(0, 0, 0.6f), 0);
@@ -1702,6 +1707,14 @@ public partial class World : Node3D
         Fixed("can", new Vector3I(4, 15, 13), new Vector3(0.8f, 0, -0.3f));
         Fixed("rounds", new Vector3I(20, 17, 13), new Vector3(0.4f, 0, 0.8f));
         Fixed("rounds", new Vector3I(29, 22, 14), new Vector3(0.5f, 0, 0.7f));
+        // -25: what the seventeen left in their drawers. Enough to put a bullet through four boxes, and to argue with what walks the halls.
+        Fixed("ammobox", new Vector3I(24, 3, 18), new Vector3(-0.8f, 0, 0.2f));
+        Fixed("magazine", new Vector3I(26, 2, 18), new Vector3(0.3f, 0, 0.9f));
+        Fixed("magazine", new Vector3I(30, 2, 18), new Vector3(0.9f, 0, -0.3f));
+        Fixed("rounds", new Vector3I(29, 3, 18), new Vector3(-0.2f, 0, 0.2f));
+        Fixed("riflemag", new Vector3I(25, 3, 18), new Vector3(0.6f, 0, 0.3f));
+        Fixed("riflemag", new Vector3I(28, 2, 18), new Vector3(-0.5f, 0, 0.8f));
+        Fixed("riflemag", new Vector3I(30, 4, 18), new Vector3(0.8f, 0, -0.2f));
         GD.Print($"World: {id} things to find, {Pistols()} of them pistols");
     }
 }

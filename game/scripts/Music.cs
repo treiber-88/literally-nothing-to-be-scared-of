@@ -3,7 +3,7 @@ using Godot;
 namespace Nothing;
 
 /// <summary>
-/// The three pieces of music, and when each is heard. The title music plays whenever you are not in the building
+/// The pieces of music, and when each is heard. The title music plays whenever you are not in the building
 /// (the title screen and every page off it). The tripod's music plays while you are on its level and it is alive.
 /// The third is a few seconds of drums, heard while the thing that runs is on its way to the door to -15.
 /// </summary>
@@ -14,14 +14,16 @@ public partial class Music : Node
     /// <summary>Test runs: everything is decided as usual, and nothing is played.</summary>
     public bool Mute;
 
-    AudioStreamPlayer _title, _battle, _chase;
-    float _titleLevel, _battleLevel;
+    AudioStreamPlayer _title, _battle, _chase, _run;
+    float _titleLevel, _battleLevel, _runLevel;
 
     public bool TitleWanted { get; private set; }
     public bool BattleWanted { get; private set; }
     public bool ChasePlayed { get; private set; }
+    /// <summary>The eight doors of -25, with it somewhere behind.</summary>
+    public bool RunWanted { get; private set; }
 
-    const float TitleDb = -4f, BattleDb = -5f, ChaseDb = -3f;
+    const float TitleDb = -4f, BattleDb = -5f, ChaseDb = -3f, RunDb = -7f;
 
     public override void _Ready()
     {
@@ -33,6 +35,8 @@ public partial class Music : Node
         AddChild(_title);
         AddChild(_battle);
         AddChild(_chase);
+        _run = new AudioStreamPlayer();
+        AddChild(_run);
     }
 
     /// <summary>It has gone through and the door is shut: the music goes with it.</summary>
@@ -85,6 +89,8 @@ public partial class Music : Node
         bool menu = Game.State == GameState.Menu;
         TitleWanted = menu;
         BattleWanted = !menu && WithTripod();
+        var w = World.I;
+        RunWanted = !menu && w != null && Player.I != null && w.Chase >= 0 && !w.Gone && !w.Caught && !Game.Main.Away && Last.Here(Player.I.GlobalPosition);
         if (menu && _chase.Playing) _chase.Stop();
         if (Mute) return;
 
@@ -94,6 +100,9 @@ public partial class Music : Node
         // the tripod's music arrives quickly and leaves over a few seconds when it dies or you get away from it
         _battleLevel = Mathf.MoveToward(_battleLevel, BattleWanted ? 1 : 0, dt * (BattleWanted ? 1.2f : 0.3f));
         Run(_battle, "battle_music", _battleLevel, BattleDb, true);
+        // and the one for the eight doors: there from the first step into the hall, gone the moment it is over either way
+        _runLevel = Mathf.MoveToward(_runLevel, RunWanted ? 1 : 0, dt * (RunWanted ? 2.5f : 1.5f));
+        Run(_run, "run_music", _runLevel, RunDb, true);
     }
 
     static void Run(AudioStreamPlayer p, string name, float level, float db, bool loop)

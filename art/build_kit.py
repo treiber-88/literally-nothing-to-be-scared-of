@@ -121,6 +121,24 @@ BOX_ORDER = [4, 0, 5, 1, 2, 3]
 LASER_HEIGHTS = [0.35, 0.80, 1.25, 1.70, 2.15]
 
 
+# level -25, and above it
+tex_mat("ramesh", "ramesh_col.jpg")
+flat_mat("frame_wood", (0.045, 0.026, 0.014), 0.0, 0.45)
+flat_mat("envelope", (0.78, 0.74, 0.64), 0.0, 0.9)
+flat_mat("milk", (0.72, 0.72, 0.66), 0.0, 0.35)
+flat_mat("gum", (0.20, 0.018, 0.02), 0.0, 0.22)
+flat_mat("maw_dark", (0.012, 0.008, 0.008), 0.0, 0.30)
+flat_mat("suit", (0.014, 0.015, 0.019), 0.0, 0.78)
+flat_mat("shirt", (0.80, 0.80, 0.78), 0.0, 0.7)
+flat_mat("tie", (0.020, 0.004, 0.005), 0.0, 0.5)
+flat_mat("car_paint", (0.004, 0.004, 0.005), 0.6, 0.16)
+flat_mat("car_glass", (0.006, 0.008, 0.010), 0.2, 0.05)
+flat_mat("tyre", (0.012, 0.012, 0.012), 0.0, 0.92)
+flat_mat("chrome", (0.75, 0.75, 0.75), 1.0, 0.12)
+flat_mat("led_white", (1.0, 0.96, 0.86), 0.0, 0.3, emission=((1.0, 0.96, 0.86), 6.0))
+flat_mat("led_tail", (0.9, 0.03, 0.02), 0.0, 0.3, emission=((1.0, 0.04, 0.02), 3.0))
+
+
 # ------------------------------------------------------------------ mesh builder
 def R(x=0.0, y=0.0, z=0.0):
     return Euler((math.radians(x), math.radians(y), math.radians(z))).to_matrix()
@@ -2439,6 +2457,325 @@ def tall():
     finish("grid_button", mb, bevel=0.003, smooth=40, default_scale=1.4)
 
 
+def last():
+    """Level -25: the picture and the envelope, the screen on its stand, the cage, the jaws. And what is at the top:
+    the car and the jacket of a suit."""
+
+    def outward(mb, start, inward=False):
+        """Turn the faces added since `start` so that they face out of the shell they make (or into it)."""
+        vol = 0.0
+        for f in mb.f[start:]:
+            a = mb.v[f[0]]
+            for i in range(1, len(f) - 1):
+                vol += a.dot(mb.v[f[i]].cross(mb.v[f[i + 1]]))
+        if (vol < 0) != inward:
+            for k in range(start, len(mb.f)):
+                mb.f[k] = list(reversed(mb.f[k]))
+
+    def spline(vals, t):
+        i = min(int(t), len(vals) - 2)
+        f = t - i
+        p0, p1, p2, p3 = vals[max(i - 1, 0)], vals[i], vals[i + 1], vals[min(i + 2, len(vals) - 1)]
+        return 0.5 * (2 * p1 + (p2 - p0) * f + (2 * p0 - 5 * p1 + 4 * p2 - p3) * f * f + (3 * p1 - p0 - 3 * p2 + p3) * f ** 3)
+
+    def sp(c, p):
+        return math.copysign(abs(c) ** p, c)
+
+    # ---- the picture: 3 by 4, in a narrow dark frame that leans back on a strut. It faces -Y.
+    PW, PH, LEAN = 0.105, 0.140, 12
+    tilt = R(LEAN, 0, 0)
+    mb = MB()
+    up = tilt @ Vector((0, 0, 1))
+    c = Vector((0, 0, 0.012)) + up * (PH / 2 + 0.012)
+    mb.box((PW + 0.024, 0.010, PH + 0.024), c, "frame_wood", rot=tilt)
+    face = c + tilt @ Vector((0, -0.0056, 0))
+    mb.box((PW, 0.0012, PH), face, "ramesh", rot=tilt)
+    for sx in (-1, 1):
+        mb.box((0.013, 0.006, PH + 0.026), c + tilt @ Vector((sx * (PW / 2 + 0.0065), -0.006, 0)), "frame_wood", rot=tilt)
+    for sz in (-1, 1):
+        mb.box((PW + 0.026, 0.006, 0.013), c + tilt @ Vector((0, -0.006, sz * (PH / 2 + 0.0065))), "frame_wood", rot=tilt)
+    mb.box((0.030, 0.004, 0.125), (0, 0.047, 0.060), "frame_wood", rot=R(-22, 0, 0))
+
+    def uv_photo(co, n):
+        q = tilt.inverted() @ (Vector(co) - c)
+        return (0.5 + q.x / PW, 0.5 + q.z / PH)
+    finish("photo_frame", mb, uv={"ramesh": uv_photo}, bevel=0.0012)
+
+    # ---- the envelope: slit along the top, and the flap left standing a little
+    mb = MB()
+    mb.box((0.220, 0.110, 0.0032), (0, 0, 0.0016), "envelope")
+    mb.box((0.220, 0.050, 0.0010), (0, 0.055 + 0.022, 0.0125), "envelope", rot=R(28, 0, 0))
+    mb.box((0.216, 0.106, 0.0006), (0, 0, 0.0035), "envelope")
+    finish("envelope", mb, bevel=0.0004)
+
+    # ---- the screen: a large flat one on a stand with castors, the kind that is wheeled into a meeting. It faces -Y.
+    mb = MB()
+    mb.box((1.13, 0.060, 0.666), (0, -0.008, 1.50), "plastic_dark")
+    mb.box((1.066, 0.004, 0.602), (0, -0.040, 1.50), "glass_dark")
+    for sx in (-1, 1):
+        mb.box((0.030, 0.014, 0.666), (sx * 0.550, -0.043, 1.50), "plastic_dark")
+    for sz in (-1, 1):
+        mb.box((1.13, 0.014, 0.030), (0, -0.043, 1.50 + sz * 0.318), "plastic_dark")
+    mb.box((0.006, 0.004, 0.006), (0.50, -0.051, 1.186), "led_green")
+    mb.box((0.30, 0.050, 0.30), (0, 0.040, 1.46), "plastic_grey")                 # the bracket behind it
+    for sx in (-1, 1):
+        mb.box((0.050, 0.030, 1.55), (sx * 0.10, 0.075, 0.855), "steel")          # two uprights
+        mb.box((0.060, 0.78, 0.040), (sx * 0.36, 0.0, 0.085), "steel")            # feet, front to back
+        for sy in (-1, 1):
+            mb.cyl(0.030, 0.024, (sx * 0.36, sy * 0.35, 0.030), "tyre", axis="x", n=12)
+            mb.box((0.020, 0.036, 0.040), (sx * 0.36, sy * 0.35, 0.052), "steel")
+    mb.box((0.78, 0.060, 0.040), (0, 0.075, 0.085), "steel")
+    mb.box((0.62, 0.30, 0.016), (0, 0.02, 0.86), "plastic_grey")                  # a shelf, with the box that plays the thing
+    mb.box((0.30, 0.20, 0.045), (0.08, 0.02, 0.891), "plastic_dark")
+    mb.box((0.006, 0.003, 0.006), (0.19, -0.081, 0.891), "led_amber")
+    mb.seg((0.0, 0.085, 0.92), (0.02, 0.070, 1.35), 0.006, 0.006, "black", n=6)
+    finish("tv_stand", mb, bevel=0.003, smooth=40)
+
+    # ---- the cage: a goods lift of the old kind. Sheet to the waist, lattice above it, a plate floor, and a gate that folds.
+    # 2.5 m square inside and 2.5 m high; the way out is -Y, 1.26 m wide.
+    def lattice(mb, a, ux, uz, wd, ht, pitch=0.17, r=0.0045):
+        """Flat bars crossing on the diagonal, filling a rectangle that starts at `a` and runs wd along ux and ht along uz."""
+        a, ux, uz = Vector(a), Vector(ux), Vector(uz)
+        k = -int(ht / pitch) - 1
+        while k * pitch < wd:
+            c0 = k * pitch
+            p0, p1 = (max(c0, 0.0), max(-c0, 0.0)), (min(wd, ht + c0), min(ht, wd - c0))
+            if p1[0] - p0[0] > 0.02:
+                mb.seg(a + ux * p0[0] + uz * p0[1], a + ux * p1[0] + uz * p1[1], r, r, "bars", n=4)
+                mb.seg(a + ux * (wd - p0[0]) + uz * p0[1], a + ux * (wd - p1[0]) + uz * p1[1], r, r, "bars", n=4)
+            k += 1
+
+    mb = MB()
+    mb.box((2.50, 2.50, 0.050), (0, 0, -0.025), "plate")
+    mb.box((2.56, 2.56, 0.060), (0, 0, -0.080), "steel")
+    mb.box((2.50, 2.50, 0.030), (0, 0, 2.485), "locker")
+    mb.box((0.90, 0.20, 0.045), (0, 0, 2.448), "milk")                             # the lamp in the roof
+    mb.box((0.96, 0.26, 0.020), (0, 0, 2.466), "steel")
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            mb.box((0.060, 0.060, 2.47), (sx * 1.22, sy * 1.22, 1.235), "steel")
+    Z = Vector((0, 0, 1))
+    sides = [((-1.19, 1.235, 0), (1, 0, 0), 2.38), ((-1.235, -1.19, 0), (0, 1, 0), 2.38), ((1.235, -1.19, 0), (0, 1, 0), 2.38),
+             ((-1.19, -1.235, 0), (1, 0, 0), 0.56), ((0.63, -1.235, 0), (1, 0, 0), 0.56)]
+    for a, ux, wd in sides:
+        a, ux = Vector(a), Vector(ux)
+        mid = a + ux * wd / 2
+        thick = (wd, 0.012, 1) if ux.x else (0.012, wd, 1)
+        mb.box((thick[0], thick[1], 0.96), mid + Z * 0.52, "locker")
+        for z, hgt in ((1.02, 0.045), (2.44, 0.045), (0.035, 0.05)):
+            mb.box((wd if ux.x else 0.035, 0.035 if ux.x else wd, hgt), mid + Z * z, "steel")
+        lattice(mb, a + Z * 1.04, ux, Z, wd, 1.38)
+    for sx in (-1, 1):                                                              # the posts the gate shuts against
+        mb.box((0.050, 0.050, 2.44), (sx * 0.655, -1.235, 1.22), "steel")
+    mb.box((2.50, 0.050, 0.14), (0, -1.235, 2.39), "steel")                        # and the track it hangs from
+    mb.cyl(0.018, 2.30, (0, 1.17, 1.02), "steel", axis="x", n=10)                  # a rail to hold on to
+    for sx in (-1, 1):
+        mb.cyl(0.010, 0.06, (sx * 1.0, 1.20, 1.02), "steel", axis="y", n=8)
+    mb.box((0.018, 0.13, 0.30), (-1.222, -0.62, 1.34), "brass")                    # the plate the button is on
+    finish("lift_cage", mb, bevel=0.003, smooth=40, default_scale=1.0)
+
+    mb = MB()
+    GX0, GX1, GY = -0.63, 0.63, -1.285
+    n_bar = 9
+    for k in range(n_bar):
+        x = GX0 + 0.02 + (GX1 - GX0 - 0.04) * k / (n_bar - 1)
+        mb.box((0.016, 0.008, 2.26), (x, GY, 1.17), "bars")
+    # the scissor work is below the waist and over the head: at the height of the eyes there are only the bars
+    for z0, ht in ((0.10, 0.84), (1.98, 0.30)):
+        lattice(mb, (GX0 + 0.02, GY - 0.008, z0), (1, 0, 0), Z, GX1 - GX0 - 0.04, ht, pitch=0.21, r=0.005)
+    mb.box((1.26, 0.022, 0.030), (0, GY, 2.30), "steel")
+    mb.box((1.26, 0.022, 0.030), (0, GY, 0.045), "steel")
+    mb.box((0.035, 0.030, 2.28), (GX0 + 0.02, GY, 1.17), "steel")
+    mb.box((0.020, 0.050, 0.12), (GX0 + 0.02, GY - 0.03, 1.15), "brass")
+    for x in (-0.4, 0.4):
+        mb.cyl(0.022, 0.014, (x, GY, 2.335), "steel", axis="y", n=10)
+    finish("lift_cage_gate", mb, bevel=0.0015, smooth=40)
+
+    # ---- the jaws. They face -Y and hinge on X at the origin. Two rows of teeth all the way round each.
+    def arcade(s, scale=1.0, inset=0.0):
+        a = s * math.pi / 2
+        return Vector(((0.27 - inset) * scale * math.sin(a), -(0.56 - inset) * scale * abs(math.cos(a)) ** 0.75, 0))
+
+    jr = random.Random(2525)
+    for name, sign, scale in (("maw_upper", 1, 1.0), ("maw_lower", -1, 0.93)):
+        mb = MB()
+        up = Vector((0, 0, sign))
+        base = up * 0.02
+        n_g = 40
+        gum = [arcade(-1 + 2 * k / n_g, scale) + base for k in range(n_g + 1)]
+        for a, b in zip(gum, gum[1:]):
+            mb.seg(a, b, 0.030, 0.030, "gum", n=8)
+        inner = [arcade(-1 + 2 * k / n_g, scale, 0.05) + base * 1.6 for k in range(n_g + 1)]
+        for a, b in zip(inner, inner[1:]):
+            mb.seg(a, b, 0.024, 0.024, "gum", n=8)
+        # the roof (or the floor) of the mouth, ridged, running back into the dark
+        start = len(mb.f)
+        for k in range(n_g):
+            c0 = Vector((0, gum[k].y * 0.55, 0)) + up * 0.085
+            c1 = Vector((0, gum[k + 1].y * 0.55, 0)) + up * 0.085
+            mb.quad([gum[k] + up * 0.02, gum[k + 1] + up * 0.02, c1, c0], "gum")
+        for f in range(start, len(mb.f)):
+            # they must face away from `up`: into the mouth
+            q = mb.f[f]
+            nrm = (mb.v[q[1]] - mb.v[q[0]]).cross(mb.v[q[2]] - mb.v[q[0]])
+            if nrm.dot(up) > 0:
+                mb.f[f] = list(reversed(q))
+        # the outside of it: wet and black
+        mb.ball((0.31 * scale, 0.40 * scale, 0.11), Vector((0, -0.24 * scale, 0)) + up * 0.125, "maw_dark", n=18, rings=10)
+        mb.ball((0.26 * scale, 0.20, 0.13), Vector((0, 0.04, 0)) + up * 0.11, "maw_dark", n=14, rings=8)
+        # the teeth
+        n_t = 46
+        for row, (inset, lo, hi, rad) in enumerate(((0.0, 0.085, 0.175, 0.016), (0.05, 0.05, 0.10, 0.012))):
+            for k in range(n_t):
+                s = -0.97 + 1.94 * (k + (0.5 if row else 0.0)) / n_t
+                p = arcade(s, scale, inset) + base * (1.6 if row else 1.0)
+                front = 1 - abs(s)
+                ln = jr.uniform(lo, hi) * (0.55 + 0.6 * front) * (1.35 if row == 0 and k in (17, 28) else 1.0)
+                out = Vector((p.x, p.y, 0)).normalized() * jr.uniform(-0.012, 0.02) + Vector((jr.uniform(-0.01, 0.01), 0, 0))
+                tip = p - up * ln + out
+                mb.seg(p + up * 0.012, tip, rad * jr.uniform(0.8, 1.15), 0.0015, "tooth", n=7)
+        if sign < 0:
+            mb.ball((0.12, 0.26, 0.035), (0, -0.20, -0.055), "gum", n=14, rings=8)    # the tongue
+        finish(name, mb, smooth=70)
+
+    # ---- a suit jacket, shirt and tie, hung on the same frame as the jumpsuit (origin between the hips, facing +Y)
+    def tube(mb, sections, mat, n=24, power=0.85, sub=4):
+        cols = list(zip(*sections))
+        rings = []
+        m = (len(sections) - 1) * sub
+        for k in range(m + 1):
+            z, hw, hd, yo = (spline(c, k / sub) for c in cols)
+            rings.append([(hw * sp(math.cos(2 * math.pi * j / n), power), yo + hd * sp(math.sin(2 * math.pi * j / n), power), z) for j in range(n)])
+        start = len(mb.f)
+        mb.loft(rings, mat)
+        outward(mb, start)
+
+    mb = MB()
+    tube(mb, [(-0.200, 0.170, 0.118, 0.004), (-0.105, 0.166, 0.116, 0.002), (-0.050, 0.160, 0.112, 0.000), (0.020, 0.162, 0.112, 0.004), (0.100, 0.156, 0.108, 0.008),
+              (0.200, 0.164, 0.114, 0.012), (0.300, 0.178, 0.124, 0.016), (0.380, 0.196, 0.122, 0.010), (0.440, 0.220, 0.108, 0.002),
+              (0.482, 0.204, 0.094, -0.004), (0.522, 0.116, 0.080, -0.006), (0.550, 0.074, 0.068, -0.006), (0.570, 0.064, 0.064, -0.004)], "suit")
+    lean = R(13, 0, 0)
+    mb.box((0.105, 0.010, 0.215), (0, 0.1255, 0.405), "shirt", rot=lean)                       # the shirt, in the V of the jacket
+    mb.box((0.038, 0.008, 0.200), (0, 0.1345, 0.400), "tie", rot=lean)
+    mb.box((0.044, 0.014, 0.036), (0, 0.1150, 0.505), "tie", rot=lean)                         # the knot
+    for sx in (-1, 1):
+        mb.box((0.060, 0.012, 0.235), (sx * 0.078, 0.1290, 0.400), "suit", rot=lean @ R(0, sx * 14, 0))    # lapels
+        mb.box((0.050, 0.010, 0.050), (sx * 0.045, 0.1010, 0.530), "shirt", rot=lean @ R(0, sx * 28, 0))   # collar points
+        mb.box((0.090, 0.006, 0.012), (sx * 0.105, 0.1230, 0.150), "suit")                     # pocket flaps
+    mb.seg((0, -0.004, 0.535), (0, -0.004, 0.572), 0.057, 0.055, "shirt", n=16)                # the collar round the neck
+    for z in (0.215, 0.145):
+        mb.cyl(0.008, 0.006, (0.004, 0.1265 - (z - 0.215) * 0.06, z), "black", axis="y", n=10)
+    finish("suit_torso", mb, smooth=80)
+
+    # ---- the car: long, low and black. Its nose is at -Y. The two front doors are their own pieces, hinged at their front edges.
+    def ring(y, w, zb, zt, n=28, px=0.30, pz=0.45):
+        zc, hz = (zb + zt) / 2, (zt - zb) / 2
+        return [Vector((w * sp(math.cos(2 * math.pi * j / n), px), y, zc + hz * sp(math.sin(2 * math.pi * j / n), pz))) for j in range(n)]
+
+    def shell(mb, rings, mat, skip=None, inward=False, caps=True):
+        n = len(rings[0])
+        b = len(mb.v)
+        start = len(mb.f)
+        k = mb.mi(mat)
+        for rg in rings:
+            mb.v.extend(rg)
+        for j in range(len(rings) - 1):
+            for i in range(n):
+                i2 = (i + 1) % n
+                q = [b + j * n + i, b + j * n + i2, b + (j + 1) * n + i2, b + (j + 1) * n + i]
+                mid = sum((mb.v[x] for x in q), Vector()) / 4
+                if skip and skip(mid):
+                    continue
+                mb.f.append(q)
+                mb.m.append(k)
+        if caps:
+            mb.f.append([b + i for i in reversed(range(n))])
+            mb.m.append(k)
+            mb.f.append([b + (len(rings) - 1) * n + i for i in range(n)])
+            mb.m.append(k)
+        # which way round: by the first ring's own turn against the way the shell runs
+        area = sum(rings[0][i].x * rings[0][(i + 1) % n].z - rings[0][(i + 1) % n].x * rings[0][i].z for i in range(n))
+        run = rings[-1][0].y - rings[0][0].y
+        is_out = (area * run) < 0
+        if is_out == inward:
+            for f in range(start, len(mb.f)):
+                mb.f[f] = list(reversed(mb.f[f]))
+
+    D0, D1 = -0.80, 0.30                       # the front doors, nose end and tail end
+    BODY = [(-2.42, 0.66, 0.44, 0.62), (-2.34, 0.84, 0.31, 0.72), (-1.95, 0.915, 0.22, 0.84), (-1.30, 0.925, 0.20, 0.90), (D0, 0.925, 0.20, 0.945),
+            (D1, 0.925, 0.20, 0.955), (1.60, 0.925, 0.20, 0.96), (1.98, 0.915, 0.22, 0.97), (2.32, 0.85, 0.31, 0.90), (2.42, 0.70, 0.45, 0.72)]
+    TOP = [(-0.98, 0.80, 0.90, 0.955), (D0, 0.775, 0.90, 1.07), (-0.28, 0.70, 0.90, 1.415), (D1, 0.695, 0.90, 1.44), (1.05, 0.70, 0.90, 1.43), (1.55, 0.74, 0.90, 1.16), (1.88, 0.79, 0.90, 0.975)]
+
+    def door_gap(lo, hi):
+        return lambda m: D0 < m.y < D1 and abs(m.x) > 0.55 and lo < m.z < hi
+
+    mb = MB()
+    shell(mb, [ring(*b) for b in BODY], "car_paint", skip=door_gap(0.30, 2.0))
+    shell(mb, [ring(*t, px=0.42, pz=0.55) for t in TOP], "car_glass", skip=door_gap(0.0, 2.0))
+    # the same again, turned inside out, so that there is something to see through the doors
+    shell(mb, [ring(y, w - 0.03, zb + 0.06, zt - 0.02) for y, w, zb, zt in BODY[3:8]], "black", skip=door_gap(0.30, 2.0), inward=True)
+    shell(mb, [ring(y, w - 0.03, zb, zt - 0.03, px=0.42, pz=0.55) for y, w, zb, zt in TOP], "black", skip=door_gap(0.0, 2.0), inward=True, caps=False)
+    shell(mb, [ring(y, w * 0.93, zt - 0.045, zt + 0.012, px=0.42, pz=0.7) for y, w, zb, zt in TOP[2:5]], "car_paint")     # the roof skin
+    for sx in (-1, 1):
+        mb.box((0.05, 0.06, 0.50), (sx * 0.80, D1 + 0.03, 1.18), "car_paint", rot=R(0, sx * -24, 0))    # the post behind each front door
+        for y in (-1.47, 1.45):
+            mb.cyl(0.335, 0.235, (sx * 0.845, y, 0.335), "tyre", axis="x", n=24)
+            mb.cyl(0.205, 0.245, (sx * 0.845, y, 0.335), "chrome", axis="x", n=16)
+            mb.cyl(0.060, 0.262, (sx * 0.845, y, 0.335), "black", axis="x", n=10)
+        mb.box((0.36, 0.05, 0.115), (sx * 0.56, -2.385, 0.615), "led_white")
+        mb.box((0.40, 0.03, 0.150), (sx * 0.56, -2.375, 0.615), "chrome")
+        mb.box((0.34, 0.05, 0.105), (sx * 0.56, 2.395, 0.78), "led_tail")
+        mb.box((0.10, 0.07, 0.07), (sx * 0.985, -0.72, 1.00), "car_paint")                    # mirrors
+        # seats
+        mb.box((0.50, 0.50, 0.14), (sx * 0.40, -0.10, 0.44), "black")
+        mb.box((0.50, 0.12, 0.62), (sx * 0.40, 0.20, 0.78), "black", rot=R(-12, 0, 0))
+    mb.box((0.60, 0.04, 0.20), (0, -2.40, 0.60), "black")                                     # grille
+    for k in range(5):
+        mb.box((0.58, 0.012, 0.012), (0, -2.425, 0.53 + k * 0.035), "chrome")
+    mb.box((1.80, 0.07, 0.10), (0, -2.40, 0.40), "chrome")                                    # bumpers
+    mb.box((1.80, 0.07, 0.10), (0, 2.40, 0.42), "chrome")
+    mb.box((1.70, 1.0, 0.04), (0, -0.25, 0.30), "black")                                      # the floor inside
+    mb.box((1.60, 0.30, 0.30), (0, -0.92, 0.80), "black")                                     # dash
+    mb.cyl(0.17, 0.03, (0.40, -0.66, 0.93), "black", axis="y", n=16, rot=R(-20, 0, 0))        # wheel
+    finish("car", mb, smooth=50)
+
+    for name, sx in (("car_door_r", 1), ("car_door_l", -1)):
+        mb = MB()
+        L = D1 - D0
+        # the skin below the glass: bowed like the body it is cut from
+        n_v = 8
+        for k in range(n_v):
+            z0, z1 = 0.30 + (0.95 - 0.30) * k / n_v, 0.30 + (0.95 - 0.30) * (k + 1) / n_v
+            bow = lambda z: -0.035 * (abs((z - 0.60) / 0.36)) ** 2.2
+            x0, x1 = sx * bow(z0), sx * bow(z1)
+            pts = [Vector((x0, 0.006, z0)), Vector((x0, L - 0.006, z0)), Vector((x1, L - 0.006, z1)), Vector((x1, 0.006, z1))]
+            if sx < 0:
+                pts.reverse()
+            mb.quad(pts, "car_paint")
+            back = [p - Vector((sx * 0.05, 0, 0)) for p in reversed(pts)]
+            mb.quad(back, "black")
+        mb.box((0.05, L - 0.012, 0.012), (-sx * 0.025, L / 2, 0.30), "black")
+        mb.box((0.05, 0.012, 0.65), (-sx * 0.025, 0.012, 0.625), "black")
+        mb.box((0.05, 0.012, 0.65), (-sx * 0.025, L - 0.012, 0.625), "black")
+        # the glass, leaning in to meet the roof, and the frame round it
+        lean_in = lambda z: -sx * (0.0 + (z - 0.95) * 0.48)
+        g = [Vector((lean_in(0.955), 0.01, 0.955)), Vector((lean_in(0.955), L - 0.01, 0.955)), Vector((lean_in(1.425), L - 0.01, 1.425)),
+             Vector((lean_in(1.405), 0.52, 1.405)), Vector((lean_in(1.06), 0.01, 1.06))]
+        b0 = len(mb.v)
+        mb.v.extend(g)
+        mb.v.extend(p - Vector((sx * 0.006, 0, 0)) for p in g)
+        order = [0, 1, 2, 3, 4] if sx > 0 else [4, 3, 2, 1, 0]
+        mb.f.append([b0 + i for i in order])
+        mb.m.append(mb.mi("car_glass"))
+        mb.f.append([b0 + 5 + i for i in reversed(order)])
+        mb.m.append(mb.mi("car_glass"))
+        for a, b in ((g[4], g[3]), (g[3], g[2]), (g[2], g[1])):
+            mb.seg(a, b, 0.016, 0.016, "car_paint", n=6)
+        mb.box((0.05, L, 0.03), (-sx * 0.012, L / 2, 0.95), "car_paint")
+        mb.box((0.020, 0.12, 0.022), (sx * 0.012, L - 0.16, 0.86), "chrome")                  # handle
+        finish(name, mb, smooth=50)
+
+
 arch()
 props()
 pickups()
@@ -2455,6 +2792,7 @@ walker()
 under()
 robot()
 tall()
+last()
 
 names = sorted(o.name for o in bpy.context.scene.objects)
 tris = sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in bpy.context.scene.objects)
