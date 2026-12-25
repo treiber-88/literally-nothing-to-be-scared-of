@@ -1716,6 +1716,8 @@ public partial class World : Node3D
         Fixed("riflemag", new Vector3I(25, 3, 18), new Vector3(0.6f, 0, 0.3f));
         Fixed("riflemag", new Vector3I(28, 2, 18), new Vector3(-0.5f, 0, 0.8f));
         Fixed("riflemag", new Vector3I(30, 4, 18), new Vector3(0.8f, 0, -0.2f));
+        // -9: a pistol on the floor of the west interview room. Last of all, so that no number above moves.
+        Fixed("pistol", new Vector3I(4, 10, 0), new Vector3(1.0f, 0, -0.9f));
         GD.Print($"World: {id} things to find, {Pistols()} of them pistols");
     }
 }
