@@ -158,6 +158,9 @@ public partial class Menu : CanvasLayer
         name.AddThemeFontSizeOverride("font_size", 24);
         name.TextChanged += t => Net.MyName = t;
         _box.AddChild(name);
+        Button mic = null;
+        mic = Add($"Microphone:   {Net.MicDevice}", () => mic.Text = $"Microphone:   {Net.NextMic()}", true, 20);
+        Note("Hold V in a multiplayer game to talk. Choose here which microphone to use: the one built into the computer, or one plugged in.");
         Add("Start a multiplayer game", ShowHost);
         Add("Join a multiplayer game", ShowJoin);
         Add("Back", ShowMain);

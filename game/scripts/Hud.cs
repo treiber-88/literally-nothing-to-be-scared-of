@@ -370,6 +370,19 @@ void fragment() {
 
     public bool BoardOpen => _board.Visible;
 
+    Label _talking;
+
+    /// <summary>The microphone is being sent to the others (V is held), or has stopped being.</summary>
+    public void SetTalking(bool on)
+    {
+        if (_talking == null)
+        {
+            _talking = Text(0.35f, 0.04f, 0.65f, 0.09f, 17, new Color(0.80f, 0.34f, 0.28f), Serif);
+            _talking.Text = "\u25cf   they can hear you";
+        }
+        _talking.Visible = on;
+    }
+
     public void OpenBoard()
     {
         MoveChild(_board, -1);

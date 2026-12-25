@@ -126,6 +126,7 @@ public partial class Net : Node
 
     public override void _Ready()
     {
+        SetupVoice();
         Multiplayer.PeerConnected += OnPeerConnected;
         Multiplayer.PeerDisconnected += OnPeerDisconnected;
         Multiplayer.ConnectionFailed += () => { Close(); Game.Main.ToMenu("Nobody answered at that address."); };
@@ -504,6 +505,7 @@ public partial class Net : Node
     // ------------------------------------------------------------------ sending
     public override void _Process(double delta)
     {
+        RunVoice((float)delta);
         var player = Player.I;
         if (PeerCount == 0 || player == null || World.I == null) return;
         _sendIn -= (float)delta;
@@ -780,7 +782,39 @@ public partial class Mate : Node3D
     OmniLight3D _muzzle;
     MeshInstance3D _pistol, _long, _torchBody;
     Label3D _name;
+    AudioStreamPlayer3D _voice;
+    AudioStreamGeneratorPlayback _mouth;
     Vector3 _last;
+
+    /// <summary>A piece of what they are saying has arrived: it comes out of their head.</summary>
+    public void Hear(byte[] sound)
+    {
+        if (_voice == null)
+        {
+            // as loud wherever they are in the building, but from their direction
+            _voice = new AudioStreamPlayer3D
+            {
+                Stream = new AudioStreamGenerator { MixRate = Net.VoiceRate, BufferLength = 0.6f }, Position = new Vector3(0, 1.6f, 0),
+                AttenuationModel = AudioStreamPlayer3D.AttenuationModelEnum.Disabled, VolumeDb = 2f, PanningStrength = 0.6f,
+            };
+            AddChild(_voice);
+        }
+        if (!_voice.Playing)
+        {
+            _voice.Play();
+            _mouth = (AudioStreamGeneratorPlayback)_voice.GetStreamPlayback();
+        }
+        if (_mouth == null) return;
+        // if it had run dry, a little silence first, so that the next piece has time to arrive before this one is used up
+        if (_mouth.GetFramesAvailable() >= (int)(Net.VoiceRate * 0.6f) - 2)
+            for (int i = 0; i < Net.VoiceRate / 12; i++) _mouth.PushFrame(Vector2.Zero);
+        int room = _mouth.GetFramesAvailable();
+        for (int i = 0; i < sound.Length && i < room; i++)
+        {
+            float s = Net.Unsqueeze(sound[i]);
+            _mouth.PushFrame(new Vector2(s, s));
+        }
+    }
 
     /// <summary>A joint: a pivot with a kit piece hanging from it.</summary>
     static Node3D Joint(Node3D parent, string piece, Vector3 at)

@@ -82,6 +82,8 @@ One player chooses "Host a two-player game" (new, or from one of their saves); t
 
 The Multiplayer menu has a box for your name. The others see it over your head when you are near, and beside what you write. Enter, while playing, opens the message board: type a line and press Enter to put it up for everybody; Enter on an empty line, or Esc, goes back to the game. New lines also show for a few seconds in the top left corner. Somebody who joins late is given what was already on the board.
 
+Hold V to talk. The others hear you from the direction you are in, as loud wherever you are in the building. The Multiplayer menu has a "Microphone" row that steps through the microphones the computer has (the built-in one, or one plugged in); "Default" is whichever Windows is using. The microphone is open only during a multiplayer game, and is sent only while V is held. Windows has to allow desktop apps to use the microphone (Settings, Privacy, Microphone).
+
 Each player sees the other, their torch, their pistol, and what they do to doors and pickups. Things put down or thrown, turrets destroyed, the breaker box, and the valves and water level are shared too. You can shoot each other. Inventories are separate. The spider, the running figure and the ambient sounds are not shared: each player gets their own.
 
 ## Third-party material

@@ -512,7 +512,7 @@ public partial class Main : Node3D
         int others = Net.PeerCount;
         if (Net.Hosting) t += $"\n\nHosting at {Net.LocalAddress()}, port {Net.Port}. " + (others == 0 ? "Nobody has joined yet." : others == 1 ? "One other player is here." : $"{others} other players are here.");
         else if (Net.Joined) t += "\n\nPlaying in the host's building.";
-        if (Net.Online) t += "\nEnter, while playing, opens the message board.";
+        if (Net.Online) t += "\nEnter, while playing, opens the message board. Hold V to talk.";
         return t;
     }
 
@@ -3875,11 +3875,13 @@ public partial class Main : Node3D
             Discard(Items.All["can"], true);
             ThrowBreaker(System.Array.IndexOf(Power.BoxOrder, Power.LaserA));
             Net.Post("a line from the host\n");
+            for (int i = 0; i < 4; i++) { Net.SendTone(); await Frames(12); }
             GD.Print($"NET TEST HOST: acted (took item {id}), guest poses received={Net.PosesReceived} others in the building={Net.Others.Count()} peers={Net.PeerCount}");
             // wait for the guest's pickup itself, not for a number of frames: the two instances run at different rates
             await Until(() => Net.TakesReceived >= 1, 90);
             GD.Print($"NET TEST HOST: {(Net.PosesReceived > 20 && Net.TakesReceived == 1 ? "saw the guest move and take something" : "FAILED to see the guest")}  takes from guest={Net.TakesReceived}");
             await Until(() => Net.Board.Any(l => l.EndsWith("and one back")), 20);
+            GD.Print($"NET TEST HOST: pieces of the guest's voice that arrived={Net.VoiceHeard} (none is right when the guest has no window and so no microphone)");
             bool named = Net.Names.Values.SingleOrDefault() == "A guest with a name" && Net.Board.Contains("A guest with a name:  and one back") && Net.Board.Contains("Host  Tester:  a line from the host");
             GD.Print($"NET TEST HOST: {(named ? "knows what the guest is called, and has both lines on the board" : "FAILED the names and the board")}  names=[{string.Join("|", Net.Names.Values)}] board=[{string.Join(" / ", Net.Board)}]");
         }
@@ -3901,6 +3903,10 @@ public partial class Main : Node3D
             GD.Print($"NET TEST GUEST: {(Net.BreakerEvents >= 1 && !_world.Breakers[Power.LaserA] ? "saw the host throw a breaker" : "FAILED to see the breaker thrown")}");
             GD.Print($"NET TEST GUEST: {(fought ? "was shot by the host, and saw the can they threw land" : "FAILED the shooting and throwing part")}  hits={Net.HitsTaken} health={Game.Health:0} throws={Net.ThrowsSeen} lying about={_world.Dropped.Count}");
             GD.Print($"NET TEST GUEST: {(ok ? "saw the host move, take the book, work a door and fire" : "FAILED")}  poses={Net.PosesReceived} takes={Net.TakesReceived} doors={Net.DoorEvents} shots={Net.ShotsHeard} others in the building={Net.Others.Count()} peers={Net.PeerCount} seat={Net.Seat}");
+            Net.ForceTalk = true;
+            await Frames(90);
+            Net.ForceTalk = false;
+            GD.Print($"NET TEST GUEST: {(Net.VoiceHeard == 20 ? "heard the host's voice arrive" : "FAILED to hear the host")}  pieces={Net.VoiceHeard} microphone='{Net.MicDevice}' of [{string.Join("|", AudioServer.GetInputDeviceList())}] mic frames={Net.MicFrames}");
             OpenBoard();
             bool boardUp = Game.State == GameState.Board && _hud.BoardOpen;
             await Shot(dir, "guest_board");
