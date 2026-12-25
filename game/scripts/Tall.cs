@@ -320,7 +320,8 @@ public partial class World
                     foreach (float sx in new[] { -1f, 1f })
                         AddBox(body, new Vector3(0.95f, 3, 0.24f), at + basis * new Vector3(sx * 1.025f, R + 1.5f, 0), yaw);
                     AddBox(body, new Vector3(1.12f, 0.86f, 0.24f), at + Vector3.Up * (R + 2.57f), yaw);
-                    AddBox(body, new Vector3(3, R, 0.24f), at + Vector3.Up * (R / 2), yaw);
+                    // what is under the doorway stops at the top of the stair: any of it over the ramp is a step nobody can climb
+                    AddBox(body, new Vector3(3, R, 0.12f), at + Vector3.Up * (R / 2) - new Vector3(Map.Dirs[d].X, 0, Map.Dirs[d].Y) * 0.06f, yaw);
                 }
                 else
                 {
