@@ -292,7 +292,7 @@ public partial class Main
         await Until(() => false, 0.6);
         await Shot(dir, "05_door_one");
         bool shut = !_world.LastOpen(0);
-        GD.Print($"LAST TEST: {(desks == 17 && walkers == 11 && played && began && shut ? "seventeen desks, eleven walkers, the book is on its table by the door, the howling starts in the hall, and the first door stays shut" : "FAILED")}  desks={desks} walkers={walkers} played={played} began={began} shut={shut} picture={picture}");
+        GD.Print($"LAST TEST: {(desks == 17 && walkers == 9 && played && began && shut ? "seventeen desks, nine walkers, the book is on its table by the door, the howling starts in the hall, and the first door stays shut" : "FAILED")}  desks={desks} walkers={walkers} played={played} began={began} shut={shut} picture={picture}");
 
         // ---- a door that asks a file
         _world.LastEditing = 0;

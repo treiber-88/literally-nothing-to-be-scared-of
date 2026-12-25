@@ -29,8 +29,8 @@ public partial class Walker : CharacterBody3D
         (Tall.Level, new(17, 24), new(27, 24)), (Tall.Level, new(4, 6), new(4, 19)), (Tall.Level, new(15, 7), new(15, 18)), (Tall.Level, new(28, 6), new(28, 22)),
         (Tall.Level, new(6, 5), new(14, 5)), (Tall.Level, new(17, 5), new(27, 5)), (Tall.Level, new(6, 12), new(14, 12)), (Tall.Level, new(17, 12), new(27, 12)),
         (Tall.Level, new(6, 19), new(14, 19)), (Tall.Level, new(17, 19), new(27, 19)),
-        // -25: three among the desks, and one to each stretch of the hall
-        (Last.Level, new(29, 2), new(25, 2)), (Last.Level, new(29, 3), new(24, 3)), (Last.Level, new(30, 0), new(30, 4)),
+        // -25: one among the desks, and one to each stretch of the hall (which keep to the hall)
+        (Last.Level, new(29, 2), new(25, 2)),
         (Last.Level, new(27, 6), new(27, 9)), (Last.Level, new(27, 11), new(27, 13)), (Last.Level, new(27, 15), new(27, 17)), (Last.Level, new(27, 19), new(27, 21)),
         (Last.Level, new(27, 23), new(25, 24)), (Last.Level, new(23, 24), new(21, 24)), (Last.Level, new(19, 24), new(17, 24)), (Last.Level, new(15, 24), new(13, 24)),
     };
@@ -229,9 +229,13 @@ public partial class Walker : CharacterBody3D
         if (_level == Cistern.Bottom2 && c.Y == Cistern.StairTop2.Y && c.X <= Cistern.StairTop2.X + 1) return false;   // the foot of the flight
         var key = new Vector3I(c.X, c.Y, _level);
         if (Array.IndexOf(Twenty.Tripods, key) >= 0 || Array.IndexOf(Twenty.Columns, key) >= 0 || Array.IndexOf(Under.Tripods, key) >= 0 || Array.IndexOf(Under.Columns, key) >= 0) return false;
+        if (Barred(c)) return false;
         if (_avoid.Contains(c)) return false;
         return ch != 'D' || World.I.DoorOpen(key) || World.I.OpensForAnything(key);
     }
+
+    /// <summary>The ones in the hall of -25 do not come into the computer room, whatever they hear or see in it.</summary>
+    bool Barred(Vector2I c) => _level == Last.Level && c.Y <= Last.RoomDoor.Y && Home.Y > Last.RoomDoor.Y;
 
     /// <summary>The shortest way from where it stands to that cell, by cells that are open to it. False: there is none.</summary>
     bool Route(Vector2I to)
@@ -476,7 +480,7 @@ public partial class Walker : CharacterBody3D
                     flat.Y = 0;
                     float far = flat.Length();
                     // down the same hall it comes straight on; round a corner it has to go by the cells
-                    if (far > 4.5f)
+                    if (far > 4.5f && !Barred(Map.CellOf(_lastSeen)))
                     {
                         if (Cell == Map.CellOf(_lastSeen) || Clear(_lastSeen)) Walk(flat / far, Chase, dt);
                         else if (_path.Count > 0 && _goal == Map.CellOf(_lastSeen) || Route(Map.CellOf(_lastSeen))) Follow(Chase, dt);
