@@ -91,13 +91,41 @@ public partial class Menu : CanvasLayer
 
     public void ShowMain()
     {
+        if (Music.I != null) Music.I.Credits = false;
         Clear();
         _focused = false;
         Add("New game", () => Game.Main.StartGame(null));
         Add("Load game", ShowLoad);
         Add("Multiplayer", ShowMultiplayer);
         Add("Achievements", ShowAchievements);
+        Add("Credits", ShowCredits);
         Add("Quit", () => GetTree().Quit());
+    }
+
+    /// <summary>Who made it. Comes up by itself after the end, with the song still playing.</summary>
+    public void ShowCredits()
+    {
+        if (Music.I != null) Music.I.Credits = true;
+        Clear();
+        _focused = false;
+        void Line(string text, bool heading)
+        {
+            var l = new Label { Text = text, HorizontalAlignment = HorizontalAlignment.Center, AutowrapMode = TextServer.AutowrapMode.WordSmart };
+            l.AddThemeFontOverride("font", Serif);
+            l.AddThemeFontSizeOverride("font_size", heading ? 17 : 24);
+            l.AddThemeColorOverride("font_color", heading ? Dim : Pale);
+            _box.AddChild(l);
+        }
+        Line("This game was made with Claude Code and Godot.", false);
+        Line("\nDeveloping Company", true);
+        Line("Apraxxin Games", false);
+        Line("\nLead Developer", true);
+        Line("James Drzycimski", false);
+        Line("\nSpecial thanks to", true);
+        Line("Mark Drzycimski", false);
+        Line("Elias Drzycimski", false);
+        Line("", true);
+        Add("Back", ShowMain);
     }
 
     public void ShowAchievements()
@@ -125,6 +153,11 @@ public partial class Menu : CanvasLayer
     {
         Clear();
         _focused = false;
+        Note("Your name, as the others will see it:");
+        var name = new LineEdit { Text = Net.MyName, PlaceholderText = "(no name)", Alignment = HorizontalAlignment.Center, MaxLength = Net.NameLength };
+        name.AddThemeFontSizeOverride("font_size", 24);
+        name.TextChanged += t => Net.MyName = t;
+        _box.AddChild(name);
         Add("Start a multiplayer game", ShowHost);
         Add("Join a multiplayer game", ShowJoin);
         Add("Back", ShowMain);

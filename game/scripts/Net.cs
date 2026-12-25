@@ -29,6 +29,96 @@ public partial class Net : Node
 
     float _sendIn;
 
+    // ------------------------------------------------------------------ names, and the board everybody can write on
+    public const int NameLength = 20, LineLength = 160, BoardKept = 60;
+    /// <summary>What the others have said they are called, by the number their machine has on the network.</summary>
+    public readonly Dictionary<int, string> Names = new();
+    /// <summary>Everything written on the board since this machine came in, oldest first.</summary>
+    public readonly List<string> Board = new();
+    static string _myName;
+
+    /// <summary>What this player has chosen to be called. Kept between games.</summary>
+    public static string MyName
+    {
+        get
+        {
+            if (_myName != null) return _myName;
+            _myName = "";
+            if (FileAccess.FileExists("user://name.txt"))
+            {
+                using var f = FileAccess.Open("user://name.txt", FileAccess.ModeFlags.Read);
+                _myName = Clean(f?.GetAsText() ?? "", NameLength);
+            }
+            return _myName;
+        }
+        set
+        {
+            _myName = Clean(value, NameLength);
+            using var f = FileAccess.Open("user://name.txt", FileAccess.ModeFlags.Write);
+            f?.StoreString(_myName);
+        }
+    }
+
+    /// <summary>For the self-test: a name for this run only, not written down.</summary>
+    public static void Pretend(string name) => _myName = Clean(name, NameLength);
+
+    /// <summary>One line of plain text, no longer than it is allowed to be, whatever was sent.</summary>
+    public static string Clean(string text, int most)
+    {
+        var sb = new System.Text.StringBuilder();
+        foreach (char c in text ?? "")
+            sb.Append(char.IsControl(c) ? ' ' : c);
+        string t = sb.ToString().Trim();
+        return t.Length > most ? t[..most].TrimEnd() : t;
+    }
+
+    public string NameOf(int id) => Names.TryGetValue(id, out var n) && n.Length > 0 ? n : "Someone with no name";
+
+    void Chalk(string line)
+    {
+        Board.Add(line);
+        if (Board.Count > BoardKept) Board.RemoveRange(0, Board.Count - BoardKept);
+        Game.Hud?.BoardChanged();
+    }
+
+    /// <summary>Writes a line on the board, here and on everybody else's.</summary>
+    public void Post(string text)
+    {
+        text = Clean(text, LineLength);
+        if (text.Length == 0) return;
+        Chalk($"{(MyName.Length > 0 ? MyName : "You")}:  {text}");
+        if (PeerCount > 0) Rpc(nameof(Said), text);
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void Said(string text)
+    {
+        text = Clean(text, LineLength);
+        if (text.Length == 0) return;
+        Chalk($"{NameOf(Multiplayer.GetRemoteSenderId())}:  {text}");
+        Sfx.Flat("click", -16f, 1.3f);
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void Named(string name)
+    {
+        int who = Multiplayer.GetRemoteSenderId();
+        bool first = !Names.ContainsKey(who);
+        Names[who] = Clean(name, NameLength);
+        if (!first || Game.Main.Session == null) return;
+        Game.Hud?.Flash($"{NameOf(who)} is in the building now.");
+        Chalk($"\u2014  {NameOf(who)} came in  \u2014");
+    }
+
+    /// <summary>What was on the board before a newcomer arrived.</summary>
+    [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void BoardIs(string[] lines)
+    {
+        Board.Clear();
+        foreach (var l in lines.TakeLast(BoardKept)) Board.Add(Clean(l, LineLength + NameLength + 8));
+        Game.Hud?.BoardChanged(false);
+    }
+
     public bool Online => Multiplayer.MultiplayerPeer is ENetMultiplayerPeer p && p.GetConnectionStatus() != MultiplayerPeer.ConnectionStatus.Disconnected;
     public bool Hosting => Online && Multiplayer.IsServer();
     public bool Joined => Online && !Multiplayer.IsServer();
@@ -74,6 +164,8 @@ public partial class Net : Node
         if (Multiplayer.MultiplayerPeer is ENetMultiplayerPeer p) p.Close();
         Multiplayer.MultiplayerPeer = new OfflineMultiplayerPeer();
         foreach (int id in Mates.Keys.ToList()) DropMate(id);
+        Names.Clear();
+        Board.Clear();
         Seat = 0;
     }
 
@@ -84,13 +176,10 @@ public partial class Net : Node
 
     void OnPeerConnected(long id)
     {
+        // everybody tells everybody what they are called (and that is when the others say who has come in)
+        RpcId(id, nameof(Named), MyName);
         if (World.I == null || Game.Main.Session == null) return;
-        if (!Multiplayer.IsServer())
-        {
-            // a guest hears about the other guests too; the host is the one who tells them about the building
-            if (id != 1) Game.Hud?.Flash("Someone else is in the building now.");
-            return;
-        }
+        if (!Multiplayer.IsServer()) return;   // the host is the one who tells a newcomer about the building
         // tell the newcomer what the building has already lost and which doors have moved
         var doors = new Godot.Collections.Array<int>();
         foreach (var kv in World.I.DoorStates)
@@ -108,7 +197,7 @@ public partial class Net : Node
         // one more of them: one more rifle in the armoury, and a fifth more of what lies in the rooms. Everybody is told.
         World.I.SetCrowd(1 + PeerCount);
         Rpc(nameof(CrowdIs), World.I.Crowd);
-        Game.Hud?.Flash("Someone else is in the building now.");
+        if (Board.Count > 0) RpcId(id, nameof(BoardIs), Board.ToArray());
     }
 
     [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
@@ -377,8 +466,11 @@ public partial class Net : Node
     void OnPeerDisconnected(long id)
     {
         DropMate((int)id);
+        string who = NameOf((int)id);
+        Names.Remove((int)id);
         if (id == 1 || Game.Main.Session == null) return;   // the host going is the end of the game, and is said elsewhere
-        Game.Hud?.Flash(PeerCount == 0 ? "You are alone again." : "Someone has left the building.");
+        Game.Hud?.Flash(PeerCount == 0 ? $"{who} has left. You are alone again." : $"{who} has left the building.");
+        Chalk($"\u2014  {who} left  \u2014");
     }
 
     [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
@@ -687,6 +779,7 @@ public partial class Mate : Node3D
     SpotLight3D _torch;
     OmniLight3D _muzzle;
     MeshInstance3D _pistol, _long, _torchBody;
+    Label3D _name;
     Vector3 _last;
 
     /// <summary>A joint: a pivot with a kit piece hanging from it.</summary>
@@ -749,6 +842,13 @@ public partial class Mate : Node3D
             OmniRange = 11f, LightCullMask = World.BothLayers | World.HandLayer, Visible = false,
         };
         _aim.AddChild(_muzzle);
+        // what they call themselves, over their head
+        _name = new Label3D
+        {
+            Position = new Vector3(0, 1.98f, 0), Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, FontSize = 44, PixelSize = 0.0020f, Font = Hud.Serif,
+            Modulate = new Color(0.80f, 0.80f, 0.72f, 0.75f), OutlineModulate = new Color(0, 0, 0, 0.6f), OutlineSize = 6, Layers = World.BothLayers,
+        };
+        AddChild(_name);
     }
 
     public void Snap(Vector3 pos, float yaw)
@@ -772,6 +872,10 @@ public partial class Mate : Node3D
     public override void _Process(double delta)
     {
         float dt = (float)delta;
+        string called = Game.Main.Net.Names.TryGetValue(Peer, out var n) ? n : "";
+        if (_name.Text != called) _name.Text = called;
+        var eye = GetViewport().GetCamera3D();
+        _name.Visible = called.Length > 0 && eye != null && eye.GlobalPosition.DistanceTo(GlobalPosition) < 14f;
         float k = 1 - Mathf.Exp(-dt * 14f);
         if (Position.DistanceTo(_to) > 6f) Position = _to;   // a jump that large is not walking
         Position = Position.Lerp(_to, k);

@@ -146,6 +146,7 @@ void fragment() {
 
         BuildInventory(pale, dim);
         BuildBook();
+        BuildBoard(pale, dim);
         _map = Anchored(new MapView(), 0, 0, 1, 1);
         _map.Visible = false;
         AddChild(_map);
@@ -267,6 +268,12 @@ void fragment() {
             _over += dt;
             _fade.Color = Colors.Black;
             _end.Modulate = new Color(1, 1, 1, Mathf.Clamp((_over - 2.5f) * 0.4f, 0, 1));
+            // and then, without being asked, who made it
+            if (_over > CreditsAfter && Game.State == GameState.Ending && !Game.Main.Testing)
+            {
+                Game.Main.ToCredits();
+                return;
+            }
         }
         _fade.Visible = _fade.Color.A > 0.001f;
         _title.Modulate = new Color(1, 1, 1, Mathf.Clamp(Mathf.Min(_titleAge * 0.8f, 4.2f - _titleAge), 0, 1));
@@ -292,6 +299,10 @@ void fragment() {
             Sfx.Flat("latch", -9f, 1.6f);
         }
         bool playing = Game.State == GameState.Playing;
+        if (_board.Visible && Game.State != GameState.Board) CloseBoard();   // something took you away from it
+        _feedTime = Mathf.Max(0, _feedTime - dt);
+        _feedLines.Visible = _feedTime > 0 && !_board.Visible && (playing || Game.State == GameState.Paused);
+        _feedLines.Modulate = new Color(1, 1, 1, Mathf.Clamp(_feedTime, 0, 1) * 0.9f);
         _dot.Visible = playing;
         _prompt.Visible = playing;
         _paused.Visible = Game.State == GameState.Paused && !Game.Main.MenuOpen;
@@ -306,6 +317,84 @@ void fragment() {
     }
 
     public void SetPauseText(string text) => _paused.Text = text;
+
+    // ------------------------------------------------------------------ the message board (multiplayer)
+    Control _board;
+    Label _boardLines, _feedLines;
+    LineEdit _boardLine;
+    float _feedTime;
+    const int BoardShown = 16, FeedShown = 4;
+
+    void BuildBoard(Color pale, Color dim)
+    {
+        // what was said lately, in the corner, while you are getting on with things
+        _feedLines = Text(0.022f, 0.05f, 0.46f, 0.26f, 17, pale, Serif);
+        _feedLines.HorizontalAlignment = HorizontalAlignment.Left;
+        _feedLines.VerticalAlignment = VerticalAlignment.Top;
+        _feedLines.Visible = false;
+
+        _board = Anchored(new Control(), 0, 0, 1, 1);
+        _board.Visible = false;
+        AddChild(_board);
+        _board.AddChild(Anchored(new ColorRect { Color = new Color(0.03f, 0.035f, 0.032f, 0.90f) }, 0.02f, 0.08f, 0.48f, 0.84f));
+        var head = Anchored(new Label { Text = "THE BOARD", HorizontalAlignment = HorizontalAlignment.Center }, 0.02f, 0.09f, 0.48f, 0.14f);
+        head.AddThemeFontSizeOverride("font_size", 18);
+        head.AddThemeColorOverride("font_color", dim);
+        _board.AddChild(head);
+        _boardLines = Anchored(new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart, VerticalAlignment = VerticalAlignment.Bottom, ClipText = true }, 0.035f, 0.15f, 0.465f, 0.72f);
+        _boardLines.AddThemeFontOverride("font", Serif);
+        _boardLines.AddThemeFontSizeOverride("font_size", 18);
+        _boardLines.AddThemeColorOverride("font_color", pale);
+        _board.AddChild(_boardLines);
+        _boardLine = Anchored(new LineEdit { PlaceholderText = "Write something", MaxLength = Net.LineLength, KeepEditingOnTextSubmit = true }, 0.035f, 0.735f, 0.465f, 0.785f);
+        _boardLine.MouseFilter = Control.MouseFilterEnum.Stop;
+        _boardLine.AddThemeFontSizeOverride("font_size", 19);
+        _boardLine.TextSubmitted += text =>
+        {
+            _boardLine.Clear();
+            if (text.Trim().Length == 0) Game.Main.CloseBoard();
+            else Game.Main.Net.Post(text);
+        };
+        _board.AddChild(_boardLine);
+        var keys = Anchored(new Label { Text = "Enter   write it up      \u00b7      Enter on an empty line, or Esc   back to the game", HorizontalAlignment = HorizontalAlignment.Center }, 0.02f, 0.79f, 0.48f, 0.84f);
+        keys.AddThemeFontSizeOverride("font_size", 14);
+        keys.AddThemeColorOverride("font_color", dim);
+        _board.AddChild(keys);
+    }
+
+    static string LastLines(int most)
+    {
+        var all = Game.Main.Net.Board;
+        return string.Join("\n", all.GetRange(Mathf.Max(0, all.Count - most), Mathf.Min(most, all.Count)));
+    }
+
+    public bool BoardOpen => _board.Visible;
+
+    public void OpenBoard()
+    {
+        MoveChild(_board, -1);
+        _boardLines.Text = Game.Main.Net.Board.Count > 0 ? LastLines(BoardShown) : "Nobody has written anything yet.";
+        _board.Visible = true;
+        _boardLine.Clear();
+        _boardLine.GrabFocus();
+        _boardLine.Edit();
+    }
+
+    public void CloseBoard()
+    {
+        if (!_board.Visible) return;
+        _boardLine.ReleaseFocus();
+        _board.Visible = false;
+    }
+
+    /// <summary>Somebody wrote on the board (or, quietly, a newcomer was handed what was on it already).</summary>
+    public void BoardChanged(bool show = true)
+    {
+        if (_board.Visible) _boardLines.Text = LastLines(BoardShown);
+        if (!show) return;
+        _feedLines.Text = LastLines(FeedShown);
+        _feedTime = 10f;
+    }
 
     /// <summary>Shows the card for an achievement just earned. If one is up already, this one waits its turn.</summary>
     public void Award(Achievement a) => _awards.Enqueue(a);
@@ -359,6 +448,7 @@ void fragment() {
 
     /// <summary>Has the last of it been on the screen long enough to have been read?</summary>
     public bool Ended => _over > 6f;
+    const float CreditsAfter = 11f;
 
     public void ShowInspect(ItemDef def, bool justFound)
     {

@@ -81,7 +81,7 @@ public partial class Main
     {
         if (Game.State == GameState.Ending && _hud.Ended) return;
         Game.State = GameState.Ending;
-        _hud.End("LITERALLY  NOTHING\nTO  BE  SCARED  OF\n\n\n\nEsc    leave");
+        _hud.End("LITERALLY  NOTHING\nTO  BE  SCARED  OF");
     }
 
     /// <summary>The men are out of the car: there is nothing more for the player to do but watch them come.</summary>

@@ -80,6 +80,8 @@ The list is in `game/scripts/Achievements.cs`, taken from `steam achievments.md`
 
 One player chooses "Host a two-player game" (new, or from one of their saves); the other chooses "Join a two-player game" and types the host's address, which the host's menu and pause screen show. It uses UDP port 24565. On the same network that is all; over the internet the host has to forward that port on their router and give out their public address. Both players need the same version of the game. Only the host can save.
 
+The Multiplayer menu has a box for your name. The others see it over your head when you are near, and beside what you write. Enter, while playing, opens the message board: type a line and press Enter to put it up for everybody; Enter on an empty line, or Esc, goes back to the game. New lines also show for a few seconds in the top left corner. Somebody who joins late is given what was already on the board.
+
 Each player sees the other, their torch, their pistol, and what they do to doors and pickups. Things put down or thrown, turrets destroyed, the breaker box, and the valves and water level are shared too. You can shoot each other. Inventories are separate. The spider, the running figure and the ambient sounds are not shared: each player gets their own.
 
 ## Third-party material

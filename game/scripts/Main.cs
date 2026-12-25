@@ -5,7 +5,7 @@ using Godot;
 
 namespace Nothing;
 
-public enum GameState { Menu, Playing, Inspecting, Inventory, Reading, Paused, Map, Panel, Keypad, Computer, Wiring, Station, Feed, Caught, Ending }
+public enum GameState { Menu, Playing, Inspecting, Inventory, Reading, Paused, Map, Panel, Keypad, Computer, Wiring, Station, Feed, Board, Caught, Ending }
 
 public static class Game
 {
@@ -120,6 +120,8 @@ public partial class Main : Node3D
     Book _book;
     int _spread;
     bool _testing;
+    /// <summary>A self-test is running: nothing happens by itself that a test does not ask for.</summary>
+    public bool Testing => _testing;
     bool _guest;        // playing in someone else's building: cannot save
     int _slot = 1;      // the slot F5 writes to
     Environment _env;
@@ -155,6 +157,7 @@ public partial class Main : Node3D
         AddChild(new Music { Name = "Music", Mute = _testing });
         if (!_testing) DisplayServer.WindowSetMode(DisplayServer.WindowMode.Fullscreen);
 
+        if (mptest != null) Net.Pretend(host ? "Host  Tester\n" : "A guest with a name that is far too long");
         if (shots != null && shots.EndsWith("menu")) ShotMenu(shots);
         else if (shots != null && shots.EndsWith("ach")) ShotAchievements(shots);
         else if (shots != null)
@@ -326,6 +329,27 @@ public partial class Main : Node3D
         StartGame(data);
     }
 
+    /// <summary>The board everybody in a multiplayer game can write on.</summary>
+    void OpenBoard()
+    {
+        if (!Net.Online)
+        {
+            _hud.Flash("There is nobody to write to. The message board is for multiplayer games.");
+            return;
+        }
+        Game.State = GameState.Board;
+        Input.MouseMode = Input.MouseModeEnum.Visible;
+        _hud.OpenBoard();
+    }
+
+    public void CloseBoard()
+    {
+        _hud.CloseBoard();
+        if (Game.State != GameState.Board) return;
+        Game.State = GameState.Playing;
+        Input.MouseMode = Input.MouseModeEnum.Captured;
+    }
+
     public void HostGame(int slot)
     {
         var err = Net.Host();
@@ -336,13 +360,22 @@ public partial class Main : Node3D
         }
         if (slot > 0) StartFromSlot(slot, true);
         else StartGame(null);
-        _hud?.Flash($"Hosting at {Net.LocalAddress()}. Waiting for the others.");
+        _hud?.Flash($"Hosting at {Net.LocalAddress()}. Waiting for the others. Enter opens the message board.");
     }
 
     public void JoinGame(string address)
     {
         var err = Net.Join(address);
         _menu.SetStatus(err == Error.Ok ? $"Looking for a game at {address} \u2026" : $"That address cannot be used ({err}).");
+    }
+
+    /// <summary>After the end: the title screen's room again, with the credits over it and the song going on.</summary>
+    public void ToCredits()
+    {
+        Net.Close();
+        Music.I.Credits = true;      // before anything else, so that the song is never let go of
+        ToMenu("");
+        if (!_testing) _menu.ShowCredits();
     }
 
     /// <summary>Leaves whatever is going on and shows the title screen.</summary>
@@ -479,6 +512,7 @@ public partial class Main : Node3D
         int others = Net.PeerCount;
         if (Net.Hosting) t += $"\n\nHosting at {Net.LocalAddress()}, port {Net.Port}. " + (others == 0 ? "Nobody has joined yet." : others == 1 ? "One other player is here." : $"{others} other players are here.");
         else if (Net.Joined) t += "\n\nPlaying in the host's building.";
+        if (Net.Online) t += "\nEnter, while playing, opens the message board.";
         return t;
     }
 
@@ -1279,6 +1313,12 @@ public partial class Main : Node3D
                     if (_player.InHand != null) Discard(_player.InHand, false);
                     else _hud.Flash("Your hand is empty.");
                 }
+                else if (key == Key.Enter || key == Key.KpEnter) OpenBoard();
+                else handled = false;
+                break;
+            case GameState.Board:
+                // every other key belongs to whoever is typing
+                if (key == Key.Escape) CloseBoard();
                 else handled = false;
                 break;
             case GameState.Paused:
@@ -1313,11 +1353,7 @@ public partial class Main : Node3D
                 else if (!_hud.Feed.Key(key)) handled = false;
                 break;
             case GameState.Ending:
-                if (_hud.Ended && (key == Key.Escape || key == Key.Enter || key == Key.Space || key == Key.E))
-                {
-                    Net.Close();
-                    ToMenu("");
-                }
+                if (_hud.Ended && (key == Key.Escape || key == Key.Enter || key == Key.Space || key == Key.E)) ToCredits();
                 break;
             case GameState.Inspecting:
                 if (key == Key.E || key == Key.Escape || key == Key.Tab) EndInspect();
@@ -1886,6 +1922,13 @@ public partial class Main : Node3D
         _testing = true;
         await Frames(30);
         await Shot(dir, "menu");
+        _menu.ShowCredits();
+        await Frames(10);
+        await Shot(dir, "credits");
+        bool song = Music.I.SongWanted && !Music.I.TitleWanted;
+        _menu.ShowMain();
+        await Frames(3);
+        GD.Print($"CREDITS TEST: {(song && Music.I.TitleWanted && !Music.I.SongWanted ? "the song plays over the credits and the title music comes back after them" : "FAILED")}");
         _menu.Visible = false;
         await Frames(2);
         await Shot(dir, "backdrop");
@@ -3831,10 +3874,14 @@ public partial class Main : Node3D
             EndInspect();
             Discard(Items.All["can"], true);
             ThrowBreaker(System.Array.IndexOf(Power.BoxOrder, Power.LaserA));
+            Net.Post("a line from the host\n");
             GD.Print($"NET TEST HOST: acted (took item {id}), guest poses received={Net.PosesReceived} others in the building={Net.Others.Count()} peers={Net.PeerCount}");
             // wait for the guest's pickup itself, not for a number of frames: the two instances run at different rates
             await Until(() => Net.TakesReceived >= 1, 90);
             GD.Print($"NET TEST HOST: {(Net.PosesReceived > 20 && Net.TakesReceived == 1 ? "saw the guest move and take something" : "FAILED to see the guest")}  takes from guest={Net.TakesReceived}");
+            await Until(() => Net.Board.Any(l => l.EndsWith("and one back")), 20);
+            bool named = Net.Names.Values.SingleOrDefault() == "A guest with a name" && Net.Board.Contains("A guest with a name:  and one back") && Net.Board.Contains("Host  Tester:  a line from the host");
+            GD.Print($"NET TEST HOST: {(named ? "knows what the guest is called, and has both lines on the board" : "FAILED the names and the board")}  names=[{string.Join("|", Net.Names.Values)}] board=[{string.Join(" / ", Net.Board)}]");
         }
         else
         {
@@ -3854,6 +3901,13 @@ public partial class Main : Node3D
             GD.Print($"NET TEST GUEST: {(Net.BreakerEvents >= 1 && !_world.Breakers[Power.LaserA] ? "saw the host throw a breaker" : "FAILED to see the breaker thrown")}");
             GD.Print($"NET TEST GUEST: {(fought ? "was shot by the host, and saw the can they threw land" : "FAILED the shooting and throwing part")}  hits={Net.HitsTaken} health={Game.Health:0} throws={Net.ThrowsSeen} lying about={_world.Dropped.Count}");
             GD.Print($"NET TEST GUEST: {(ok ? "saw the host move, take the book, work a door and fire" : "FAILED")}  poses={Net.PosesReceived} takes={Net.TakesReceived} doors={Net.DoorEvents} shots={Net.ShotsHeard} others in the building={Net.Others.Count()} peers={Net.PeerCount} seat={Net.Seat}");
+            OpenBoard();
+            bool boardUp = Game.State == GameState.Board && _hud.BoardOpen;
+            await Shot(dir, "guest_board");
+            CloseBoard();
+            Net.Post("and one back");
+            bool named = Net.NameOf(1) == "Host  Tester" && Net.Board.Contains("Host  Tester:  a line from the host") && boardUp && Game.State == GameState.Playing;
+            GD.Print($"NET TEST GUEST: {(named ? "knows what the host is called, read their line on the board and wrote one back" : "FAILED the names and the board")}  names=[{string.Join("|", Net.Names.Values)}] board=[{string.Join(" / ", Net.Board)}]");
             // and the other direction: the guest takes something, the host should lose it too
             var mine = _world.Pickups.Values.FirstOrDefault();
             if (mine != null)

@@ -6,6 +6,7 @@ namespace Nothing;
 /// The pieces of music, and when each is heard. The title music plays whenever you are not in the building
 /// (the title screen and every page off it). The tripod's music plays while you are on its level and it is alive.
 /// The third is a few seconds of drums, heard while the thing that runs is on its way to the door to -15.
+/// And the song, "The Stairs Only Go Down", from the cage leaving -25 to the end of the credits.
 /// </summary>
 public partial class Music : Node
 {
@@ -14,8 +15,13 @@ public partial class Music : Node
     /// <summary>Test runs: everything is decided as usual, and nothing is played.</summary>
     public bool Mute;
 
-    AudioStreamPlayer _title, _battle, _chase, _run;
-    float _titleLevel, _battleLevel, _runLevel;
+    AudioStreamPlayer _title, _battle, _chase, _run, _song;
+    float _titleLevel, _battleLevel, _runLevel, _songLevel;
+
+    /// <summary>The credits are on the screen (after the end, or asked for from the title screen).</summary>
+    public bool Credits;
+    /// <summary>"The Stairs Only Go Down": all the way up in the cage, what happens at the top, and the credits.</summary>
+    public bool SongWanted { get; private set; }
 
     public bool TitleWanted { get; private set; }
     public bool BattleWanted { get; private set; }
@@ -23,7 +29,7 @@ public partial class Music : Node
     /// <summary>The eight doors of -25, with it somewhere behind.</summary>
     public bool RunWanted { get; private set; }
 
-    const float TitleDb = -4f, BattleDb = -5f, ChaseDb = -3f, RunDb = -7f;
+    const float TitleDb = -4f, BattleDb = -5f, ChaseDb = -3f, RunDb = -7f, SongDb = -4f;
 
     public override void _Ready()
     {
@@ -37,6 +43,8 @@ public partial class Music : Node
         AddChild(_chase);
         _run = new AudioStreamPlayer();
         AddChild(_run);
+        _song = new AudioStreamPlayer();
+        AddChild(_song);
     }
 
     /// <summary>It has gone through and the door is shut: the music goes with it.</summary>
@@ -87,7 +95,9 @@ public partial class Music : Node
     {
         float dt = (float)delta;
         bool menu = Game.State == GameState.Menu;
-        TitleWanted = menu;
+        if (!menu) Credits = false;
+        TitleWanted = menu && !Credits;
+        SongWanted = menu ? Credits : Game.Main.Away;
         BattleWanted = !menu && WithTripod();
         var w = World.I;
         RunWanted = !menu && w != null && Player.I != null && w.Chase >= 0 && !w.Gone && !w.Caught && !Game.Main.Away && Last.Here(Player.I.GlobalPosition);
@@ -103,6 +113,9 @@ public partial class Music : Node
         // and the one for the eight doors: there from the first step into the hall, gone the moment it is over either way
         _runLevel = Mathf.MoveToward(_runLevel, RunWanted ? 1 : 0, dt * (RunWanted ? 2.5f : 1.5f));
         Run(_run, "run_music", _runLevel, RunDb, true);
+        // the song begins as the cage does, and is not interrupted by anything until the credits are left
+        _songLevel = Mathf.MoveToward(_songLevel, SongWanted ? 1 : 0, dt * (SongWanted ? 1.5f : 0.6f));
+        Run(_song, "stairs_song", _songLevel, SongDb, true);
     }
 
     static void Run(AudioStreamPlayer p, string name, float level, float db, bool loop)

@@ -154,10 +154,24 @@ public partial class Guard : Node3D
         if (mine) Game.Main.GuardDown();
     }
 
+    /// <summary>The achievement is for laying eyes on it: it has to be on the screen, with nothing between it and the player.</summary>
+    void Noticed()
+    {
+        if (Achievements.Has(Achievements.Rabbit) || Player.I == null || Game.State != GameState.Playing) return;
+        var cam = GetViewport().GetCamera3D();
+        if (cam == null) return;
+        var body = GlobalPosition + Vector3.Up * (Dead ? 0.35f : 1.1f);
+        var from = cam.GlobalPosition;
+        if (from.DistanceTo(body) > Reach || !cam.IsPositionInFrustum(body)) return;
+        if (GetWorld3D().DirectSpaceState.IntersectRay(PhysicsRayQueryParameters3D.Create(from, body, 1)).Count > 0) return;
+        Achievements.Unlock(Achievements.Rabbit);
+    }
+
     public override void _Process(double delta)
     {
         float dt = (float)delta;
         _age += dt;
+        Noticed();
         if (Dead)
         {
             if (_fall < 1)
@@ -182,7 +196,6 @@ public partial class Guard : Node3D
             && GetWorld3D().DirectSpaceState.IntersectRay(PhysicsRayQueryParameters3D.Create(eye, chest, 1)).Count == 0;
         float k = 1 - Mathf.Exp(-dt * 9f);
         _seen = sees ? _seen + dt : Mathf.Max(0, _seen - dt * 0.5f);
-        if (sees) Achievements.Unlock(Achievements.Rabbit);
         _yaw = Mathf.LerpAngle(_yaw, sees ? Mathf.Atan2(-to.X, -to.Z) : -Mathf.Pi / 2, sees ? k : k * 0.3f);
         _turn.Rotation = new Vector3(0, _yaw, 0);
         _pitch = Mathf.Lerp(_pitch, sees ? Mathf.Atan2(to.Y, new Vector2(to.X, to.Z).Length()) : 0, k);
