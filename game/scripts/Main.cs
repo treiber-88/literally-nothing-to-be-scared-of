@@ -158,6 +158,7 @@ public partial class Main : Node3D
         if (!_testing) DisplayServer.WindowSetMode(DisplayServer.WindowMode.Fullscreen);
 
         if (mptest != null) Net.Pretend(host ? "Host  Tester\n" : "A guest with a name that is far too long");
+        if (mptest != null) Net.Password = host || !mptest.EndsWith("wrong") ? "the right word" : "some other word";   // (not written down: this is a test)
         if (shots != null && shots.EndsWith("menu")) ShotMenu(shots);
         else if (shots != null && shots.EndsWith("ach")) ShotAchievements(shots);
         else if (shots != null)
@@ -360,7 +361,7 @@ public partial class Main : Node3D
         }
         if (slot > 0) StartFromSlot(slot, true);
         else StartGame(null);
-        _hud?.Flash($"Hosting at {Net.LocalAddress()}. Waiting for the others. Enter opens the message board.");
+        _hud?.Flash($"Hosting. In this house the others join at {Net.LocalAddress()}. Esc shows the address for anybody further away.");
     }
 
     public void JoinGame(string address)
@@ -510,7 +511,13 @@ public partial class Main : Node3D
         if (CanRestart) t += _restartArmed ? "\n\nR   again, to begin this level again" : "\n\nR   begin this level again";
         t += "\n\nQ   leave to the main menu";
         int others = Net.PeerCount;
-        if (Net.Hosting) t += $"\n\nHosting at {Net.LocalAddress()}, port {Net.Port}. " + (others == 0 ? "Nobody has joined yet." : others == 1 ? "One other player is here." : $"{others} other players are here.");
+        if (Net.Hosting)
+        {
+            t += $"\n\nHosting. " + (others == 0 ? "Nobody has joined yet." : others == 1 ? "One other player is here." : $"{others} other players are here.");
+            t += $"\nIn this house the others join at  {Net.LocalAddress()}";
+            if (Net.RouterLine().Length > 0) t += "\n" + Net.RouterLine();
+            t += Net.Password.Length > 0 ? $"\nPassword:  {Net.Password}" : "\nNo password.";
+        }
         else if (Net.Joined) t += "\n\nPlaying in the host's building.";
         if (Net.Online) t += "\nEnter, while playing, opens the message board. Hold V to talk.";
         return t;

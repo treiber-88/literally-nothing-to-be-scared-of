@@ -127,6 +127,7 @@ public partial class Net : Node
     public override void _Ready()
     {
         SetupVoice();
+        SetupDoorman();
         Multiplayer.PeerConnected += OnPeerConnected;
         Multiplayer.PeerDisconnected += OnPeerDisconnected;
         Multiplayer.ConnectionFailed += () => { Close(); Game.Main.ToMenu("Nobody answered at that address."); };
@@ -146,6 +147,7 @@ public partial class Net : Node
         var peer = new ENetMultiplayerPeer();
         var err = peer.CreateServer(Port, MostGuests);
         if (err == Error.Ok) Multiplayer.MultiplayerPeer = peer;
+        if (err == Error.Ok && !Game.Main.Testing) OpenRouter();
         Seat = 0;
         _seats = 0;
         return err;
@@ -163,6 +165,7 @@ public partial class Net : Node
     public void Close()
     {
         if (Multiplayer.MultiplayerPeer is ENetMultiplayerPeer p) p.Close();
+        CloseRouter();
         Multiplayer.MultiplayerPeer = new OfflineMultiplayerPeer();
         foreach (int id in Mates.Keys.ToList()) DropMate(id);
         Names.Clear();
@@ -506,6 +509,7 @@ public partial class Net : Node
     public override void _Process(double delta)
     {
         RunVoice((float)delta);
+        RunRouter();
         var player = Player.I;
         if (PeerCount == 0 || player == null || World.I == null) return;
         _sendIn -= (float)delta;

@@ -78,7 +78,7 @@ The list is in `game/scripts/Achievements.cs`, taken from `steam achievments.md`
 
 ## Two players
 
-One player chooses "Host a two-player game" (new, or from one of their saves); the other chooses "Join a two-player game" and types the host's address, which the host's menu and pause screen show. It uses UDP port 24565. On the same network that is all; over the internet the host has to forward that port on their router and give out their public address. Both players need the same version of the game. Only the host can save.
+One player chooses "Host a two-player game" (new, or from one of their saves); the other chooses "Join a two-player game" and types the host's address, which the host's menu and pause screen show. It uses UDP port 24565. On the same network that is all. Over the internet, the host's copy asks its router (UPnP) to let that port through when the game starts, and the pause screen then shows the address to give to players elsewhere; if the router refuses, the pause screen says so, and the port has to be forwarded on the router by hand. The host can set a password on the "Start a multiplayer game" page, and whoever joins has to type the same one. Both players need the same version of the game. Only the host can save.
 
 The Multiplayer menu has a box for your name. The others see it over your head when you are near, and beside what you write. Enter, while playing, opens the message board: type a line and press Enter to put it up for everybody; Enter on an empty line, or Esc, goes back to the game. New lines also show for a few seconds in the top left corner. Somebody who joins late is given what was already on the board.
 

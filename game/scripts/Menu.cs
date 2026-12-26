@@ -124,6 +124,7 @@ public partial class Menu : CanvasLayer
         Line("\nSpecial thanks to", true);
         Line("Mark Drzycimski", false);
         Line("Elias Drzycimski", false);
+        Line("Jamie Bleyenberg", false);
         Line("", true);
         Add("Back", ShowMain);
     }
@@ -192,7 +193,12 @@ public partial class Menu : CanvasLayer
     {
         Clear();
         _focused = false;
-        Note($"The others join at  {Net.LocalAddress()}  (port {Net.Port}, UDP). As many as like can come, at any time.\nOn the same network that address works as it is. Over the internet, forward the port on your router and give them your public address.");
+        Note("A password for this game, which the others will have to type. Leave it empty for none:");
+        var word = new LineEdit { Text = Net.Password, PlaceholderText = "(no password)", Alignment = HorizontalAlignment.Center, MaxLength = Net.PasswordLength };
+        word.AddThemeFontSizeOverride("font_size", 24);
+        word.TextChanged += t => Net.Password = t;
+        _box.AddChild(word);
+        Note($"In this house the others join at  {Net.LocalAddress()}. As many as like can come, at any time.\nFor anybody further away, the game asks your router to let it through when it starts. Press Esc in the game to see the address to give them.");
         Add("Start a new game", () => Game.Main.HostGame(0));
         SlotRows("Start from slot ", slot => Game.Main.HostGame(slot));
         Add("Back", ShowMultiplayer);
@@ -252,6 +258,12 @@ public partial class Menu : CanvasLayer
         Callable.From(() => { if (IsInstanceValid(field) && field.IsInsideTree()) field.GrabFocus(); }).CallDeferred();
         _address.TextSubmitted += _ => Connect();
         _focused = true;
+        Note("The password, if that game has one:");
+        var word = new LineEdit { Text = Net.Password, PlaceholderText = "(no password)", Alignment = HorizontalAlignment.Center, MaxLength = Net.PasswordLength };
+        word.AddThemeFontSizeOverride("font_size", 24);
+        word.TextChanged += t => Net.Password = t;
+        word.TextSubmitted += _ => Connect();
+        _box.AddChild(word);
         Add("Connect", Connect);
         Add("Back", () =>
         {
